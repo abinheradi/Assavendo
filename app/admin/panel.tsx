@@ -300,6 +300,15 @@ export default function AdminConsole() {
 
   async function saveSettings(e: React.FormEvent) {
     e.preventDefault();
+    const email = settings.store_contact_email.trim();
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
+      setError(`Public contact email “${email}” is not a valid address (expected name@domain.tld, no spaces).`);
+      return;
+    }
+    if (!/^[A-Z]{2}$/.test(settings.store_country.trim().toUpperCase())) {
+      setError('Store country must be a two-letter ISO code (e.g. GB).');
+      return;
+    }
     setBusy(true);
     try {
       await api('/api/admin/settings', 'PUT', { settings: [
@@ -312,11 +321,11 @@ export default function AdminConsole() {
         { key: 'coupons_stack_with_tiers', value: settings.coupons_stack_with_tiers },
         { key: 'tax_mode', value: settings.tax_mode },
         { key: 'store_country', value: settings.store_country.toUpperCase() },
-        { key: 'store_legal_name', value: settings.store_legal_name },
-        { key: 'store_company_number', value: settings.store_company_number },
-        { key: 'store_registered_address', value: settings.store_registered_address },
-        { key: 'store_vat_number', value: settings.store_vat_number },
-        { key: 'store_contact_email', value: settings.store_contact_email },
+        { key: 'store_legal_name', value: settings.store_legal_name.trim() },
+        { key: 'store_company_number', value: settings.store_company_number.trim() },
+        { key: 'store_registered_address', value: settings.store_registered_address.trim() },
+        { key: 'store_vat_number', value: settings.store_vat_number.trim() },
+        { key: 'store_contact_email', value: settings.store_contact_email.trim() },
       ] });
       setNotice('Store settings saved.'); await load();
     } catch (e) { setError(e instanceof Error ? e.message : 'Could not save settings.'); } finally { setBusy(false); }
@@ -696,7 +705,7 @@ export default function AdminConsole() {
                 <div className="settings-row"><div><b>Company number</b><span>Companies House registration number.</span></div><label><input style={{ width: 240 }} maxLength={40} value={settings.store_company_number} onChange={(e) => setSettings({ ...settings, store_company_number: e.target.value })} /></label></div>
                 <div className="settings-row"><div><b>Registered address</b><span>Registered office address shown in legal notices.</span></div><label><input style={{ width: 240 }} maxLength={400} value={settings.store_registered_address} onChange={(e) => setSettings({ ...settings, store_registered_address: e.target.value })} /></label></div>
                 <div className="settings-row"><div><b>VAT number</b><span>Optional; displayed when provided.</span></div><label><input style={{ width: 240 }} maxLength={40} value={settings.store_vat_number} onChange={(e) => setSettings({ ...settings, store_vat_number: e.target.value })} /></label></div>
-                <div className="settings-row"><div><b>Public contact email</b><span>Shown on legal pages and used for customer requests.</span></div><label><input style={{ width: 240 }} maxLength={254} value={settings.store_contact_email} onChange={(e) => setSettings({ ...settings, store_contact_email: e.target.value })} /></label></div>
+                <div className="settings-row"><div><b>Public contact email</b><span>Shown on legal pages and used for customer requests.</span></div><label><input type="email" style={{ width: 240 }} maxLength={254} placeholder="contact@exemple.com" value={settings.store_contact_email} onChange={(e) => setSettings({ ...settings, store_contact_email: e.target.value })} /></label></div>
                 <div className="settings-row"><div><b>Store country</b><span>Country of establishment for legal and tax purposes.</span></div><label><input style={{ width: 70 }} maxLength={2} value={settings.store_country} onChange={(e) => setSettings({ ...settings, store_country: e.target.value.toUpperCase() })} /><small>ISO 3166</small></label></div>
                 <div className="settings-warning"><ShieldCheck size={16} /> A setting switch does not activate a payment, tax, FX or supplier provider. Those connectors must be configured and tested separately.</div>
                 <button className="admin-primary compact" disabled={busy}><Save size={16} />{busy ? 'Saving…' : 'Save settings'}</button>
