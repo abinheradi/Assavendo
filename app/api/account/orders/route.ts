@@ -1,0 +1,63 @@
+import { NextResponse } from 'next/server';
+import { createClient } from '../../../../lib/supabase/server';
+import { createAdminClient } from '../../../../lib/supabase/admin';
+
+export const dynamic = 'force-dynamic';
+
+/** Signed-in customer order + digital grant list (RLS also enforces ownership). */
+export async function GET() {
+  try {
+    const supabase = await createClient();
+    const { data: userData, error: userError } = await supabase.auth.getUser();
+    if (userError || !userData?.user) {
+      return NextResponse.json({ error: 'Sign in required.' }, { status: 401 });
+    }
+    const user = userData.user;
+    const { data: orders, error: orderError } = await supabase
+      .from('orders')
+      .select('id,order_number,status,payment_status,fulfillment_status,display_currency,base_currency,display_total_minor,total_minor,created_at')
+      .eq('customer_id', user.id)
+      .order('created_at', { ascending: false })
+      .limit(50);
+    if (orderError) return NextResponse.json({ error: 'Could not load orders.' }, { status: 500 });
+
+    // Orders placed as a guest with the same verified email are part of the customer history.
+    let byEmail: typeof orders = [];
+    if (user.email) {
+      const sb = createAdminClient();
+      const { data } = await sb
+        .from('orders')
+        .select('id,order_number,status,payment_status,fulfillment_status,display_currency,base_currency,display_total_minor,total_minor,created_at')
+        .is('customer_id', null)
+        .eq('customer_email', user.email.toLowerCase())
+        .order('created_at', { ascending: false })
+        .limit(50);
+      byEmail = data ?? [];
+      if (byEmail.length) {
+        const ids = byEmail.map((o) => o.id);
+        await sb.from('orders').update({ customer_id: user.id }).in('id', ids).is('customer_id', null);
+      }
+    }
+    const merged = new Map<string, NonNullable<typeof orders>[number]>();
+    for (const o of [...(orders ?? []), ...byEmail]) merged.set(o.id, o);
+
+    const orderIds = Array.from(merged.keys());
+    const { data: grants } = orderIds.length
+      ? await supabase
+          .from('download_grants')
+          .select('token,title,expires_at,max_downloads,download_count,order_id,created_at')
+          .in('order_id', orderIds)
+          .is('revoked_at', null)
+          .order('created_at', { ascending: false })
+      : { data: [] };
+
+    return NextResponse.json({
+      email: user.email,
+      orders: Array.from(merged.values()).sort((a, b) => (a.created_at < b.created_at ? 1 : -1)),
+      downloads: grants ?? [],
+    });
+  } catch (error) {
+    console.error('Account orders failed', error instanceof Error ? error.message : 'unknown');
+    return NextResponse.json({ error: 'Could not load account.' }, { status: 500 });
+  }
+}

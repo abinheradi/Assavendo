@@ -1,0 +1,247 @@
+'use client';
+
+import { useMemo, useState } from 'react';
+import { Check, Download, Minus, Plus, ShieldCheck, Truck, Wrench } from 'lucide-react';
+import { useStore } from './store-provider';
+import { PRODUCT_TYPE_LABELS, createTranslator, issueMessage } from '../../lib/i18n';
+import { formatMinor, formatQuantity } from '../../lib/format';
+import type { CatalogCard } from './shell';
+
+/** Pure client-side preview of tier pricing. The authoritative amount is always recomputed server-side. */
+function previewTier(base: number, tiers: CatalogCard['tiers'], qty: number, mode: string) {
+  if (!tiers.length || qty <= 0) return { unit: base, total: base * qty };
+  if (mode === 'progressive') {
+    let amount = 0; let cursor = 0; let price = base;
+    for (const tier of tiers) {
+      if (cursor >= qty) break;
+      if (cursor < tier.min) {
+        const gap = Math.min(tier.min, qty) - cursor;
+        amount += gap * price;
+        cursor += gap;
+      }
+      const end = tier.max === null ? qty : Math.min(tier.max, qty);
+      if (end > cursor) { amount += (end - cursor) * tier.unitPriceMinor; cursor = end; }
+      price = tier.unitPriceMinor;
+    }
+    if (cursor < qty) amount += (qty - cursor) * price;
+    return { unit: Math.round(amount / qty), total: Math.round(amount) };
+  }
+  let applied: CatalogCard['tiers'][number] | null = null;
+  for (const tier of tiers) {
+    if (qty < tier.min) break;
+    if (tier.max !== null && qty > tier.max) continue;
+    applied = tier;
+  }
+  if (!applied) {
+    const reached = tiers.filter((t) => t.min <= qty);
+    applied = reached.length ? reached[reached.length - 1] : null;
+  }
+  const unit = applied ? applied.unitPriceMinor : base;
+  return { unit, total: unit * qty };
+}
+
+export function ProductPurchase({ product, locale }: { product: CatalogCard; locale: 'fr' | 'en' }) {
+  const store = useStore();
+  const t = createTranslator(locale);
+  const [variantId, setVariantId] = useState<string>(product.variants.length === 1 ? product.variants[0].id : '');
+  const [quantity, setQuantity] = useState<number>(Math.max(1, product.minOrderQuantity));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [added, setAdded] = useState(false);
+
+  const variant = product.variants.find((v) => v.id === variantId) ?? null;
+  const baseUnit = variant?.priceMinor ?? product.basePriceMinor;
+  const multiple = Math.max(1, product.orderMultiple);
+  const min = Math.max(1, product.minOrderQuantity);
+  const max = product.maxOrderQuantity;
+  const outOfStock = product.availableQuantity !== null && product.availableQuantity <= 0 && !product.backorderAllowed;
+  const effectiveMax = product.availableQuantity !== null && !product.backorderAllowed
+    ? Math.min(max ?? Number.MAX_SAFE_INTEGER, product.availableQuantity)
+    : max;
+
+  const preview = useMemo(() => previewTier(baseUnit, product.tiers, quantity, product.tierMode), [baseUnit, product.tiers, quantity, product.tierMode]);
+  const saved = Math.max(0, baseUnit * quantity - preview.total);
+  const nextTier = product.tiers.find((tier) => tier.min > quantity) ?? null;
+
+  const normalize = (value: number) => {
+    let q = Number.isFinite(value) ? Math.max(min, value) : min;
+    if (multiple > 1) {
+      const steps = Math.ceil((q - min) / multiple - 1e-9);
+      q = min + Math.max(0, steps) * multiple;
+    }
+    if (!product.allowFractional) q = Math.round(q);
+    if (effectiveMax !== null && q > effectiveMax) {
+      if (multiple > 1) {
+        const down = Math.floor((effectiveMax - min) / multiple + 1e-9);
+        q = min + Math.max(0, down) * multiple;
+      } else {
+        q = effectiveMax;
+      }
+    }
+    return q;
+  };
+
+  const changeQuantity = (next: number) => {
+    setQuantity(normalize(next));
+    setAdded(false);
+  };
+
+  const handleAdd = async () => {
+    setError(null);
+    if (product.variants.length > 1 && !variantId) {
+      setError(t('chooseVariant'));
+      return;
+    }
+    setBusy(true);
+    const result = await store.addToCart(product.id, quantity, variantId || null);
+    setBusy(false);
+    if (!result.ok) {
+      setError(result.error || t('errorGeneric'));
+      return;
+    }
+    setAdded(true);
+  };
+
+  const label = PRODUCT_TYPE_LABELS[product.type]?.[locale] ?? product.type;
+  const delivery = product.type === 'physical_dropship'
+    ? { icon: <Truck size={17} />, title: t('deliveryPhysical'), text: t('deliveryPhysicalText') }
+    : product.type === 'web_service'
+      ? { icon: <Wrench size={17} />, title: t('deliveryService'), text: t('deliveryServiceText') }
+      : { icon: <Download size={17} />, title: t('deliveryDigital'), text: t('deliveryDigitalText') };
+
+  return (
+    <div className="detail-info">
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+        <span className="badge badge-brand">{label}</span>
+        {product.category && <span className="badge">{locale === 'fr' ? product.category.name_fr : product.category.name_en}</span>}
+        {outOfStock ? (
+          <span className="badge badge-danger">{t('outOfStock')}</span>
+        ) : product.availableQuantity !== null && product.availableQuantity > 0 ? (
+          <span className="badge badge-success">{product.availableQuantity} {t('stockLeft')}</span>
+        ) : product.backorderAllowed ? (
+          <span className="badge badge-info">{locale === 'fr' ? 'Précommande possible' : 'Backorder available'}</span>
+        ) : null}
+      </div>
+
+      <h1 className="detail-title">{product.title}</h1>
+      {product.shortDescription && <p className="lede" style={{ fontSize: '1rem' }}>{product.shortDescription}</p>}
+
+      <div className="detail-price">
+        <span className="price">{store.formatPrice(preview.unit, product.baseCurrency)}</span>
+        {product.compareAtPriceMinor && product.compareAtPriceMinor > baseUnit && (
+          <span className="price-compare">{store.formatPrice(product.compareAtPriceMinor, product.baseCurrency)}</span>
+        )}
+        <span className="muted" style={{ fontSize: '0.86rem' }}>
+          {locale === 'fr' ? 'par' : 'per'} {product.unitLabel}
+          {product.tierMode === 'progressive' ? (locale === 'fr' ? ' · tarif par tranches' : ' · progressive tiers') : ''}
+        </span>
+        {saved > 0 && <span className="saving-pill">{t('tierSave')} {store.formatPrice(saved, product.baseCurrency)}</span>}
+      </div>
+
+      {product.variants.length > 1 && (
+        <div className="field">
+          <label htmlFor="variant-select">{t('variant')}</label>
+          <select id="variant-select" className="select" value={variantId} onChange={(e) => { setVariantId(e.target.value); setAdded(false); }}>
+            <option value="">{t('chooseVariant')}</option>
+            {product.variants.map((v) => (
+              <option key={v.id} value={v.id}>
+                {v.name} {v.priceMinor !== null ? `— ${store.formatPrice(v.priceMinor, v.currency)}` : ''}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+
+      {product.tiers.length > 0 && (
+        <div className="detail-block">
+          <h2>{t('quantityTiers')}</h2>
+          <table className="tier-table">
+            <thead>
+              <tr>
+                <th>{t('tierQty')}</th>
+                <th className="num">{t('tierUnit')}</th>
+                <th className="num">{t('tierSave')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {product.tiers.map((tier) => {
+                const active = tier.min <= quantity && (tier.max === null || quantity <= tier.max);
+                const savingPct = baseUnit > 0 ? Math.round(((baseUnit - tier.unitPriceMinor) / baseUnit) * 100) : 0;
+                return (
+                  <tr key={tier.min} className={active ? 'tier-active' : undefined}>
+                    <td>{tier.max === null ? `${tier.min}+` : `${tier.min}–${tier.max}`} {product.unitLabel}</td>
+                    <td className="num">{formatMinor(tier.unitPriceMinor, product.baseCurrency, locale)}</td>
+                    <td className="num">{savingPct > 0 ? `−${savingPct}%` : '—'}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          {nextTier && (
+            <p className="field-hint">
+              {t('nextTier', { qty: formatQuantity(nextTier.min, locale), unit: product.unitLabel })} → {formatMinor(nextTier.unitPriceMinor, product.baseCurrency, locale)}
+            </p>
+          )}
+        </div>
+      )}
+
+      <div className="rule-chips">
+        {min > 1 && <span className="rule-chip">{t('minOrder', { qty: formatQuantity(min, locale), unit: product.unitLabel })}</span>}
+        {multiple > 1 && <span className="rule-chip">{t('orderMultiple', { qty: formatQuantity(multiple, locale) })}</span>}
+        {max !== null && <span className="rule-chip">{t('maxOrder', { qty: formatQuantity(max, locale), unit: product.unitLabel })}</span>}
+        {product.allowFractional && <span className="rule-chip">{t('fractionalAllowed')}</span>}
+      </div>
+
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center' }}>
+        <div className="qty-picker">
+          <button type="button" aria-label="−" disabled={quantity <= min} onClick={() => changeQuantity(quantity - multiple)}><Minus size={15} /></button>
+          <input
+            type="number"
+            aria-label={t('quantity')}
+            value={quantity}
+            min={min}
+            max={effectiveMax ?? undefined}
+            step={product.allowFractional ? 0.1 : multiple}
+            onChange={(e) => changeQuantity(Number(e.target.value))}
+          />
+          <button type="button" aria-label="+" disabled={effectiveMax !== null && quantity + multiple > effectiveMax} onClick={() => changeQuantity(quantity + multiple)}><Plus size={15} /></button>
+        </div>
+        <button className="btn btn-primary btn-lg" onClick={handleAdd} disabled={busy || outOfStock}>
+          {outOfStock ? t('outOfStock') : busy ? t('adding') : added ? <><Check size={17} /> {t('added')}</> : t('addToCart')}
+        </button>
+      </div>
+      {effectiveMax !== null && effectiveMax <= 0 && !product.backorderAllowed && (
+        <div className="alert alert-warning">{t('outOfStock')}</div>
+      )}
+      {error && <div className="alert alert-error" role="alert">{error}</div>}
+      <p className="field-hint">
+        {locale === 'fr'
+          ? 'Le montant définitif (remises, change, livraison) est recalculé et figé côté serveur dans le devis avant paiement.'
+          : 'The final amount (discounts, FX, shipping) is recomputed and locked server-side in the quote before payment.'}
+      </p>
+
+      <div className="delivery-note">
+        {delivery.icon}
+        <div>
+          <b>{delivery.title}</b>
+          <span>{delivery.text}</span>
+        </div>
+      </div>
+
+      <div className="detail-block">
+        <h2>{t('productDetails')}</h2>
+        <p style={{ whiteSpace: 'pre-line', color: 'var(--text-muted)', fontSize: '0.92rem' }}>
+          {product.description || product.shortDescription}
+        </p>
+      </div>
+
+      <div className="delivery-note" style={{ background: 'transparent', border: '1px solid var(--line)' }}>
+        <ShieldCheck size={17} />
+        <div>
+          <b>{t('homeTrustSecureTitle')}</b>
+          <span>{t('homeTrustSecureText')}</span>
+        </div>
+      </div>
+    </div>
+  );
+}

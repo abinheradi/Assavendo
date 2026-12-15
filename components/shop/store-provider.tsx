@@ -1,0 +1,315 @@
+'use client';
+
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import type { Locale } from '../../lib/i18n';
+import { formatMinor } from '../../lib/format';
+
+export interface CartLineClient {
+  key: string;
+  itemId: string;
+  productId: string;
+  variantId: string | null;
+  slug: string;
+  sku: string | null;
+  title: string;
+  variantName: string | null;
+  type: string;
+  image: string | null;
+  quantity: number;
+  unitLabel: string;
+  minOrderQuantity: number;
+  orderMultiple: number;
+  maxOrderQuantity: number | null;
+  packSize: number;
+  listUnitPriceMinor: number;
+  effectiveUnitPriceMinor: number;
+  lineTotalMinor: number;
+  savedMinor: number;
+  tierApplied: boolean;
+  appliedTier: { min: number; max: number | null; unitPriceMinor: number } | null;
+  nextTier: { min: number; unitPriceMinor: number; remaining: number } | null;
+  tierMode: string;
+  currency: string;
+  availableQuantity: number | null;
+  physical: boolean;
+  supplierId: string | null;
+  issues: Array<{ code: string; severity: string; lineKey?: string; params?: Record<string, string | number> }>;
+}
+
+export interface ShippingGroupClient {
+  key: string;
+  type: 'digital' | 'service' | 'physical';
+  supplierId: string | null;
+  supplierName: string | null;
+  lineKeys: string[];
+  subtotalMinor: number;
+  shippingMinor: number;
+  freeShipping: boolean;
+  minDays: number | null;
+  maxDays: number | null;
+  destinationCountry: string | null;
+}
+
+export interface CartPricingClient {
+  currency: string;
+  baseCurrency: string;
+  countryCode: string | null;
+  fxRate: number;
+  appliedRate: number;
+  fxSource: string;
+  fxRateAt: string | null;
+  fxAvailable: boolean;
+  merged?: boolean;
+  lines: CartLineClient[];
+  issues: Array<{ code: string; severity: string; lineKey?: string; params?: Record<string, string | number> }>;
+  shippingGroups: ShippingGroupClient[];
+  subtotalMinor: number;
+  discountMinor: number;
+  shippingMinor: number;
+  taxMinor: number;
+  totalMinor: number;
+  display: { subtotalMinor: number; discountMinor: number; shippingMinor: number; taxMinor: number; totalMinor: number };
+  appliedCoupon: { code: string; kind: string; label: string } | null;
+  couponRejected: { code: string; reason: string } | null;
+  itemCount: number;
+}
+
+interface StoreContextValue {
+  locale: Locale;
+  currency: string;
+  baseCurrency: string;
+  country: string | null;
+  rate: number;
+  appliedRate: number;
+  rateAt: string | null;
+  fxAvailable: boolean;
+  theme: 'light' | 'dark';
+  pricing: CartPricingClient | null;
+  cartBusy: boolean;
+  cartOpen: boolean;
+  searchOpen: boolean;
+  setCartOpen: (open: boolean) => void;
+  setSearchOpen: (open: boolean) => void;
+  setTheme: (theme: 'light' | 'dark') => void;
+  setCurrency: (currency: string) => Promise<void>;
+  setCountry: (country: string | null) => Promise<void>;
+  addToCart: (productId: string, quantity: number, variantId?: string | null) => Promise<{ ok: boolean; error?: string }>;
+  updateLine: (itemId: string, quantity: number) => Promise<void>;
+  removeLine: (itemId: string) => Promise<void>;
+  clearCart: () => Promise<void>;
+  applyCoupon: (code: string | null) => Promise<void>;
+  refreshCart: () => Promise<void>;
+  formatPrice: (baseMinor: number | null | undefined, currency?: string) => string;
+  onCurrencyChange?: (currency: string) => void;
+}
+
+const StoreContext = createContext<StoreContextValue | null>(null);
+
+export function useStore(): StoreContextValue {
+  const ctx = useContext(StoreContext);
+  if (!ctx) throw new Error('useStore must be used inside StoreProvider');
+  return ctx;
+}
+
+const COUNTRY_LOCALE_KEY = 'av_country';
+const CURRENCY_LOCALE_KEY = 'av_currency';
+const THEME_KEY = 'av_theme';
+
+function readStored(key: string): string | null {
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+export function StoreProvider({
+  locale,
+  initialCurrency,
+  initialCountry,
+  children,
+}: {
+  locale: Locale;
+  initialCurrency?: string;
+  initialCountry?: string | null;
+  children: React.ReactNode;
+}) {
+  const [currency, setCurrencyState] = useState(initialCurrency || 'USD');
+  const [baseCurrency, setBaseCurrency] = useState(initialCurrency || 'USD');
+  const [country, setCountryState] = useState<string | null>(initialCountry ?? null);
+  const [rate, setRate] = useState(1);
+  const [appliedRate, setAppliedRate] = useState(1);
+  const [rateAt, setRateAt] = useState<string | null>(null);
+  const [fxAvailable, setFxAvailable] = useState(true);
+  const [theme, setThemeState] = useState<'light' | 'dark'>('light');
+  const [pricing, setPricing] = useState<CartPricingClient | null>(null);
+  const [cartBusy, setCartBusy] = useState(false);
+  const [cartOpen, setCartOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const bootstrapped = useRef(false);
+
+  const applyConfig = useCallback((cfg: {
+    currency?: string; baseCurrency?: string; appliedRate?: number; rate?: number;
+    rateAt?: string | null; source?: string; fxAvailable?: boolean; country?: string | null;
+  }) => {
+    if (cfg.currency) setCurrencyState(cfg.currency);
+    if (cfg.baseCurrency) setBaseCurrency(cfg.baseCurrency);
+    if (typeof cfg.appliedRate === 'number' && Number.isFinite(cfg.appliedRate)) setAppliedRate(cfg.appliedRate);
+    if (typeof cfg.rate === 'number' && Number.isFinite(cfg.rate)) setRate(cfg.rate);
+    if (cfg.rateAt !== undefined) setRateAt(cfg.rateAt);
+    if (typeof cfg.fxAvailable === 'boolean') setFxAvailable(cfg.fxAvailable);
+    if (cfg.country !== undefined) setCountryState(cfg.country);
+  }, []);
+
+  const loadConfig = useCallback(async (nextCurrency: string | null, nextCountry: string | null) => {
+    const params = new URLSearchParams();
+    if (nextCurrency) params.set('currency', nextCurrency);
+    if (nextCountry) params.set('country', nextCountry);
+    try {
+      const res = await fetch(`/api/config?${params.toString()}`, { cache: 'no-store' });
+      const data = await res.json();
+      if (res.ok) applyConfig(data);
+    } catch {
+      // keep previous config
+    }
+  }, [applyConfig]);
+
+  const refreshCart = useCallback(async () => {
+    try {
+      const res = await fetch(`/api/cart?locale=${locale}`, { cache: 'no-store' });
+      const data = await res.json();
+      if (res.ok && data.pricing) setPricing(data.pricing as CartPricingClient);
+    } catch {
+      // ignore transient errors
+    }
+  }, [locale]);
+
+  // Boot: stored theme, detected/stored country & currency, cart hydration.
+  useEffect(() => {
+    if (bootstrapped.current) return;
+    bootstrapped.current = true;
+    const storedTheme = readStored(THEME_KEY);
+    const prefersDark = window.matchMedia?.('(prefers-color-scheme: dark)').matches;
+    const nextTheme = storedTheme === 'dark' || storedTheme === 'light' ? storedTheme : prefersDark ? 'dark' : 'light';
+    setThemeState(nextTheme);
+    document.documentElement.dataset.theme = nextTheme;
+    const storedCurrency = readStored(CURRENCY_LOCALE_KEY);
+    const storedCountry = readStored(COUNTRY_LOCALE_KEY);
+    void loadConfig(storedCurrency, storedCountry ?? initialCountry ?? null);
+    void refreshCart();
+  }, [initialCountry, loadConfig, refreshCart]);
+
+  // Keep cart in sync with account sign-in/out (server merges guest cart on login).
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void refreshCart();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [refreshCart]);
+
+  const setTheme = useCallback((next: 'light' | 'dark') => {
+    setThemeState(next);
+    document.documentElement.dataset.theme = next;
+    try {
+      window.localStorage.setItem(THEME_KEY, next);
+    } catch {
+      // ignore storage failure
+    }
+  }, []);
+
+  const cartAction = useCallback(async (body: Record<string, unknown>) => {
+    setCartBusy(true);
+    try {
+      const res = await fetch(`/api/cart?locale=${locale}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json();
+      if (!res.ok) return { ok: false, error: String(data.error || 'Error') };
+      if (data.pricing) setPricing(data.pricing as CartPricingClient);
+      return { ok: true };
+    } catch {
+      return { ok: false, error: 'Network error' };
+    } finally {
+      setCartBusy(false);
+    }
+  }, [locale]);
+
+  const setCurrency = useCallback(async (next: string) => {
+    if (!/^[A-Z]{3}$/.test(next)) return;
+    setCurrencyState(next);
+    try {
+      window.localStorage.setItem(CURRENCY_LOCALE_KEY, next);
+    } catch {
+      // ignore
+    }
+    await loadConfig(next, country);
+    if (pricing) await cartAction({ action: 'currency', currency: next });
+  }, [cartAction, country, loadConfig, pricing]);
+
+  const setCountry = useCallback(async (next: string | null) => {
+    setCountryState(next);
+    try {
+      if (next) window.localStorage.setItem(COUNTRY_LOCALE_KEY, next);
+      else window.localStorage.removeItem(COUNTRY_LOCALE_KEY);
+    } catch {
+      // ignore
+    }
+    await cartAction({ action: 'country', country: next });
+  }, [cartAction]);
+
+  const addToCart = useCallback(async (productId: string, quantity: number, variantId: string | null = null) => {
+    const result = await cartAction({ action: 'add', productId, variantId, quantity });
+    if (result.ok) setCartOpen(true);
+    return result;
+  }, [cartAction]);
+
+  const value = useMemo<StoreContextValue>(() => ({
+    locale,
+    currency,
+    baseCurrency,
+    country,
+    rate,
+    appliedRate,
+    rateAt,
+    fxAvailable,
+    theme,
+    pricing,
+    cartBusy,
+    cartOpen,
+    searchOpen,
+    setCartOpen,
+    setSearchOpen,
+    setTheme,
+    setCurrency,
+    setCountry,
+    addToCart,
+    updateLine: async (itemId, quantity) => { await cartAction({ action: 'set', itemId, quantity }); },
+    removeLine: async (itemId) => { await cartAction({ action: 'remove', itemId }); },
+    clearCart: async () => { await cartAction({ action: 'clear' }); },
+    applyCoupon: async (code) => { await cartAction({ action: 'coupon', code }); },
+    refreshCart,
+    formatPrice: (baseMinor, currencyOverride) => {
+      const from = (currencyOverride || baseCurrency).toUpperCase();
+      const valueMinor = Number(baseMinor ?? 0);
+      if (from === currency) return formatMinor(valueMinor, currency, locale);
+      const converted = Math.round(valueMinor * appliedRate * 10 ** (currencyExponentSafe(currency) - currencyExponentSafe(from)));
+      return formatMinor(converted, currency, locale);
+    },
+  }), [
+    locale, currency, baseCurrency, country, rate, appliedRate, rateAt, fxAvailable, theme, pricing,
+    cartBusy, cartOpen, searchOpen, setTheme, setCurrency, setCountry, addToCart, cartAction, refreshCart,
+  ]);
+
+  return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
+}
+
+function currencyExponentSafe(currencyCode: string): number {
+  try {
+    return new Intl.NumberFormat('en', { style: 'currency', currency: currencyCode }).resolvedOptions().maximumFractionDigits ?? 2;
+  } catch {
+    return 2;
+  }
+}
