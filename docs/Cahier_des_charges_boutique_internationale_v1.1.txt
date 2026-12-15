@@ -1,0 +1,1732 @@
+CAHIER DES CHARGES FONCTIONNEL ET TECHNIQUE
+BOUTIQUE E-COMMERCE INTERNATIONALE MULTI-CATÉGORIES
+Produits numériques • Prestations de services web • Dropshipping de produits physiques
+
+Version : 1.1 – Extension vente au détail, vente en gros et règles du panier
+Date : 15 décembre 2026
+Langues de référence du projet : français et anglais
+Statut : cahier des charges de référence à valider avant conception détaillée et développement
+
+======================================================================
+0. OBJET DU DOCUMENT ET VISION DU PROJET
+======================================================================
+
+Le présent document formalise la création d’une plateforme e-commerce internationale haut de gamme, capable de commercialiser dans une même boutique :
+
+1. Des produits numériques : fichiers téléchargeables, logiciels, licences, ressources créatives, modèles, formations, contenus, abonnements et autres biens numériques autorisés.
+2. Des prestations et services web : développement web, création de sites, design, marketing digital, SEO, maintenance, hébergement, automatisations, conseil, services techniques et prestations personnalisées.
+3. Des produits physiques vendus en dropshipping : articles provenant de fournisseurs, grossistes ou partenaires logistiques, expédiés directement au client ou via un prestataire de fulfillment.
+
+La plateforme devra offrir une expérience homogène au client, tout en appliquant des règles métier adaptées à chaque famille de produits. Une prestation de développement, un téléchargement instantané et un article expédié ne suivent pas le même processus : ils devront donc partager une infrastructure commune, mais disposer de flux de commande, livraison, support, remboursement et suivi distincts.
+
+L’objectif est de construire une véritable infrastructure commerciale durable, évolutive et administrable par une équipe non technique, et non une simple vitrine avec panier et paiement. Le système devra permettre de développer progressivement le catalogue, les pays desservis, les fournisseurs, les moyens de paiement, les langues, les devises, les offres commerciales et les canaux d’acquisition.
+
+Le modèle commercial doit prendre en charge simultanément :
+- La vente au détail (B2C) : achat à l’unité par un particulier, avec prix public et parcours de commande simplifié.
+- La vente en gros (B2B) : achat en volume par une entreprise, un revendeur, une agence ou un professionnel, avec tarifs dégressifs, minimums de commande, prix négociés et conditions commerciales spécifiques.
+- Les achats en volume sans compte professionnel obligatoire lorsque la boutique autorise une remise automatique par quantité.
+- Les commandes mixtes, qui peuvent réunir plusieurs lignes, variantes, types de produits, fournisseurs et modalités de livraison tout en conservant un récapitulatif client compréhensible.
+
+La vente en gros ne doit pas être réduite à un simple coupon de réduction : elle nécessite des règles de quantité, d’éligibilité, de tarification, de validation du client professionnel, de paiement, de livraison, de facturation et de gestion des commandes dédiées.
+
+Principes directeurs :
+- Expérience premium, cohérente, rapide, accessible et adaptée à tous les écrans.
+- Architecture modulaire, sécurisée, maintenable et évolutive.
+- Internationalisation réelle : langues, devises, taxes, adresses, paiements, livraison et règles locales.
+- Automatisation maximale des opérations répétitives, avec supervision humaine pour les exceptions.
+- Traçabilité complète des commandes, paiements, changements de prix, remboursements, fournisseurs et actions administratives.
+- Aucune action financière ou livraison ne doit dépendre uniquement d’une confirmation affichée dans le navigateur du client.
+- Les réglages critiques doivent être centralisés et modifiables depuis un back-office sécurisé.
+
+======================================================================
+1. PÉRIMÈTRE, HYPOTHÈSES ET DÉCISIONS STRUCTURANTES
+======================================================================
+
+1.1 Périmètre fonctionnel
+
+La première version doit couvrir le site public, le catalogue multi-types, les comptes clients, le panier, le checkout, la gestion des commandes, les paiements, les livraisons numériques, les workflows de services, le dropshipping, les fournisseurs, les paramètres internationaux, le support, les rapports et le tableau de bord super administrateur.
+
+1.2 Modèle commercial à confirmer
+
+Le modèle de départ recommandé est celui d’une boutique opérée par une seule entité commerciale : la boutique encaisse le client et achète les produits physiques ou les prestations auprès de fournisseurs/partenaires. Les fournisseurs sont alors des fournisseurs d’approvisionnement et ne sont pas nécessairement des vendeurs indépendants encaissant directement le client.
+
+Il faut distinguer clairement :
+- FOURNISSEUR : entreprise qui fournit le produit, le fichier, la licence ou le service à la boutique.
+- VENDEUR TIERS / MARCHAND : entreprise indépendante qui vend directement sur la plateforme et peut recevoir un reversement.
+- PRESTATAIRE LOGISTIQUE : entreprise qui stocke, prépare ou expédie les produits.
+
+Si le projet doit devenir une marketplace où plusieurs vendeurs externes créent leurs boutiques, fixent leurs prix et perçoivent des paiements, ce modèle devra être spécifié comme un périmètre supplémentaire. Il impliquera notamment la vérification des vendeurs, les commissions, les reversements, les litiges vendeurs et une architecture de paiement adaptée, éventuellement avec Stripe Connect selon l’éligibilité du pays et du modèle.
+
+1.3 Décisions à valider avant développement
+
+Les décisions suivantes sont nécessaires. Le présent cahier des charges prévoit des mécanismes configurables, mais ne doit pas inventer ces données :
+- Pays d’immatriculation de l’entreprise et pays du compte bancaire de règlement.
+- Devise comptable/de base de l’entreprise.
+- Identité légale de l’exploitant, adresse commerciale, numéros fiscaux et juridiction principale.
+- Vente en nom propre de la boutique ou fonctionnement marketplace avec vendeurs tiers.
+- Pays dans lesquels la boutique accepte effectivement les commandes et pays exclus.
+- Familles de produits autorisées et catégories soumises à restrictions.
+- Fournisseurs initiaux, transporteurs, entrepôts éventuels et pays d’expédition.
+- Politique de retour, de remboursement, d’annulation et de garantie par type de produit.
+- Politique de livraison gratuite, payante, express et seuils de livraison offerts.
+- Règles de marge et de prix minimum par catégorie.
+- Niveau de personnalisation de chaque prestation web : prix fixe, devis, forfait, abonnement ou facturation par étapes.
+
+IMPORTANT : l’éligibilité de Stripe, les moyens de paiement disponibles, les devises de règlement et les obligations fiscales dépendent notamment du pays de l’entité commerciale, de la nature des produits et des pays ciblés. Ces éléments doivent être confirmés avant le choix définitif du prestataire de paiement et le lancement international.
+
+1.4 Principes de priorité
+
+- P0 – Indispensable au lancement : sécurité, commandes, paiements, livraison, administration, conformité minimale, sauvegardes et monitoring.
+- P1 – Important : automatisations avancées, fidélité, recommandations, marketing évolué et portail fournisseur.
+- P2 – Évolutif : marketplace multi-vendeurs, application mobile native, programme d’affiliation avancé, multi-entrepôts sophistiqué, moteur de personnalisation avancé.
+
+======================================================================
+2. IDENTITÉ VISUELLE, DESIGN ET EXPÉRIENCE UTILISATEUR
+======================================================================
+
+2.1 Direction artistique premium
+
+Créer une identité visuelle reconnaissable, raffinée et cohérente, avec une impression de qualité dès la première seconde. Le design ne doit pas être un assemblage de composants génériques. Il doit être conçu autour d’un système visuel documenté :
+- Palette de couleurs principale, secondaire et fonctionnelle.
+- Typographies lisibles avec hiérarchie précise des titres, textes, prix et données.
+- Grille, espacements, largeurs de contenu et règles de composition.
+- Styles des boutons, champs, menus, cartes, tableaux, badges, fenêtres modales et notifications.
+- Iconographie et style des illustrations.
+- Règles d’utilisation des visuels produits et des bannières.
+- États de survol, focus clavier, chargement, succès, erreur, indisponibilité et désactivation.
+
+L’esthétique doit rester professionnelle, lisible et rassurante. Les animations doivent renforcer la perception de qualité et guider l’attention, sans ralentir le site ni gêner l’achat.
+
+2.2 Responsive design
+
+Prise en charge complète des formats :
+- Smartphones petits et grands.
+- Tablettes en portrait et paysage.
+- Ordinateurs portables.
+- Écrans desktop larges et très larges.
+
+L’approche doit être mobile-first. Menus, filtres, formulaires, tableaux, galeries, panier et checkout doivent être repensés pour les écrans tactiles, et non simplement rétrécis.
+
+2.3 Mode clair et mode sombre
+
+- Deux thèmes complets, avec contraste suffisant dans chaque thème.
+- Détection initiale de la préférence système, sans empêcher le changement manuel.
+- Choix mémorisé dans le compte client ou localement pour les visiteurs.
+- Aucune page, fenêtre de paiement interne ou composant ne doit conserver des couleurs illisibles lors du changement de thème.
+- Les emails transactionnels doivent conserver une lisibilité indépendante du thème du site.
+
+2.4 Animations et micro-interactions
+
+Prévoir notamment :
+- Transitions fluides entre pages et sections lorsque cela améliore le parcours.
+- Apparition progressive maîtrisée des éléments au défilement.
+- Animations de menus, filtres, tiroirs, panier et fenêtres modales.
+- Feedback immédiat lorsqu’un produit est ajouté au panier, qu’un filtre est appliqué ou qu’un formulaire est envoyé.
+- États de chargement élégants, skeleton screens et indicateurs de progression.
+- Feedback clair pour les opérations réussies ou échouées.
+
+Les animations devront respecter « prefers-reduced-motion », rester légères, ne pas bloquer les interactions et ne pas provoquer de décalages de mise en page.
+
+2.5 Navigation et architecture UX
+
+La navigation principale doit permettre de retrouver immédiatement les trois grandes familles :
+- Produits numériques.
+- Services web.
+- Produits physiques / Boutique dropshipping.
+
+Prévoir également : recherche globale, catégories, nouveautés, meilleures ventes, promotions, offres, pages de marque si nécessaire, aide, contact, suivi de commande et accès au compte.
+
+Les menus doivent être cohérents sur desktop et mobile. Les catégories doivent être administrables sans intervention technique.
+
+2.6 Accessibilité
+
+Cible recommandée : WCAG 2.2 niveau AA, sous réserve d’audit. Exigences : navigation clavier, focus visible, labels de formulaires, textes alternatifs, contrastes, structure sémantique, messages d’erreur compréhensibles, sous-titres pour les vidéos fournies, taille de texte ajustable et compatibilité avec les lecteurs d’écran. Les couleurs ne doivent jamais être l’unique moyen de communiquer un état.
+
+2.7 Qualité perçue et confiance
+
+Prévoir des éléments de réassurance contextualisés : paiement sécurisé, moyens de contact, politique de remboursement, estimation de livraison, authenticité des licences lorsque cela s’applique, avis vérifiés, garanties et informations légales. Ne jamais afficher de faux compteurs, faux avis, fausses urgences ou fausses disponibilités.
+
+======================================================================
+3. INTERNATIONALISATION, LANGUES, DEVISES ET LOCALISATION
+======================================================================
+
+3.1 Langues
+
+Langues de lancement :
+- Français.
+- Anglais.
+
+Toutes les chaînes visibles doivent être traduisibles : navigation, produits, variantes, fiches, formulaires, emails, notifications, factures, pages légales, messages système, erreurs et contenus SEO.
+
+La langue doit être détectée à partir de la préférence du navigateur et/ou d’une indication géographique, puis proposée au visiteur. La détection ne doit jamais empêcher l’utilisateur de changer de langue. Le choix manuel doit être mémorisé.
+
+L’architecture doit permettre d’ajouter d’autres langues ultérieurement sans réécrire le système. Les contenus produits pourront disposer de traductions distinctes, avec une langue de secours clairement définie.
+
+3.2 Localisation du pays
+
+- Détection indicative du pays via géolocalisation IP ou paramètres du navigateur.
+- Choix manuel du pays dans l’en-tête et dans le checkout.
+- Vérification du pays réel de livraison et de facturation pendant la commande.
+- Les prix, taxes, options de livraison, moyens de paiement et mentions applicables doivent être déterminés à partir des règles de vente et de l’adresse confirmée, pas uniquement de l’adresse IP.
+- Prévoir les cas de VPN, de voyage, de pays non pris en charge et de géolocalisation incertaine.
+
+3.3 Gestion des devises
+
+Le système doit distinguer quatre notions :
+1. Devise comptable de base : devise dans laquelle la boutique suit ses prix de référence, coûts, marges et rapports.
+2. Devise d’affichage : devise montrée au visiteur.
+3. Devise d’encaissement : devise utilisée pour la transaction auprès du prestataire de paiement.
+4. Devise de règlement : devise dans laquelle les fonds sont versés sur le compte bancaire de l’entreprise.
+
+La devise comptable de base doit être définie par l’entreprise et modifiable uniquement avec une procédure contrôlée. Elle ne doit pas être supposée égale à l’USD ou à l’EUR.
+
+3.4 Moteur de conversion des taux
+
+- Connexion à une source de taux de change fiable, avec fournisseur principal et source de secours.
+- Récupération automatique des taux au minimum une fois par jour, fréquence supérieure possible selon le besoin.
+- Enregistrement de la source, de l’heure de récupération, de la date effective et du taux utilisé.
+- Cache des taux pour ne pas appeler le fournisseur à chaque affichage.
+- Signalement des taux périmés, manquants ou incohérents.
+- Fallback sur le dernier taux valide selon une durée maximale configurée.
+- Possibilité de définir un taux manuel exceptionnel, avec motif, auteur, date d’effet et historique.
+- Conversion avec règles d’arrondi selon les décimales réellement utilisées par la devise.
+- Gestion des devises sans décimales ou avec règles particulières.
+- Possibilité d’appliquer une marge de change distincte de la marge commerciale.
+
+Les prix affichés peuvent être arrondis selon une stratégie commerciale configurable, mais le montant réellement encaissé et les conversions comptables doivent rester traçables.
+
+3.5 Stabilité du prix pendant le checkout
+
+Au moment où le client commence le paiement, le système doit créer un devis de commande (« price quote ») contenant : prix unitaire, devise d’affichage, devise d’encaissement, taux de change, source du taux, frais éventuels, remises, taxes, livraison, total et date d’expiration du devis.
+
+Le taux et le montant du devis doivent être figés pour une période configurable. Toute modification après expiration doit être présentée au client avant paiement. Une commande finalisée doit conserver le taux et les montants exacts utilisés, même si le taux du marché change plus tard.
+
+3.6 Prix, taxes et transparence
+
+- Affichage clair du prix, de la devise et de la nature des taxes.
+- Détermination du caractère HT/TTC selon le pays, le type de client, le produit et les règles applicables.
+- Collecte des adresses et identifiants fiscaux nécessaires.
+- Règles spécifiques B2C et B2B lorsqu’elles sont pertinentes.
+- Gestion des taxes sur produits numériques, services et biens physiques selon les obligations applicables.
+- Enregistrement du détail fiscal par ligne de commande.
+- Export des données pour la comptabilité et les déclarations.
+
+L’intégration d’un moteur fiscal tel que Stripe Tax ou d’un prestataire spécialisé pourra être retenue après étude de couverture et validation par un professionnel fiscal. L’outil ne remplace pas l’analyse des obligations d’immatriculation, de collecte et de déclaration de l’entreprise.
+
+======================================================================
+4. CATALOGUE UNIFIÉ ET GESTION DES PRODUITS
+======================================================================
+
+4.1 Modèle de catalogue multi-types
+
+Chaque produit doit porter un type métier explicite :
+- DIGITAL_DOWNLOAD : fichier téléchargeable.
+- DIGITAL_LICENSE : logiciel, clé, licence ou accès.
+- DIGITAL_SUBSCRIPTION : abonnement numérique.
+- WEB_SERVICE : prestation web ou digitale.
+- PHYSICAL_DROPSHIP : produit physique expédié par un fournisseur.
+- BUNDLE : offre groupée combinant plusieurs éléments.
+
+Le modèle de données doit supporter les champs communs et les attributs propres à chaque type. Il ne faut pas imposer le même processus de livraison à tous les produits.
+
+4.2 Catégories et sous-catégories
+
+- Catégories hiérarchiques sans limite artificielle de profondeur raisonnable.
+- Sous-catégories et collections.
+- Attributs propres à chaque catégorie.
+- Filtres dynamiques administrables.
+- Catégories visibles ou masquées, programmables dans le temps.
+- Ordre manuel ou automatique.
+- Pages d’atterrissage dédiées.
+- SEO propre à chaque catégorie.
+- Traductions par langue.
+
+4.3 Fiche produit commune
+
+Champs minimum : nom, slug, description courte, description complète, type, catégorie, images, médias, prix, devise de référence, statut, visibilité, date de publication, fournisseur éventuel, SKU interne, tags, SEO, attributs, conditions de vente et informations fiscales.
+
+Fonctions :
+- Brouillon, en attente de validation, publié, suspendu, archivé.
+- Prévisualisation avant publication.
+- Programmation de publication et dépublication.
+- Historique des modifications.
+- Duplication d’un produit.
+- Import/export CSV ou format structuré documenté.
+- Modification en masse contrôlée.
+- Gestion des variantes et options.
+- Gestion de produits apparentés, accessoires et recommandations.
+
+4.4 Produits numériques
+
+Attributs spécifiques :
+- Fichiers et versions.
+- Format, taille, compatibilité, langue et configuration requise.
+- Nombre de téléchargements autorisés, durée de validité et nombre d’appareils si pertinent.
+- Type de licence, nombre d’utilisateurs, durée, périmètre d’utilisation et conditions.
+- Instructions d’installation et documentation.
+- Mise à jour et version précédente.
+- Politique de support et de remboursement.
+
+La plateforme doit garantir que les fichiers payants ne sont pas publiquement accessibles par URL permanente. Les fichiers doivent être conservés dans un stockage privé ; l’accès est autorisé après vérification du droit d’accès, via URL signée à courte durée ou mécanisme sécurisé équivalent.
+
+Prévoir :
+- Espace « Mes téléchargements ».
+- Historique des versions disponibles.
+- Compteur et journal des téléchargements.
+- Révocation d’accès en cas de remboursement, fraude ou expiration selon les règles contractuelles.
+- Livraison par email et dans le compte client.
+- Gestion sécurisée des clés/licences et stock de clés si la catégorie le nécessite.
+- Protection contre l’énumération des URL et le partage non autorisé, dans la limite des protections réellement applicables.
+
+4.5 Prestations de services web
+
+La fiche d’une prestation doit préciser :
+- Résultat attendu et périmètre exact.
+- Ce qui est inclus et exclu.
+- Livrables.
+- Délais indicatifs ou calendrier défini après commande.
+- Nombre de révisions incluses.
+- Pré-requis et éléments que le client doit fournir.
+- Options additionnelles.
+- Prix fixe, forfait, abonnement, tarif horaire ou demande de devis.
+- Conditions d’annulation et de remboursement.
+- Support après livraison.
+
+Fonctions spécifiques :
+- Questionnaire/brief client conditionnel selon le service.
+- Ajout sécurisé de fichiers et documents.
+- Possibilité de demander un devis avant paiement.
+- Offres personnalisées envoyées au client avec date d’expiration.
+- Acceptation de devis et paiement en une ou plusieurs étapes si autorisé.
+- Affectation à un membre de l’équipe ou à un prestataire.
+- Tableau de suivi du projet.
+- Jalons, tâches et dates cibles.
+- Messagerie liée à la commande.
+- Commentaires, validations et demandes de révision.
+- Livraison de fichiers finaux dans un espace privé.
+- Confirmation de livraison par le client ou clôture automatique selon les règles prévues.
+- Journal des décisions et échanges importants.
+
+Les abonnements de maintenance, hébergement ou services récurrents doivent gérer la périodicité, renouvellements, échecs de paiement, période d’essai éventuelle, résiliation et factures.
+
+4.6 Produits physiques en dropshipping
+
+Attributs spécifiques : poids, dimensions, matériaux, couleur, taille, variantes, pays d’origine, code douanier si nécessaire, disponibilité fournisseur, délai de préparation, délais de livraison indicatifs, restrictions géographiques, instructions de retour et garanties.
+
+Fonctions :
+- SKU boutique distinct du SKU fournisseur.
+- Association à un ou plusieurs fournisseurs.
+- Variantes et correspondance des références fournisseur.
+- Coût d’achat, coût logistique, frais et taxes estimés.
+- Stock fournisseur ou disponibilité estimée.
+- Délai de synchronisation configurable.
+- Précommande ou indisponibilité selon règles explicites.
+- Affichage honnête des délais de livraison.
+- Gestion des ruptures et substitutions uniquement après accord du client lorsque nécessaire.
+
+4.7 Vente au détail (B2C) et vente en gros (B2B)
+
+La boutique doit être conçue dès le départ pour exploiter deux canaux de vente complémentaires dans le même catalogue :
+- B2C / détail : le prix public standard s’applique, généralement à partir d’une unité, sous réserve des règles de quantité du produit.
+- B2B / gros : les entreprises et acheteurs professionnels peuvent accéder à des prix par quantité, des listes de prix spécifiques, des conditions de commande et des services adaptés.
+
+Un produit peut être vendu au détail et en gros simultanément, uniquement au détail, uniquement en gros ou selon des marchés/clients autorisés. Ce choix doit être administrable au niveau global, catégorie, produit et variante.
+
+Le système doit distinguer :
+- Prix public unitaire : prix standard visible sur la fiche produit.
+- Prix dégressif par quantité : prix unitaire recalculé selon le volume acheté.
+- Prix de gros réservé : tarif accessible uniquement à un compte professionnel approuvé ou à un segment client autorisé.
+- Prix contractuel : tarif négocié pour une entreprise ou un client déterminé, avec date de début/fin et périmètre précis.
+- Prix promotionnel : remise temporaire, régie par des règles de compatibilité avec les tarifs en volume et les prix contractuels.
+
+Une grille de prix peut être définie par produit, variante, catégorie, segment client, entreprise, pays, devise ou période. Une règle plus précise doit primer sur une règle générale selon une hiérarchie déterministe documentée. Toute modification de règle doit être historisée.
+
+4.8 Tarification dégressive, seuils et unités de vente
+
+Chaque produit ou variante doit pouvoir disposer d’une grille de prix par quantité. Exemple purement illustratif : 1 à 9 unités = 100 par unité ; 10 à 49 unités = 90 par unité ; 50 unités et plus = 80 par unité. Les seuils et montants sont définis par l’administrateur, jamais codés en dur.
+
+Modes de calcul requis :
+- Prix de palier « toutes unités » : dès qu’un seuil est atteint, toutes les unités éligibles bénéficient du prix unitaire du palier atteint. Ce mode est recommandé par défaut, car il est facile à comprendre.
+- Prix par tranches progressives : chaque tranche de quantité conserve son prix propre ; ce mode doit être explicitement sélectionné et expliqué.
+- Remise en pourcentage ou montant fixe par palier, si autorisée.
+- Prix fixe par lot, carton, pack, caisse ou palette.
+
+Paramètres par produit/variante :
+- Quantité minimale de commande (MOQ).
+- Quantité maximale par commande, si nécessaire.
+- Pas de commande / multiple obligatoire (ex. commande par 6, 12 ou 24 unités).
+- Taille de pack, unités par carton, cartons par palette et unité de mesure.
+- Seuils de quantité et prix correspondants.
+- Seuil minimum de valeur de commande pour une catégorie ou un compte professionnel.
+- Disponibilité de la vente à l’unité, au pack, au carton ou à la palette.
+- Possibilité de commander un échantillon à prix et quantité définis.
+
+La validation doit être appliquée à la fois dans l’interface et côté serveur. Le navigateur ne constitue jamais une autorité de prix ou de quantité. En cas de quantité non conforme, le système doit expliquer la règle (« minimum 12 unités », « commande par multiples de 6 ») et proposer une quantité valide.
+
+Périmètre d’application des seuils : par défaut, les quantités sont regroupées pour le même SKU et la même variante. Le regroupement entre variantes, références proches ou produits d’une même catégorie ne doit se faire que si une règle administrateur l’autorise expressément. Les unités de mesure différentes ne sont jamais additionnées sans conversion fiable et paramétrée.
+
+Expérience sur la fiche produit : afficher le prix public et, lorsque la politique commerciale l’autorise, un tableau lisible des paliers de quantité, le MOQ, les multiples et le conditionnement. Pour un visiteur non connecté, les tarifs réservés peuvent être signalés sans révéler les montants confidentiels. Pour un compte B2B approuvé, afficher le tarif auquel l’entreprise a réellement droit, le seuil suivant et l’économie correspondante. Le prix ne doit jamais être présenté comme garanti avant la création du devis de commande serveur.
+
+4.9 Produits numériques et services vendus en volume
+
+La notion de gros doit aussi fonctionner pour les produits non physiques, avec des droits d’utilisation explicites :
+- Licences multi-utilisateurs / multi-sièges.
+- Packs de crédits ou de téléchargements.
+- Licences multi-sites ou multi-projets.
+- Offres agence, équipe ou entreprise.
+- Packs de ressources numériques et lots de produits.
+- Droits de revente ou de redistribution uniquement lorsqu’ils sont expressément accordés par la licence.
+- Prestations web vendues en lots, forfaits récurrents, heures prépayées ou volume de tâches.
+
+La quantité achetée doit déclencher automatiquement le bon nombre de licences, sièges, crédits ou unités de service. La livraison doit fournir les instructions d’activation et les limites d’utilisation. Le système ne doit jamais déduire qu’un achat en volume donne un droit de revente : ce droit doit être sélectionné, décrit et accepté contractuellement.
+
+Pour les services web, les remises en volume peuvent être appliquées à des prestations identiques, à des lots définis ou à des engagements récurrents. Le calendrier, les livrables, les révisions et les capacités de production doivent être compatibles avec le volume acheté. Une demande nécessitant une personnalisation ou un volume non standard doit pouvoir basculer vers une demande de devis plutôt que d’être payée au mauvais tarif.
+
+4.10 Avis et évaluations
+
+- Avis réservés aux clients ayant réellement commandé ou accès à un produit lorsque cela est vérifiable.
+- Marquage « achat vérifié » lorsque le système dispose de la preuve.
+- Modération avec motif et historique.
+- Détection de spam et abus.
+- Réponse officielle de la boutique.
+- Signalement d’avis.
+- Agrégats par produit et par variante.
+- Aucun avis fictif ni note fabriquée.
+
+======================================================================
+5. RECHERCHE, DÉCOUVERTE ET CONVERSION
+======================================================================
+
+5.1 Recherche globale
+
+- Recherche instantanée avec suggestions.
+- Tolérance aux fautes de frappe et synonymes.
+- Recherche dans les noms, descriptions, catégories, SKU et attributs autorisés.
+- Priorité par pertinence, popularité, disponibilité et règles commerciales explicites.
+- Filtres par type de produit, catégorie, prix, note, disponibilité, fournisseur si nécessaire, format, délai de livraison et attributs.
+- Tri par pertinence, nouveauté, prix, popularité et note.
+- Gestion des recherches sans résultat avec suggestions.
+- Historique de recherche facultatif et contrôlé par le consentement applicable.
+
+5.2 Découverte
+
+- Nouveautés.
+- Meilleures ventes calculées à partir de données réelles.
+- Sélections éditoriales.
+- Produits populaires.
+- Offres temporaires avec échéance réelle.
+- Produits complémentaires.
+- Produits récemment consultés.
+- Recommandations basées sur le contexte et, si autorisé, le comportement du client.
+
+5.3 Panier : fonctions générales et persistance
+
+Le panier doit fonctionner comme un espace de préparation de commande fiable, accessible et persistant, et non comme un simple tableau de lignes.
+
+Fonctions générales :
+- Ajout, suppression et modification des quantités.
+- Modification des variantes, options, configurations et choix de licence lorsque cela est permis.
+- Affichage de l’image, du nom, du SKU, de la variante, du type de produit, du prix unitaire, de la quantité, du sous-total et de la disponibilité.
+- Conservation du panier entre sessions pour les utilisateurs connectés.
+- Panier invité persistant pendant une durée configurable.
+- Fusion contrôlée du panier invité avec le panier du compte après connexion : déduplication des lignes identiques, revalidation des prix, quantités, promotions et stocks, puis présentation des changements significatifs.
+- Liste de favoris / liste d’envies distincte du panier.
+- Possibilité de sauvegarder une liste ou de la convertir en panier.
+- Suppression d’un article sans effacer le reste du panier.
+- Action « acheter plus tard » si elle est retenue.
+- Indicateur de sauvegarde et synchronisation entre appareils pour les comptes connectés.
+- Gestion des paniers expirés, abandonnés ou devenus non conformes.
+
+La ligne de panier doit être identifiée par le produit, la variante, la configuration, le type de licence ou de service, la personnalisation et toute option qui modifie le prix ou le droit livré. Deux lignes ne doivent être fusionnées que si toutes ces données sont identiques.
+
+5.4 Règles métier complètes du panier
+
+A. Quantités et minimums
+- Respecter les MOQ, multiples, tailles de lots, limites par client et maximums configurés sur chaque produit ou variante.
+- Calculer les seuils de prix dégressifs sur le périmètre configuré : par défaut même SKU + même variante + même compte/commande ; agrégation multi-variantes uniquement sur activation explicite.
+- Recalculer immédiatement les paliers lorsque la quantité évolue, avec affichage de l’économie réellement obtenue et du prochain seuil éventuel.
+- Empêcher quantité nulle, négative, non entière lorsque le produit n’est pas fractionnable, et toute valeur dépassant les limites métier.
+- Autoriser les quantités décimales uniquement pour des unités configurées comme fractionnables (poids, longueur, volume, heures, etc.) avec précision définie.
+- Expliquer clairement les contraintes de lot, de carton, de palette et de quantité minimale.
+
+B. Règles de prix et priorité
+Le serveur recalcule chaque prix. La hiérarchie proposée, paramétrable mais déterministe, est :
+1. Tarif contractuel propre à l’entreprise ou au client, lorsqu’il est actif et applicable au produit/variante/marché.
+2. Liste de prix du segment B2B auquel le compte approuvé appartient.
+3. Grille de prix dégressifs selon la quantité réellement éligible.
+4. Prix public standard.
+
+Les promotions et coupons sont évalués séparément selon leurs conditions. Par défaut, les coupons ne se cumulent pas avec un prix contractuel ou un tarif de gros déjà remisé, sauf autorisation explicite. Le système doit indiquer la règle appliquée et interdire tout cumul non autorisé. Le prix affiché au panier doit être recalculé côté serveur avant la création du devis de commande.
+
+C. Stocks et disponibilité
+- Ne pas réserver durablement un stock au simple ajout au panier.
+- Revalider le stock boutique et, pour le dropshipping, la disponibilité fournisseur à l’étape de checkout ou selon la fiabilité du connecteur.
+- Maintenir une marge de sécurité configurable sur les stocks fournisseur pour réduire le risque de survente.
+- Réserver temporairement les quantités au démarrage du paiement, avec une durée configurable (valeur initiale recommandée : 10 à 15 minutes), puis libérer automatiquement la réservation en cas d’expiration ou d’échec.
+- Empêcher les doubles réservations et ventes au-delà du stock disponible grâce à des transactions atomiques ou mécanismes équivalents.
+- Si la disponibilité fournisseur n’est pas vérifiable en temps réel, informer clairement le client du caractère estimatif et prévoir une vérification post-commande, avec procédure d’annulation/remboursement si le fournisseur ne peut honorer la commande.
+- Une rupture ou modification du délai doit être affichée avant paiement ; aucune substitution d’article sans accord du client.
+
+D. Paniers multi-types et groupes de fulfillment
+Le panier doit pouvoir contenir, dans les limites du modèle de paiement retenu :
+- Des produits numériques livrés en ligne.
+- Des prestations web nécessitant un brief ou un calendrier.
+- Des produits physiques expédiés.
+- Des articles expédiés par plusieurs fournisseurs ou depuis plusieurs entrepôts.
+
+Le panier et le checkout doivent regrouper les lignes par groupe opérationnel : téléchargement/licence, prestation, fournisseur, origine logistique, colis ou méthode d’expédition. Une commande principale peut ainsi générer plusieurs sous-commandes ou groupes d’exécution. Le client conserve une vue globale, mais voit clairement les livraisons, délais, frais et statuts séparés.
+
+Les produits numériques et services ne doivent pas recevoir de frais d’expédition physique. Les produits physiques doivent être regroupés selon leur origine, leur poids, leurs dimensions, leur classe logistique, leur destination et les règles transporteur. Une commande contenant des articles de plusieurs fournisseurs peut générer plusieurs colis et plusieurs numéros de suivi.
+
+E. Compatibilité des modes de paiement et des offres
+- Par défaut, un seul paiement client couvre la commande principale et ses sous-lignes, lorsque le prestataire et les règles de produit le permettent.
+- Les abonnements récurrents, paiements échelonnés, devis personnalisés, précommandes et commandes nécessitant un moyen de paiement incompatible peuvent devoir être placés dans un checkout distinct. L’interface doit l’expliquer au client.
+- Une prestation nécessitant un devis ne doit pas être facturée comme une prestation à prix fixe avant acceptation d’une offre valide.
+- Les cartes cadeaux, crédits et coupons doivent respecter leurs périmètres, dates, soldes et restrictions.
+- Les avantages B2B, prix contractuels et remises en volume doivent être appliqués avant le paiement et figés dans le devis.
+
+F. Frais, taxes, droits et total
+Le récapitulatif doit afficher de façon transparente, selon les règles applicables :
+- Sous-total des articles.
+- Remises par ligne et remises panier.
+- Prix de gros ou prix dégressifs appliqués.
+- Frais de préparation et d’expédition par groupe lorsque nécessaires.
+- Taxes applicables, en précisant HT/TTC selon le pays et le statut du client.
+- Droits et frais d’importation estimés ou collectés lorsque le modèle logistique le permet.
+- Frais additionnels justifiés et autorisés.
+- Total payable, devise et moyen de paiement.
+
+Ne pas appliquer une formule fiscale universelle codée en dur : l’ordre de calcul et l’assiette doivent suivre les règles fiscales du marché et être conservés dans l’instantané de commande.
+
+G. Changement de pays, devise ou adresse
+- Le changement de pays de livraison peut modifier l’éligibilité produit, le prix local, la devise, la taxe, le transport, les droits et les moyens de paiement.
+- Après changement, recalculer le panier complet et présenter les différences avant de poursuivre.
+- Ne pas mélanger silencieusement plusieurs devises dans un même total payable.
+- Si un article ne peut être livré dans le pays choisi, le bloquer avec une explication et permettre au client de le retirer ou de modifier la destination.
+
+H. Protection du prix et devis de commande
+Le panier présente une estimation tant que le client n’a pas obtenu un devis de commande serveur. Au lancement du checkout, créer un price quote horodaté et expirant, qui fige les prix, taux de change, paliers de gros, promotions, taxes, frais, livraison et total selon la durée configurée. Si ce devis expire, recalculer et demander l’accord du client avant paiement.
+
+I. Erreurs et expérience utilisateur
+- Indiquer en contexte les raisons d’un blocage : MOQ, stock, pays non desservi, tarif expiré, coupon non compatible ou quantité invalide.
+- Ne jamais effacer le panier après une erreur de paiement.
+- Proposer une correction claire sans faire perdre les autres données saisies.
+- Prévoir les états de chargement, panier vide, stock changé, prix modifié, fournisseur indisponible, remise refusée et paiement interrompu.
+- Annoncer la disponibilité et les délais sous forme fiable et nuancée, jamais comme une promesse non garantie.
+
+5.5 Promotions et campagnes
+
+- Codes promotionnels fixes ou en pourcentage.
+- Réductions par produit, catégorie, panier, client ou période.
+- Quantités minimales et plafonds.
+- Première commande, fidélité, ventes croisées et offres saisonnières.
+- Promotions non cumulables ou cumulables selon règles explicites.
+- Limites d’utilisation globale et par client.
+- Exclusions par type de produit, fournisseur ou pays.
+- Planification et extinction automatique.
+- Journal des usages et coût des promotions.
+
+======================================================================
+6. COMPTES CLIENTS ET ESPACE PERSONNEL
+======================================================================
+
+6.1 Inscription et connexion
+
+- Création de compte par email et mot de passe.
+- Vérification d’adresse email.
+- Connexion et déconnexion sécurisées.
+- Réinitialisation de mot de passe à usage unique et durée limitée.
+- Connexion sociale facultative après étude de besoin.
+- Possibilité de commander en invité si les contraintes métier et fiscales le permettent.
+- Détection des sessions inhabituelles et protection contre les tentatives répétées.
+- MFA facultative pour les clients, obligatoire ou fortement recommandée pour les administrateurs.
+
+6.2 Profil client
+
+- Informations personnelles.
+- Langue et devise préférées.
+- Adresses de facturation et livraison.
+- Informations d’entreprise et numéro fiscal lorsque pertinent.
+- Préférences de communication et consentements.
+- Gestion des sessions et appareils.
+- Demande d’export ou de suppression des données selon la réglementation applicable.
+
+6.3 Espace « Mon compte »
+
+- Vue d’ensemble.
+- Commandes et factures.
+- Téléchargements et licences.
+- Prestations en cours, briefs, jalons, validations et livrables.
+- Commandes physiques, suivi colis et informations transporteur.
+- Retours et demandes de remboursement.
+- Favoris.
+- Abonnements et renouvellements.
+- Tickets de support.
+- Notifications et préférences.
+
+Le client doit voir clairement l’état réel de chaque élément, sans présenter une commande comme expédiée si seul un ordre fournisseur a été créé.
+
+6.4 Comptes professionnels et validation B2B
+
+Le client doit pouvoir choisir entre un compte particulier et une demande de compte professionnel. Le parcours professionnel peut collecter, selon le pays et le niveau de risque, les éléments suivants :
+- Dénomination légale de l’entreprise et nom commercial.
+- Pays d’immatriculation, adresse légale et adresse de facturation.
+- Numéro d’enregistrement de l’entreprise et numéro fiscal/TVA lorsque pertinent.
+- Site web ou activité professionnelle déclarée, si utile à la vérification.
+- Nom, email professionnel et rôle du demandeur.
+- Documents justificatifs uniquement lorsqu’ils sont nécessaires et légalement appropriés.
+- Conditions commerciales demandées et catégories de produits intéressées.
+
+États de la demande : brouillon, soumise, en vérification, informations complémentaires requises, approuvée, refusée, suspendue ou expirée. Le client doit connaître l’état de sa demande et pouvoir transmettre des pièces manquantes de façon sécurisée.
+
+L’approbation peut être automatique sur critères vérifiables ou manuelle par un administrateur. Les changements de statut, motifs de refus, dates de validité et validations doivent être historisés. L’approbation B2B ne doit pas déclencher de traitement fiscal particulier sans vérification des conditions légales applicables au pays et à la transaction. Tant que le compte n’est pas approuvé, le client voit les conditions publiques et ne reçoit pas les tarifs professionnels confidentiels. La boutique peut autoriser ou non un achat au détail pendant l’examen de la demande.
+
+Une entreprise peut disposer de plusieurs utilisateurs avec permissions : propriétaire, administrateur d’entreprise, acheteur, approbateur, responsable facturation et lecteur. Les achats et plafonds peuvent être contrôlés par utilisateur, équipe ou entreprise.
+
+6.5 Espace professionnel et achats d’entreprise
+
+Pour les comptes B2B approuvés, prévoir :
+- Tableau de bord entreprise et liste des membres autorisés.
+- Adresses, contacts et informations de facturation de l’entreprise.
+- Accès aux prix de gros, listes de prix et contrats applicables.
+- Historique des commandes, factures, avoirs et demandes de devis de l’entreprise.
+- Possibilité de réutiliser des paniers/listes d’achat et de recommander une commande.
+- Demande de devis pour gros volumes, palettes, commandes personnalisées ou produits à transport spécial.
+- Validation interne de commande si un approbateur est exigé.
+- Bons de commande (PO) et références internes de commande.
+- Conditions de règlement différé uniquement si elles sont explicitement accordées après analyse de crédit/risque et validation légale.
+- Limites d’achat, plafond de crédit, dates d’échéance et blocage préventif lorsqu’ils sont activés.
+- Documents professionnels et factures accessibles aux utilisateurs autorisés.
+
+Le paiement à terme, le crédit commercial et le règlement sur facture ne sont pas activés par défaut. Ils exigent une politique de risque, des contrôles de solvabilité, des limites et un processus de recouvrement. Le comportement standard au lancement reste le paiement immédiat en ligne.
+
+======================================================================
+7. CHECKOUT, PAIEMENTS ET FACTURATION
+======================================================================
+
+7.1 Parcours de commande
+
+Le checkout doit être court, rassurant, accessible et sans étapes inutiles :
+- Coordonnées client.
+- Adresse de facturation et, si nécessaire, adresse de livraison.
+- Pays et devise confirmés.
+- Calcul définitif du prix, des promotions, taxes et frais de transport.
+- Présentation des délais et conditions par type d’article.
+- Acceptation des conditions nécessaires.
+- Choix du moyen de paiement.
+- Confirmation claire du montant final.
+
+Le système doit empêcher les incohérences : quantité négative, prix manipulé depuis le navigateur, coupon expiré, stock indisponible, prix fournisseur modifié ou total recalculé différemment du devis accepté.
+
+Pour les commandes B2B et les volumes importants, prévoir en complément :
+- Identification du compte professionnel et de la liste de prix appliquée.
+- Adresse et identifiants fiscaux de l’entreprise, après validation des champs requis.
+- Référence de bon de commande et nom du demandeur/approbateur.
+- Contrôle des MOQ, multiples, minimums de valeur de commande et seuils de livraison.
+- Devis transport/fret lorsque le poids, le volume, la palette, la destination ou la nature des marchandises ne permettent pas un tarif automatique fiable.
+- Affichage distinct des frais par colis/fournisseur et des éventuelles livraisons partielles.
+- Option de demander une facture pro forma ou un devis formel avant paiement, sans créer une commande payée.
+- Vérification du plafond et des conditions de paiement différé uniquement pour les clients qui en bénéficient explicitement.
+- Confirmation que les prix, taxes, transport, délais et conditions de livraison ont été acceptés avant paiement.
+
+7.2 Stripe
+
+Stripe est le prestataire de paiement principal souhaité, sous réserve de disponibilité dans le pays de l’entreprise et d’éligibilité des activités vendues.
+
+Intégration recommandée : Stripe Checkout ou Stripe Elements selon le niveau de contrôle UX et les moyens de paiement nécessaires. La décision doit favoriser une expérience sécurisée et conforme, sans stocker les numéros de carte dans la base de données de la boutique.
+
+Fonctions :
+- Paiements ponctuels.
+- Moyens de paiement activés selon pays, devise et éligibilité.
+- Authentification forte/3-D Secure lorsque requise.
+- Paiements nécessitant une confirmation différée.
+- Remboursement total et partiel.
+- Gestion des paiements échoués et reprises contrôlées.
+- Gestion des litiges et contestations.
+- Paiements récurrents et abonnements lorsque les offres le nécessitent.
+- Reçus et factures selon configuration légale.
+
+7.3 Traitement fiable des paiements
+
+Le statut définitif d’un paiement doit être confirmé côté serveur à partir des événements vérifiés du prestataire. Le simple retour du navigateur sur une page « succès » ne doit jamais déclencher seul la livraison d’un fichier, la confirmation d’une commande ou la demande d’expédition.
+
+Exigences techniques :
+- Vérification cryptographique de la signature des webhooks.
+- Idempotence des requêtes sensibles.
+- Déduplication des événements reçus plusieurs fois.
+- Tolérance aux événements reçus dans le désordre.
+- Journalisation des événements et des erreurs.
+- Traitement asynchrone des actions longues.
+- Réconciliation périodique entre les paiements du prestataire et les commandes internes.
+- File de reprise pour les événements en échec.
+- Alertes en cas de paiement encaissé sans commande confirmée ou d’écart financier.
+
+7.4 Autres moyens de paiement
+
+Prévoir une couche d’abstraction pour activer des prestataires ou moyens locaux si Stripe ne couvre pas un pays, une méthode ou une activité. La boutique ne doit pas supposer qu’un moyen de paiement est utilisable partout.
+
+Les moyens à étudier selon les marchés : cartes, portefeuilles numériques, virements, moyens de paiement locaux et prestataires régionaux. Les prestataires secondaires devront être validés en matière de conformité, coûts, délais de règlement, remboursements, litiges et intégration technique.
+
+7.5 Commandes mixtes
+
+Si le panier contient plusieurs types de produits, créer une commande commerciale principale et des sous-commandes opérationnelles par type de fulfillment ou fournisseur. Le paiement client doit rester cohérent, mais les livraisons, remboursements partiels, coûts et états opérationnels doivent pouvoir être gérés ligne par ligne.
+
+7.6 Factures et documents
+
+- Numérotation conforme aux règles de l’entité et de ses juridictions.
+- Facture ou reçu dans la langue appropriée lorsque possible.
+- Détail de chaque ligne, remises, taxes, frais et devise.
+- Conservation du document PDF et de ses données structurées.
+- Avoirs en cas de remboursement.
+- Factures accessibles depuis le compte client.
+- Export comptable.
+- Aucun document ne doit être antidaté ou modifié silencieusement après émission.
+
+======================================================================
+8. WORKFLOW DE LIVRAISON DES PRODUITS NUMÉRIQUES
+======================================================================
+
+Après confirmation fiable du paiement :
+1. Vérifier le droit à livraison et le statut de la commande.
+2. Créer ou activer le droit d’accès au produit.
+3. Générer un lien temporaire sécurisé ou un accès authentifié.
+4. Envoyer la notification au client.
+5. Mettre à jour l’espace « Mes téléchargements ».
+6. Enregistrer la livraison, la version et l’heure.
+7. Permettre la révocation ou suspension suivant les règles de remboursement, fraude ou expiration.
+
+Le client doit pouvoir retrouver son achat même s’il perd l’email initial. La disponibilité d’un fichier doit être vérifiée avant publication. Les versions doivent pouvoir être remplacées sans casser les commandes précédentes, selon les droits définis.
+
+Pour les clés de licence : stock sécurisé, attribution atomique d’une clé disponible, absence de réutilisation accidentelle, suivi de statut, journal de révélation et possibilité de remplacement validé.
+
+Prévoir la gestion des achats échoués, remboursements, paiements différés, chargebacks, fichiers supprimés par erreur, erreurs de téléchargement et demandes de support.
+
+======================================================================
+9. WORKFLOW DES PRESTATIONS ET SERVICES WEB
+======================================================================
+
+9.1 Cycle de vie
+
+Statuts indicatifs :
+- Brouillon de commande.
+- En attente de paiement.
+- Payée / à qualifier.
+- Brief incomplet.
+- Brief validé.
+- Planifiée.
+- En cours.
+- En attente du client.
+- En révision.
+- Livrée.
+- En attente de validation.
+- Terminée.
+- Annulée / remboursée / contestée.
+
+Les statuts doivent être configurables avec des règles de transition, sans permettre de sauter une étape critique sans autorisation.
+
+9.2 Brief et collecte d’informations
+
+- Formulaires dynamiques spécifiques à chaque prestation.
+- Champs obligatoires et facultatifs.
+- Pièces jointes avec contrôle du type et de la taille.
+- Accusé de réception et progression du brief.
+- Relances automatiques si des informations manquent.
+- Historique des réponses et modification contrôlée.
+
+9.3 Production et collaboration
+
+- Attribution à une équipe ou un prestataire.
+- Gestion des tâches, responsables, échéances et priorités.
+- Jalons et validations intermédiaires.
+- Commentaires horodatés.
+- Messagerie privée liée à la commande.
+- Historique des versions et des fichiers.
+- Notifications automatiques lors des changements importants.
+- Tableau de charge pour les administrateurs.
+
+9.4 Livraisons et révisions
+
+- Dépôt sécurisé des livrables.
+- Notification au client.
+- Nombre de révisions incluses et compteur.
+- Demandes de révision avec motif et fichiers.
+- Acceptation explicite de la livraison si le contrat le prévoit.
+- Clôture et archivage.
+- Accès contrôlé aux livrables après clôture.
+
+9.5 Devis et paiements par étapes
+
+Pour les travaux personnalisés, prévoir : demande de devis, qualification, proposition chiffrée, délai de validité, acceptation, acompte éventuel, paiements par jalons et facture finale. Les règles doivent être définies contractuellement et prises en charge par le moteur de commande.
+
+======================================================================
+10. DROPSHIPPING ET GESTION DES FOURNISSEURS
+======================================================================
+
+10.1 Gestion centralisée des fournisseurs
+
+Le super administrateur doit pouvoir :
+- Ajouter, modifier, suspendre ou archiver un fournisseur.
+- Gérer ses contacts et informations légales.
+- Définir les pays d’origine, pays desservis et entrepôts.
+- Associer des produits et variantes.
+- Définir les délais de préparation et d’expédition.
+- Définir les coûts d’achat, frais fixes et frais variables.
+- Enregistrer les méthodes d’expédition et les transporteurs utilisés.
+- Définir les règles de retour et les garanties fournisseur.
+- Stocker les identifiants API et secrets de manière chiffrée.
+- Définir les seuils de stock et alertes.
+- Consulter la qualité, les retards, les annulations et les litiges.
+
+10.2 Connexion aux fournisseurs
+
+Prévoir plusieurs méthodes d’intégration, selon les capacités des fournisseurs :
+- API officielle.
+- Webhooks fournisseur.
+- Import CSV/XLSX contrôlé.
+- Flux XML/JSON/CSV planifiés.
+- Saisie manuelle pour les fournisseurs sans connecteur.
+
+Chaque connecteur doit être isolé derrière une interface standard afin de pouvoir changer de fournisseur sans réécrire les modules de commande.
+
+10.3 Synchronisation du catalogue et des stocks
+
+- Synchronisation automatique à fréquence configurable.
+- Import des nouveaux produits et variantes en mode brouillon par défaut.
+- Mise à jour du coût, de la disponibilité et des délais.
+- Correspondance SKU fournisseur / SKU boutique.
+- Détection des références supprimées ou modifiées.
+- Contrôle des images, descriptions et traductions importées.
+- Prévention des doublons.
+- Journal des imports et rapport d’erreurs.
+- Validation humaine avant mise en ligne si la qualité du flux fournisseur est incertaine.
+
+10.4 Calcul du prix de vente et des marges
+
+Le moteur de prix doit permettre plusieurs niveaux de règles : global, catégorie, sous-catégorie, produit, variante, fournisseur et marché.
+
+Le coût de revient estimé doit pouvoir inclure :
+- Prix d’achat fournisseur.
+- Transport et préparation.
+- Frais de transaction ou coûts de service applicables.
+- Coûts de change et marge de sécurité FX.
+- Droits et frais d’importation estimés lorsque disponibles.
+- Coûts additionnels configurés.
+
+Formule de base indicative :
+Prix de vente cible = coût de revient estimé + marge commerciale cible, ou coût de revient estimé / (1 - taux de marge cible), selon la définition comptable retenue.
+
+Le système doit distinguer marge sur coût et taux de marge sur prix de vente, afin d’éviter les erreurs de calcul. Le back-office doit afficher la formule appliquée, le coût, le prix, la marge estimée et les alertes de rentabilité.
+
+Règles complémentaires : prix plancher, arrondi psychologique, prix spécifique par marché, prix fixe local, seuil d’alerte de coût, recalcul automatique ou validation avant publication. Une modification automatique ne doit jamais provoquer un prix inférieur au minimum autorisé.
+
+10.4.1 Prix de détail et prix de gros
+
+Pour chaque produit/variante, le moteur de prix doit conserver le coût de revient, le prix public, les paliers de gros, les listes de prix B2B et les éventuels prix contractuels. Chaque tarif doit préciser sa devise, son marché, son groupe client, sa période de validité, ses quantités minimales et son caractère HT ou TTC lorsque pertinent.
+
+Le prix de gros doit préserver une marge minimale définie. Le système doit calculer la marge estimée après coût d’achat, frais logistiques, frais de paiement, change, taxes non récupérables et autres coûts configurés. Une commande ne doit pas bénéficier d’un tarif inférieur au seuil de rentabilité autorisé, sauf dérogation enregistrée par un utilisateur habilité avec motif.
+
+Le back-office doit permettre de simuler un palier (par exemple 10, 50 ou 100 unités) avant publication, comparer prix public et prix de gros, mesurer la marge, vérifier le coût fournisseur et prévisualiser le rendu client. Les changements de prix en masse doivent disposer d’une prévisualisation, d’un journal et, si possible, d’un mécanisme de retour arrière.
+
+10.4.2 Contraintes spécifiques au gros et au dropshipping
+
+- Vérifier si le fournisseur accepte la vente en gros, les conditionnements et les quantités requises.
+- Synchroniser si possible ses MOQ, conditionnements, unités par carton, disponibilité par variante et frais de transport volume.
+- Ne pas afficher un tarif de gros qui ne peut pas être honoré par la chaîne d’approvisionnement.
+- Définir si la commande en gros est expédiée directement au client, vers un entrepôt de consolidation ou via transport spécialisé.
+- Prévoir le calcul par poids volumétrique, nombre de colis, palettes, origine, destination et service transporteur.
+- Prévoir une demande de cotation fret si le tarif exact n’est pas connu avant confirmation fournisseur.
+- Enregistrer la marge prévue et la marge réellement obtenue après facture fournisseur et transport.
+- Si le fournisseur ne peut honorer qu’une partie du volume, proposer au client une livraison partielle, une date de réapprovisionnement ou une annulation/remboursement partiel, selon son accord.
+
+10.5 Traitement automatique des commandes
+
+Après confirmation du paiement :
+1. Vérifier l’adresse, le pays desservi, la disponibilité et les règles antifraude.
+2. Diviser les lignes en sous-commandes par fournisseur/entrepôt si nécessaire.
+3. Créer la commande d’approvisionnement.
+4. Transmettre les informations strictement nécessaires au fournisseur.
+5. Enregistrer l’identifiant fournisseur et la réponse.
+6. Suivre l’acceptation, le traitement et l’expédition.
+7. Récupérer le numéro de suivi et le transporteur.
+8. Mettre à jour le suivi client.
+9. Réconcilier coût réel, facturation fournisseur et marge.
+
+La transmission fournisseur doit être idempotente ou compensée par une procédure de vérification pour éviter les doubles commandes en cas de timeout ou de relance.
+
+10.6 Gestion des exceptions
+
+- Fournisseur indisponible.
+- Stock épuisé après achat client.
+- Prix fournisseur modifié.
+- Commande fournisseur refusée.
+- Expédition partielle.
+- Retard important.
+- Numéro de suivi invalide.
+- Colis perdu ou endommagé.
+- Adresse incorrecte.
+- Pays ou produit bloqué en douane.
+- Fournisseur qui ne répond pas.
+
+Chaque exception doit générer un statut, une tâche ou une alerte, un responsable et une procédure de résolution. Le client doit être informé lorsqu’un incident impacte réellement sa commande.
+
+10.7 Transport, suivi et retours
+
+- Intégration transporteurs directs ou agrégateur logistique selon couverture géographique.
+- Estimation et affichage des frais avant paiement.
+- Suivi automatique et historique des événements.
+- Notifications de préparation, expédition, transit, livraison et anomalie.
+- Gestion de plusieurs colis pour une commande.
+- Gestion des retours avec numéro RMA, motif, photos, preuve et décision.
+- Étiquettes retour lorsque le fournisseur ou le transporteur le permet.
+- Suivi du remboursement ou du remplacement.
+- Gestion des colis perdus, refusés ou non réclamés.
+- Calcul des coûts réels de transport.
+
+Les délais affichés doivent être des estimations fondées sur des données connues et être présentés comme tels. Ne pas promettre une date garantie sans engagement réel du transporteur.
+
+10.8 Qualité et performance fournisseur
+
+Indicateurs : taux d’acceptation, taux d’annulation, conformité des stocks, délai de préparation, délai de livraison, taux de défaut, retours, remboursements, qualité des réponses et coût réel. Prévoir score, historique, suspension automatique paramétrable et validation humaine avant toute sanction irréversible.
+
+10.9 Portail fournisseur (phase évolutive)
+
+Un espace limité pourra être proposé à certains fournisseurs : commandes à traiter, mise à jour du suivi, informations produits, documents, incidents et statistiques autorisées. Chaque fournisseur ne doit voir que ses propres données. Le portail ne doit pas être confondu avec le back-office super administrateur.
+
+======================================================================
+11. SUPER ADMINISTRATEUR ET BACK-OFFICE COMPLET
+======================================================================
+
+Le tableau de bord d’administration est un composant central. Il doit être utilisable sur desktop et tablette, avec une navigation claire, des tableaux filtrables, des recherches, des exports et des actions en masse protégées.
+
+11.1 Tableau de bord général
+
+- Chiffre d’affaires brut et net.
+- Commandes, panier moyen et taux de conversion.
+- Revenus par type de produit, langue, pays et devise.
+- Marge estimée et marge réelle après coûts connus.
+- Paiements réussis, échoués, en attente et remboursés.
+- Délais de livraison et prestations en retard.
+- Alertes fournisseurs et produits en rupture.
+- Tickets support ouverts.
+- Alertes sécurité et anomalies techniques pertinentes.
+- Comparaison par période et export des rapports.
+
+Les indicateurs financiers doivent distinguer ventes, taxes, frais, remboursements, coûts d’achat, commissions, revenus et règlements. Le chiffre d’affaires ne doit pas être confondu avec l’argent effectivement disponible sur le compte bancaire.
+
+11.2 Gestion des utilisateurs et rôles
+
+Rôles recommandés :
+- Super administrateur / propriétaire.
+- Administrateur technique.
+- Responsable catalogue.
+- Responsable commandes et logistique.
+- Responsable fournisseurs.
+- Responsable service client.
+- Responsable finance/comptabilité.
+- Responsable marketing.
+- Prestataire de service / opérateur de production.
+- Lecteur / auditeur.
+
+Permissions granulaires par module et action : lecture, création, modification, validation, suppression, export, remboursement, changement de prix, gestion des secrets, accès aux données personnelles. Principe du moindre privilège. Les comptes partagés sont interdits. MFA obligatoire pour les rôles sensibles.
+
+11.3 Réglages généraux du site
+
+- Nom, logo, favicon et identité visuelle.
+- Coordonnées et informations légales.
+- Langues et langue par défaut.
+- Pays actifs et pays bloqués.
+- Devise comptable de base.
+- Devises d’affichage et d’encaissement autorisées.
+- Règles d’arrondi et taux/marge de conversion.
+- Fuseau horaire de l’administration.
+- Emails et modèles de notifications.
+- Paramètres SEO globaux.
+- Pages légales et liens de support.
+- Maintenance, bannière d’annonce et fonctionnalités activables.
+
+11.4 Réglages de prix, marges et commissions
+
+- Marge par défaut.
+- Marge par famille et catégorie.
+- Marge par fournisseur.
+- Marge spécifique par produit/variante.
+- Frais fixes et variables.
+- Règles de prix plancher.
+- Ajustement de change.
+- Prix spécifiques par pays ou devise.
+- Règles d’arrondi.
+- Prix promotionnels et limites.
+- Historique et comparaison avant/après.
+- Simulation d’impact sur panier et marge.
+
+11.5 Gestion des fournisseurs et de la logistique
+
+- Fiches fournisseurs et contacts.
+- Connecteurs et état des intégrations.
+- Identifiants et secrets gérés sans exposition en clair.
+- Entrepôts, origines et zones d’expédition.
+- Méthodes et tarifs de livraison.
+- Règles de livraison gratuite.
+- Délais et seuils d’alerte.
+- Transporteurs et liens de suivi.
+- Zones de livraison et restrictions.
+- Retours et adresses de retour.
+- Règles de répartition et de priorité fournisseur.
+
+11.6 Gestion des commandes
+
+- Vue globale avec recherche et filtres.
+- Fiche commande et sous-commandes.
+- Timeline complète.
+- Statuts de paiement, fulfillment et remboursement séparés.
+- Détails par ligne.
+- Actions manuelles contrôlées.
+- Relance de livraison ou de synchronisation.
+- Affectation et commentaires internes.
+- Export et impression.
+- Journal de toutes les interventions.
+
+11.7 Gestion du B2B, de la vente en gros et des tarifs professionnels
+
+- File des demandes de comptes professionnels, avec documents et historique de vérification.
+- Approbation, refus, suspension, renouvellement et expiration des comptes B2B.
+- Segments clients : revendeur, agence, entreprise, distributeur, partenaire ou autres segments définis.
+- Création de listes de prix par segment, entreprise, produit, variante, marché et période.
+- Gestion des prix contractuels, paliers, MOQ, multiples, cartons, lots, palettes et minimums de commande.
+- Définition des règles de cumul ou d’exclusion entre tarifs de gros, coupons, promotions et fidélité.
+- Gestion des demandes de devis, validation, versioning, expiration et conversion en commande.
+- Paramétrage des bons de commande, approbations et limites d’achat.
+- Activation contrôlée de conditions de paiement différé, plafonds et échéances si le modèle le prévoit.
+- Consultation des commandes B2B, expéditions fractionnées, factures, avoirs et marges.
+- Alertes de marge insuffisante, prix contractuel expiré, seuil non respecté, risque de crédit ou fournisseur incompatible.
+- Simulation de tarifs et export des grilles de prix, sans exposer des tarifs réservés aux personnes non autorisées.
+
+11.8 Finance et comptabilité
+
+- Transactions et remboursements.
+- Frais du prestataire de paiement.
+- Règlements et rapprochements.
+- Avoirs et factures.
+- Coûts fournisseurs.
+- Marges prévisionnelles et réelles.
+- Ecarts de change.
+- Export CSV et formats comptables.
+- Rapports par pays, devise, période et famille de produits.
+- Gestion des paiements litigieux.
+
+11.9 Gestion du contenu / CMS
+
+- Pages d’accueil et pages de campagne.
+- Sections réutilisables.
+- Pages À propos, Contact, FAQ, livraison, retours et garanties.
+- Blog et articles.
+- Bannières et popups avec fréquence maîtrisée.
+- Traductions et prévisualisation.
+- Programmation de publication.
+- Redirections et gestion des liens cassés.
+- Versioning et validation avant publication.
+
+11.10 Marketing et relation client
+
+- Segments de clientèle.
+- Campagnes email selon consentements.
+- Emails transactionnels séparés des campagnes promotionnelles.
+- Abandon de panier avec règles de fréquence.
+- Relance de devis non acceptés.
+- Demande d’avis après livraison réelle.
+- Coupons et cartes cadeaux.
+- Programme de fidélité et parrainage en phase évolutive.
+- Intégration CRM facultative.
+- Préférences de désinscription et preuve de consentement.
+
+11.11 Support client
+
+- Tickets liés au compte, à la commande et au produit.
+- Catégories, priorité, statut et responsable.
+- Réponses types et base de connaissances.
+- Historique complet des échanges.
+- Pièces jointes sécurisées.
+- SLA internes et alertes de retard.
+- Escalade des cas complexes.
+- Statistiques de satisfaction et temps de résolution.
+
+11.12 Configuration et historique
+
+Tout changement sensible doit être historisé : auteur, horodatage, ancienne valeur, nouvelle valeur, raison, adresse IP ou contexte de session si légalement approprié. Prévoir confirmation renforcée pour remboursement, suppression, changement de marge globale, modification de devise comptable, rotation de secrets et changement des coordonnées de paiement.
+
+Les réglages doivent être versionnés et permettre un retour arrière pour les changements compatibles. Ne jamais conserver un secret ou une clé API en clair dans les journaux.
+
+======================================================================
+12. SÉCURITÉ, PROTECTION ET RÉSILIENCE
+======================================================================
+
+L’objectif est une sécurité en profondeur. Aucun système ne peut être garanti « inviolable » ; le but est de réduire fortement les risques, détecter les incidents, limiter leur impact et restaurer rapidement le service.
+
+12.1 Identité et accès
+
+- Authentification robuste.
+- MFA pour l’administration et les accès sensibles.
+- RBAC avec moindre privilège.
+- Vérification côté serveur de chaque permission.
+- Sessions sécurisées, durée et révocation configurables.
+- Protection contre brute force, credential stuffing et réutilisation de mots de passe compromis lorsque possible.
+- Gestion du cycle de vie des employés et prestataires.
+- Revue périodique des comptes et autorisations.
+
+12.2 Supabase et base de données
+
+- Activer Row Level Security (RLS) sur toutes les tables exposées par les API.
+- Écrire et tester des politiques pour chaque rôle et cas d’accès.
+- Ne jamais exposer la clé service_role ou les identifiants de base au navigateur.
+- Utiliser le serveur pour les opérations privilégiées.
+- Restreindre les privilèges SQL et les schémas exposés.
+- Valider les données côté serveur et avec contraintes de base.
+- Utiliser des migrations versionnées et testées.
+- Chiffrer les sauvegardes et tester leur restauration.
+- Protéger les connexions et utiliser le pooling adapté aux déploiements serverless.
+- Séparer les environnements développement, test, préproduction et production.
+
+12.3 Protection applicative
+
+- HTTPS partout et HSTS.
+- Content Security Policy (CSP) adaptée.
+- En-têtes de sécurité HTTP.
+- Protection contre XSS, CSRF, injection SQL, SSRF, clickjacking et redirections ouvertes.
+- Validation et assainissement des entrées.
+- Contrôle d’accès objet par objet pour éviter l’accès aux commandes d’autres clients.
+- Limitation de débit par IP, compte, endpoint et opération sensible.
+- Protection contre bots et scraping abusif.
+- WAF et règles anti-abus.
+- Gestion stricte des CORS.
+- Cookies Secure, HttpOnly et SameSite selon le flux.
+
+12.4 Sécurité des fichiers
+
+- Stockage privé par défaut pour les fichiers clients, livrables, licences et documents internes.
+- Contrôle d’extension, type MIME et taille.
+- Vérification du contenu réel du fichier.
+- Antivirus ou sandbox pour les fichiers reçus si le risque le justifie.
+- Noms de fichiers non prévisibles.
+- URL signées courtes et autorisation vérifiée.
+- Interdiction d’exécuter les fichiers téléversés.
+- Quotas et limites d’upload.
+- Suppression et rétention contrôlées.
+
+12.5 Paiements et conformité carte
+
+- Ne jamais stocker les numéros de carte ou codes CVC dans la base de la boutique.
+- Utiliser les interfaces tokenisées/hébergées du prestataire.
+- Vérifier les signatures des webhooks.
+- Séparer les clés test et live.
+- Stocker les secrets dans un gestionnaire de secrets ou variables chiffrées dédiées.
+- Rotation et révocation des clés.
+- Idempotence des opérations de paiement, remboursement et fulfillment.
+- Surveillance des anomalies de paiement et rapprochement financier.
+- Appliquer les exigences PCI DSS correspondant au périmètre réel de l’intégration.
+
+12.6 Anti-fraude
+
+- Analyse du risque de transaction selon signaux autorisés.
+- Règles de vélocité et répétition.
+- Vérifications renforcées pour les commandes atypiques.
+- 3-D Secure lorsque nécessaire.
+- Blocage ou revue manuelle selon score et règles.
+- Limites de téléchargement et détection d’abus.
+- Protection contre l’utilisation abusive des coupons.
+- Historique des contestations et décisions.
+- Possibilité de liste d’autorisation et liste de blocage avec procédure de revue.
+
+Les signaux de géolocalisation ou d’appareil sont des indices de risque, jamais une preuve isolée de fraude.
+
+12.7 Sécurité opérationnelle
+
+- Gestion des dépendances et alertes de vulnérabilités.
+- Analyse statique et contrôle de secrets dans le dépôt.
+- Revue de code obligatoire pour les changements sensibles.
+- Protection de la branche de production.
+- Limitation des droits GitHub et Vercel.
+- Journalisation centralisée et alertes.
+- Plan de réponse aux incidents.
+- Tests d’intrusion avant lancement puis périodiquement.
+- Procédure de notification et de traitement des violations de données selon la loi applicable.
+
+12.8 Sauvegardes et continuité
+
+- Sauvegardes automatiques de la base.
+- Sauvegarde ou versioning des fichiers critiques.
+- Rétention configurée.
+- Copie de sauvegarde distincte lorsque le niveau de risque l’exige.
+- Tests réguliers de restauration.
+- Définition du RPO (perte de données maximale acceptable) et du RTO (temps maximal de rétablissement).
+- Procédure de retour à la version logicielle précédente.
+- Plan de fonctionnement en cas de panne d’un fournisseur critique.
+
+12.9 Données personnelles
+
+- Collecter uniquement les données nécessaires.
+- Limiter les accès internes.
+- Définir les durées de conservation.
+- Gérer consentement, accès, rectification, export et suppression lorsque les textes applicables le prévoient.
+- Encadrer les sous-traitants et transferts internationaux de données.
+- Publier une politique de confidentialité exacte.
+- Séparer consentement marketing et emails transactionnels.
+- Mettre en place une gestion des cookies et traceurs selon les juridictions ciblées.
+
+======================================================================
+13. ARCHITECTURE TECHNIQUE RECOMMANDÉE
+======================================================================
+
+L’architecture doit rester modulaire et éviter une complexité prématurée. Une application structurée en modules métier peut être plus simple et plus sûre à maintenir au lancement qu’un ensemble de microservices indépendants. Les opérations longues et les intégrations doivent cependant être exécutées de façon asynchrone.
+
+13.1 Front-end et application
+
+- Framework recommandé : Next.js avec TypeScript.
+- Interface React, composants réutilisables et design system.
+- Rendu serveur lorsque pertinent pour SEO et performance.
+- Pages dynamiques pour compte, panier, checkout et administration.
+- Validation côté client pour l’ergonomie et côté serveur pour la sécurité.
+- Internationalisation structurée dès le départ.
+- Architecture par domaines fonctionnels et séparation claire des composants.
+
+13.2 Hébergement applicatif : Vercel
+
+- Déploiement de l’application web sur Vercel.
+- Domaine personnalisé et HTTPS.
+- Environnements de développement, preview et production séparés.
+- Variables d’environnement distinctes.
+- Prévisualisation des pull requests.
+- Règles de protection des déploiements et accès à l’administration.
+- Configuration des régions d’exécution au plus près de la base et des services utilisés lorsque possible.
+- Cache et optimisation d’images maîtrisés.
+- Limites de coût, alertes et suivi d’utilisation.
+
+Vercel héberge principalement l’application et ses fonctions compatibles ; il ne remplace pas la base de données, le stockage durable, les files de tâches ni les systèmes de sauvegarde métier.
+
+13.3 Code source : GitHub
+
+- Dépôt privé sous organisation ou compte contrôlé par l’entreprise.
+- Branches protégées.
+- Pull requests obligatoires.
+- Revue de code.
+- Tests automatiques avant fusion.
+- Analyse de dépendances et détection de secrets.
+- Historique de changements et versions taguées.
+- GitHub Actions pour CI/CD lorsque pertinent.
+- Secrets séparés par environnement.
+- Approbation de déploiement de production pour les changements sensibles.
+
+13.4 Base de données et services backend : Supabase
+
+- PostgreSQL comme base relationnelle principale.
+- Supabase Auth pour l’authentification si retenu après validation.
+- Supabase Storage pour les fichiers, avec buckets privés par défaut.
+- Row Level Security et politiques testées.
+- Fonctions serveur / Edge Functions pour les opérations adaptées à ce runtime.
+- Realtime uniquement pour les cas où le temps réel apporte une valeur claire.
+- Migrations SQL versionnées.
+- Sauvegardes et récupération selon le plan souscrit.
+- Région de données choisie selon latence, disponibilité, exigences contractuelles et protection des données.
+
+13.5 Traitements asynchrones et tâches planifiées
+
+Les synchronisations fournisseurs, emails, imports, génération de rapports, traitements de webhooks et tâches longues ne doivent pas dépendre d’une requête navigateur ouverte.
+
+Prévoir une solution de tâches / événements / file de travail dédiée (par exemple Inngest, Trigger.dev ou infrastructure équivalente) après comparaison. Exigences : reprise après échec, retries bornés, idempotence, observabilité, file d’échec, alertes, planification et traçabilité.
+
+13.6 Services tiers à étudier
+
+- Paiement : Stripe, sous réserve d’éligibilité et de couverture.
+- Taux de change : fournisseur FX professionnel avec source de secours.
+- Fiscalité : Stripe Tax ou moteur spécialisé, selon couverture.
+- Livraison : APIs transporteurs ou agrégateur offrant les pays réellement visés.
+- Fournisseurs : API / flux propres à chaque fournisseur.
+- Emails transactionnels : Resend, Postmark ou équivalent.
+- Recherche : moteur dédié tel que Algolia, Typesense ou équivalent si la recherche native devient insuffisante.
+- Analytics : PostHog, Google Analytics 4 ou alternative adaptée au consentement.
+- Erreurs et monitoring : Sentry et observabilité de l’hébergement.
+- Protection edge/WAF/DNS : service adapté, par exemple Cloudflare selon architecture.
+- Support : helpdesk ou CRM à choisir selon volume et besoin.
+
+Ces marques sont des options d’étude, pas des dépendances définitivement validées. Le choix final doit comparer couverture géographique, prix, limites, sécurité, réversibilité, qualité des API, conditions contractuelles et localisation des données.
+
+13.7 Modèle de données à prévoir
+
+Domaines et entités principales (liste indicative) :
+- Utilisateurs, profils, rôles, permissions, sessions.
+- Clients, entreprises clientes, adresses et consentements.
+- Demandes B2B, vérifications d’entreprises, justificatifs, membres d’entreprise et rôles internes.
+- Segments clients, listes de prix, tarifs contractuels, paliers de quantité, règles MOQ/multiples et unités de conditionnement.
+- Devis commerciaux, versions de devis, bons de commande, approbations et conditions de crédit lorsqu’elles sont autorisées.
+- Paniers, lignes de panier, règles de regroupement, réservations temporaires de stock et devis de prix expirables.
+- Langues, pays, devises, taux FX et règles de prix.
+- Produits, types, catégories, attributs, variantes, médias et traductions.
+- Fournisseurs, connecteurs, stocks, coûts et catalogues importés.
+- Transporteurs, méthodes d’expédition, colis et événements de suivi.
+- Panier, devis de prix, commandes, lignes et sous-commandes.
+- Paiements, transactions, remboursements, litiges et webhooks.
+- Factures, avoirs, taxes et documents comptables.
+- Droits d’accès, fichiers, licences et téléchargements.
+- Prestations, briefs, projets, tâches, jalons, messages et livrables.
+- Retours, RMA, incidents et tickets support.
+- Promotions, coupons, cartes cadeaux et fidélité.
+- Avis, modération et signalements.
+- Notifications et modèles de messages.
+- Journaux d’audit, événements métier et tâches asynchrones.
+
+Les commandes doivent conserver un instantané immuable des informations commerciales importantes au moment de l’achat : désignation, SKU, prix, devise, taux, taxes, adresse, fournisseur, coûts connus et conditions applicables. La modification ultérieure du catalogue ne doit pas réécrire l’historique d’une vente.
+
+======================================================================
+14. PERFORMANCE, SEO ET QUALITÉ TECHNIQUE
+======================================================================
+
+14.1 Performance
+
+- Optimisation des images et formats modernes.
+- Chargement différé des médias non prioritaires.
+- Polices optimisées.
+- Code fractionné et suppression du JavaScript inutile.
+- Mise en cache adaptée aux pages publiques.
+- Pas de mise en cache des données privées ou personnalisées au-delà des règles sécurisées.
+- Pagination des listes et tableaux.
+- Index de base de données adaptés aux requêtes fréquentes.
+- Requêtes N+1 évitées.
+- Mesure des Core Web Vitals.
+- Tests de charge sur les parcours critiques.
+
+Cible de qualité recommandée : viser de bons Core Web Vitals, avec un LCP inférieur ou égal à 2,5 secondes, INP inférieur ou égal à 200 ms et CLS inférieur ou égal à 0,1 au 75e percentile sur les pages importantes, à confirmer selon le contexte réel et les mesures terrain.
+
+14.2 SEO international
+
+- URLs propres et stables par langue.
+- Balises hreflang correctement configurées.
+- Balises canonical.
+- Sitemap XML généré automatiquement.
+- Robots.txt.
+- Métadonnées uniques et traduites.
+- Données structurées pertinentes : Organization, Product, Offer, BreadcrumbList et autres types uniquement si justifiés.
+- Pages de catégories indexables.
+- Pages de produits optimisées.
+- Gestion des variantes et des duplications.
+- Images avec textes alternatifs pertinents.
+- Redirections 301 et gestion des pages supprimées.
+- Prévention de l’indexation des pages de compte, panier, checkout et résultats internes non utiles.
+- Blog / ressources pour l’acquisition organique.
+
+14.3 Compatibilité
+
+Support des versions récentes des principaux navigateurs desktop et mobiles. Définir une matrice de compatibilité et tester au minimum les navigateurs réellement utilisés par les marchés cibles.
+
+======================================================================
+15. EMAILS, NOTIFICATIONS ET AUTOMATISATIONS
+======================================================================
+
+15.1 Emails transactionnels
+
+Créer des modèles bilingues pour : inscription, vérification, réinitialisation, commande reçue, paiement confirmé, paiement échoué, facture, remboursement, livraison numérique, licence attribuée, brief à compléter, devis disponible, devis accepté, jalon, demande de révision, prestation livrée, commande fournisseur, expédition, suivi, retard, retour et clôture du ticket.
+
+15.2 Notifications dans le compte
+
+Centre de notifications avec date, type, lien vers l’élément concerné, état lu/non lu et préférences. Les événements critiques doivent aussi être envoyés par email lorsque nécessaire.
+
+15.3 Notifications SMS / push
+
+Optionnelles, à activer selon les pays, le coût et le consentement. Elles ne doivent pas remplacer les informations accessibles dans le compte client.
+
+15.4 Fiabilité des emails
+
+- SPF, DKIM et DMARC configurés.
+- Domaines d’envoi séparés ou sous-domaines adaptés.
+- Gestion des bounces et plaintes.
+- Réputation d’envoi surveillée.
+- Emails transactionnels prioritaires.
+- Logs d’envoi et de livraison lorsque disponibles.
+- Modèles testés dans les principaux clients email.
+
+======================================================================
+16. ANALYTICS, REPORTING ET PILOTAGE
+======================================================================
+
+Suivre au minimum :
+- Visiteurs, sessions et sources d’acquisition.
+- Taux de conversion par page, pays, langue, appareil et type de produit.
+- Ajout au panier, abandon du checkout et paiement.
+- Panier moyen et valeur vie client lorsque calculable.
+- Chiffre d’affaires brut, net, taxes, remboursements et frais.
+- Coût des marchandises vendues et marge brute.
+- Marge après coûts variables connus.
+- Performance par catégorie, produit, variante et fournisseur.
+- Taux de rupture et écart de stock fournisseur.
+- Délai de livraison et retards.
+- Prestations en cours, temps de réalisation et révisions.
+- Tickets, délai de première réponse et délai de résolution.
+- Retours, remboursements, chargebacks et fraude.
+- Performance des campagnes et codes promotionnels.
+
+Les événements analytics doivent être documentés, cohérents entre langues et ne pas transmettre inutilement des données personnelles aux plateformes marketing. La gestion du consentement doit être appliquée selon les lois ciblées.
+
+======================================================================
+17. CONFORMITÉ JURIDIQUE ET POLITIQUES COMMERCIALES
+======================================================================
+
+La boutique doit disposer, selon les pays et activités réellement visés, de documents et procédures adaptés :
+- Conditions générales de vente.
+- Conditions générales d’utilisation si un espace de compte ou service le nécessite.
+- Politique de confidentialité.
+- Politique de cookies et mécanisme de consentement lorsque requis.
+- Politique de livraison.
+- Politique de retours, remboursements et annulations.
+- Conditions spécifiques des produits numériques.
+- Conditions spécifiques des prestations.
+- Informations sur garanties et service après-vente.
+- Informations légales de l’entreprise.
+- Règles de propriété intellectuelle et licences.
+
+Les règles concernant le droit de rétractation, les contenus numériques livrés immédiatement, les services commencés avant la fin d’un délai de rétractation, les garanties, les taxes, les douanes et les mentions obligatoires varient selon les juridictions. Les consentements ou renonciations éventuels doivent être formulés avec validation juridique locale et enregistrés avec preuve, version du texte, date et contexte.
+
+Prévoir également :
+- Contrôle des catégories interdites ou réglementées dans les pays ciblés.
+- Vérification des restrictions d’exportation et sanctions applicables.
+- Vérification de propriété intellectuelle des fichiers, marques, licences et images.
+- Vérification de l’autorisation de revente des produits fournisseurs.
+- Contrats de traitement des données avec les prestataires pertinents.
+- Procédure de gestion des demandes des autorités et demandes relatives aux données.
+
+Ce cahier des charges n’est pas un avis juridique ou fiscal. Les documents et règles de lancement devront être validés par des professionnels compétents dans les juridictions retenues.
+
+======================================================================
+18. TESTS, RECETTE ET CRITÈRES D’ACCEPTATION
+======================================================================
+
+18.1 Tests fonctionnels
+
+Tester au minimum :
+- Navigation dans les deux langues et changement de thème.
+- Détection et changement manuel de pays/devise.
+- Conversion FX, arrondis et expiration d’un devis.
+- Création, modification et publication d’un produit de chaque type.
+- Achat d’un produit numérique et accès sécurisé au fichier.
+- Achat d’une licence et attribution unique.
+- Achat d’une prestation avec brief, jalons et livraison.
+- Achat d’un produit physique, transmission fournisseur et suivi.
+- Panier mixte avec sous-commandes.
+- Achat au détail à l’unité et achat de gros avec paliers.
+- Vérification des MOQ, multiples, cartons, lots, palettes et quantités fractionnables.
+- Calcul du tarif contractuel, de la liste de prix B2B et du prix dégressif selon l’ordre de priorité.
+- Compte professionnel en attente, approuvé, refusé, suspendu et expiré.
+- Utilisateurs multiples d’une même entreprise et approbation interne d’achat.
+- Demande de devis, acceptation, expiration et conversion en commande.
+- Commande en volume nécessitant une cotation transport/fret.
+- Coupon compatible et incompatible avec prix contractuel ou remise de gros.
+- Fusion d’un panier invité et d’un panier connecté sans perte ni double quantité.
+- Panier conservé après échec de paiement et recalcul après expiration du devis.
+- Coupon valide, expiré, limité et non cumulable.
+- Paiement accepté, refusé, différé et remboursé.
+- Webhook reçu en double ou dans le désordre.
+- Rupture fournisseur et commande fournisseur échouée.
+- Retour partiel et remboursement partiel.
+- Permissions par rôle et accès aux données d’un autre client refusé.
+- Recherche, filtres, pagination et avis.
+- Emails dans les deux langues.
+- Demande d’export/suppression de données selon règles applicables.
+
+18.2 Tests de sécurité
+
+- Test RLS sur toutes les tables exposées.
+- Test IDOR : un client ne doit pas lire les commandes ou fichiers d’un autre.
+- Test de contrôle des rôles et escalade de privilèges.
+- Test d’injection, XSS, CSRF et upload malveillant.
+- Vérification des signatures webhook.
+- Vérification de l’absence de secrets dans le code, le navigateur et les logs.
+- Test de rate limiting et des abus de coupons.
+- Test de révocation de session.
+- Audit des dépendances.
+- Test de restauration de sauvegarde.
+
+18.3 Tests de performance et résilience
+
+- Tests de charge sur accueil, recherche, page produit, login, panier et checkout.
+- Tests de pics de trafic.
+- Test de défaillance du service FX.
+- Test de défaillance email.
+- Test de défaillance d’un fournisseur.
+- Test de traitement différé et reprise des webhooks.
+- Test de base de données indisponible et comportement de dégradation.
+- Vérification des alertes, logs et tableaux de suivi.
+
+18.4 Critères d’acceptation de lancement
+
+Le lancement ne peut être validé que si :
+- Les trois types de produits disposent de leur parcours complet.
+- Les prix de détail et de gros respectent une hiérarchie de prix déterministe et entièrement calculée côté serveur.
+- Les MOQ, multiples, conditionnements et paliers de quantité sont validés sur le site et au serveur.
+- Les comptes professionnels ne reçoivent les tarifs B2B réservés qu’après validation et contrôle des permissions.
+- Les paniers mixtes affichent clairement les sous-totaux, taxes, frais, colis, fournisseurs et délais.
+- Les commandes nécessitant un devis ou une cotation fret ne peuvent pas être payées avant acceptation du montant final.
+- Les montants, taxes, devises et prix sont calculés côté serveur.
+- Les paiements sont confirmés par événements fiables et rapprochés.
+- Les fichiers numériques sont privés et accessibles uniquement aux ayants droit.
+- Les commandes dropshipping peuvent être transmises, suivies et gérées en exception.
+- Les prestations peuvent être briefées, suivies, livrées et clôturées.
+- Les rôles administratifs et les politiques d’accès sont testés.
+- Les sauvegardes et restaurations ont été vérifiées.
+- Les documents légaux ont été validés pour les marchés de lancement.
+- Les parcours mobiles et desktop ont passé la recette.
+- Les emails, journaux, alertes et outils de support sont opérationnels.
+- Aucun défaut critique ou vulnérabilité critique connue ne reste ouvert.
+
+======================================================================
+19. DÉPLOIEMENT, ENVIRONNEMENTS ET EXPLOITATION
+======================================================================
+
+19.1 Environnements
+
+- Local : développement.
+- Test / intégration : validation automatisée.
+- Preview : chaque pull request ou branche pour revue.
+- Staging / préproduction : test proche de la production avec données fictives.
+- Production : données et transactions réelles.
+
+Les bases, clés de paiement, comptes fournisseurs, emails et secrets doivent être séparés par environnement. Aucune commande de test ne doit pouvoir déclencher une expédition réelle.
+
+19.2 Pipeline de livraison
+
+1. Développement sur branche.
+2. Tests unitaires et de typage.
+3. Analyse de code et dépendances.
+4. Tests d’intégration.
+5. Pull request et revue.
+6. Déploiement Preview.
+7. Recette fonctionnelle ciblée.
+8. Approbation de production pour les changements sensibles.
+9. Déploiement.
+10. Vérification post-déploiement et possibilité de rollback.
+
+19.3 Monitoring et alertes
+
+Surveiller : erreurs applicatives, latence, disponibilité, temps de réponse base, fonctions en échec, webhooks non traités, jobs bloqués, taux de paiement échoué, désynchronisation fournisseur, emails rejetés, anomalies de connexion et coûts fournisseurs.
+
+Les alertes doivent être actionnables, attribuées à un responsable et accompagnées d’une procédure de diagnostic.
+
+19.4 Support et maintenance
+
+- Correction des bugs.
+- Mises à jour de sécurité.
+- Surveillance des dépendances.
+- Contrôle des coûts et quotas.
+- Revue périodique des accès.
+- Vérification des sauvegardes.
+- Tests de restauration.
+- Revue des fournisseurs et prestataires tiers.
+- Documentation des procédures d’exploitation.
+
+======================================================================
+20. FEUILLE DE ROUTE DE RÉALISATION
+======================================================================
+
+PHASE 0 – CADRAGE ET VALIDATION
+- Valider pays d’entreprise, devise de base et modèle commercial.
+- Définir les pays de lancement et les catégories autorisées.
+- Sélectionner les premiers fournisseurs et transporteurs.
+- Valider Stripe et alternatives de paiement.
+- Définir taxes, retours, délais, marges et politiques.
+- Maquetter l’expérience et établir le design system.
+- Définir les parcours détaillés et le modèle de données.
+
+PHASE 1 – SOCLE TECHNIQUE ET SÉCURITÉ
+- Dépôt GitHub, CI/CD et environnements.
+- Application Next.js et déploiement Vercel.
+- Supabase, schéma initial, migrations, Auth et RLS.
+- Design system responsive, thèmes clair/sombre et i18n.
+- Observabilité, logs, sauvegardes et gestion des secrets.
+
+PHASE 2 – COMMERCE DE BASE
+- Catalogue, catégories, produits et recherche.
+- Comptes clients, panier et parcours de vente au détail.
+- Socle B2B indispensable : demande/validation de compte professionnel, listes de prix, tarifs dégressifs, MOQ, multiples et contrôle des permissions.
+- Moteur de panier : regroupement des lignes, recalcul serveur, règles de coupons, devis de commande et groupes de livraison.
+- Prix, devises et moteur FX.
+- Checkout, paiements, webhooks et facturation.
+- Emails transactionnels.
+- Back-office commandes, clients et catalogue.
+
+PHASE 3 – TROIS MOTEURS DE LIVRAISON
+- Livraison sécurisée des produits numériques.
+- Workflow de production et livraison des services web.
+- Connecteur fournisseur, achats, suivi et retours dropshipping.
+- Commandes mixtes et sous-commandes.
+
+PHASE 4 – ADMINISTRATION AVANCÉE ET INTERNATIONAL
+- Tarifs contractuels, devis B2B avancés, commandes par bon de commande et workflows d’approbation.
+- Cotation fret, commandes en volume, conditions de règlement différé si éligibles et contrôle du risque client.
+- Réglages globaux, marges, fournisseurs et transporteurs.
+- Taxes, règles par pays, documents légaux et conformité.
+- Rapports et rapprochements financiers.
+- Support client et gestion des incidents.
+- Marketing et promotions.
+
+PHASE 5 – RECETTE ET LANCEMENT CONTRÔLÉ
+- Tests fonctionnels, sécurité et charge.
+- Audit des flux de paiement et fulfillment.
+- Vérification juridique et fiscale.
+- Lancement pilote sur un périmètre limité de pays et fournisseurs.
+- Analyse des incidents et amélioration avant extension.
+
+PHASE 6 – ÉVOLUTIONS
+- Portail fournisseur.
+- Fidélité, parrainage et affiliation.
+- Application mobile si justifiée.
+- Marketplace multi-vendeurs si le modèle le requiert.
+- Automatisation intelligente des opérations.
+- Extension des langues, pays, paiements et transporteurs.
+
+======================================================================
+21. LIVRABLES ATTENDUS DE L’ÉQUIPE DE RÉALISATION
+======================================================================
+
+L’équipe projet devra fournir :
+- Maquettes UX/UI desktop, tablette et mobile.
+- Design system et documentation des composants.
+- Architecture technique et schéma de données.
+- Code source versionné dans le dépôt GitHub du propriétaire du projet.
+- Environnements et pipelines de déploiement.
+- Site public complet.
+- Back-office super administrateur complet selon le périmètre validé.
+- Modules catalogue, commandes, paiement, FX, digital, services et dropshipping.
+- Connecteurs et documentation des API fournisseurs retenues.
+- Configuration de sécurité et politiques RLS documentées.
+- Modèles d’emails bilingues.
+- Tests automatisés et rapports de recette.
+- Documentation d’installation, configuration, déploiement et maintenance.
+- Documentation d’exploitation et plan de réponse aux incidents.
+- Inventaire des services tiers, abonnements, coûts, propriétaires et accès.
+- Procédure de sauvegarde, restauration et rollback.
+- Formation de l’administrateur et transfert de propriété des comptes techniques.
+
+Les comptes Vercel, Supabase, GitHub, Stripe, domaines, services email et autres fournisseurs doivent être créés au nom du propriétaire de la boutique ou d’une entité qu’il contrôle. L’équipe de développement ne doit pas conserver un contrôle exclusif sur les ressources de production.
+
+======================================================================
+22. RISQUES PRINCIPAUX ET MESURES DE MAÎTRISE
+======================================================================
+
+Risque : modèle commercial trop large dès le départ.
+Mesure : lancement progressif par familles de produits, catégories et pays prioritaires.
+
+Risque : fournisseur dropshipping instable ou stocks inexacts.
+Mesure : synchronisation, seuils de sécurité, fournisseurs alternatifs, suivi des incidents et validation avant extension.
+
+Risque : pays d’entreprise non éligible au prestataire de paiement choisi.
+Mesure : valider le pays et l’activité avant de construire le checkout autour d’un prestataire unique.
+
+Risque : marge réelle inférieure à la marge affichée.
+Mesure : calcul du coût complet, frais de change, transport, retours, taxes et rapprochement réel.
+
+Risque : erreurs de taux de change ou de conversion.
+Mesure : source de secours, fraîcheur des taux, snapshots de prix et journaux d’audit.
+
+Risque : commande payée mais non livrée ou livrée deux fois.
+Mesure : webhooks vérifiés, idempotence, états distincts, file de reprise et réconciliation.
+
+Risque : exposition de fichiers payants ou données client.
+Mesure : stockage privé, RLS, URLs temporaires, tests d’accès et journalisation.
+
+Risque : complexité juridique internationale.
+Mesure : commencer sur une liste de pays validés et ajouter de nouvelles juridictions après étude fiscale, douanière et consommateur.
+
+Risque : dépendance excessive à un prestataire.
+Mesure : interfaces d’intégration modulaires, export des données et documentation des procédures de sortie.
+
+======================================================================
+23. DÉCISIONS À INSCRIRE DANS LE DOSSIER DE LANCEMENT
+======================================================================
+
+A. Entreprise et modèle
+[ ] Pays d’immatriculation validé.
+[ ] Devise comptable de base définie.
+[ ] Boutique mono-vendeur ou marketplace définie.
+[ ] Coordonnées légales et fiscales disponibles.
+[ ] Politique B2C/B2B définie : gros ouvert à tous par quantité ou réservé aux comptes professionnels.
+[ ] Conditions d’ouverture et de validation des comptes professionnels définies.
+[ ] Grilles de prix de gros, paliers et règles de cumul des remises définis.
+[ ] MOQ, multiples, packs/cartons/palettes et minimums de commande définis par catégorie/produit.
+[ ] Politique de devis, fret, bons de commande et éventuel paiement à terme définie.
+
+B. Marchés
+[ ] Pays de lancement listés.
+[ ] Langues de lancement confirmées : français et anglais.
+[ ] Devises d’affichage prioritaires définies.
+[ ] Pays, produits et modes de livraison exclus identifiés.
+
+C. Paiements et fiscalité
+[ ] Éligibilité Stripe vérifiée.
+[ ] Moyens de paiement par marché définis.
+[ ] Prestataire FX choisi.
+[ ] Solution fiscale et obligations de déclaration validées.
+[ ] Gestion des factures et remboursements définie.
+
+D. Produits et opérations
+[ ] Catégories prioritaires établies.
+[ ] Premiers produits numériques identifiés.
+[ ] Premières prestations web et workflows définis.
+[ ] Fournisseurs dropshipping vérifiés.
+[ ] Transporteurs et pays desservis vérifiés.
+[ ] Politique retours, délais et garanties définie.
+
+E. Gestion
+[ ] Rôles et permissions administratives définis.
+[ ] Règles de marges et prix minimum définies.
+[ ] Support client et horaires de traitement définis.
+[ ] Indicateurs financiers et opérationnels validés.
+
+======================================================================
+24. RÉFÉRENCES TECHNIQUES OFFICIELLES À CONSULTER
+======================================================================
+
+Les liens ci-dessous servent de références de conception et d’intégration. Les fonctions, tarifs, limites, pays éligibles et conditions des fournisseurs peuvent évoluer ; ils doivent être revalidés au moment de l’implémentation et de la mise en production.
+
+Vercel – Environnements de déploiement :
+https://vercel.com/docs/deployments/environments
+
+Vercel – Checklist de mise en production :
+https://vercel.com/docs/production-checklist
+
+GitHub – Environnements et protections de déploiement :
+https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments
+
+Supabase – Sécurisation des données :
+https://supabase.com/docs/guides/database/secure-data
+
+Supabase – Row Level Security :
+https://supabase.com/docs/guides/database/postgres/row-level-security
+
+Supabase – Sécurité :
+https://supabase.com/security
+
+Stripe – Devises prises en charge :
+https://docs.stripe.com/currencies
+
+Stripe – Prix localisés / paiement en devise locale :
+https://docs.stripe.com/payments/checkout/localize-prices
+
+Stripe – Traitement des événements Checkout côté serveur :
+https://docs.stripe.com/payments/existing-customers
+
+Stripe – Documentation fiscale :
+https://docs.stripe.com/tax
+
+======================================================================
+25. CONCLUSION ET EXIGENCE DE QUALITÉ
+======================================================================
+
+Le résultat attendu est une plateforme e-commerce internationale premium, administrable et évolutive, qui combine trois moteurs commerciaux spécialisés dans une seule expérience client cohérente, avec un canal de vente au détail (B2C) et un canal professionnel/de gros (B2B) transversaux :
+
+- Un moteur de vente et de livraison sécurisée des produits numériques.
+- Un moteur de devis, production, collaboration et livraison des prestations web.
+- Un moteur de sourcing, calcul de marge, commande fournisseur, expédition, suivi et retour pour le dropshipping.
+
+Le super administrateur doit contrôler les paramètres opérationnels et commerciaux sans accès direct au code : produits, fournisseurs, prix, marges, devises, taux, transports, zones, commandes, utilisateurs, contenus, promotions et rapports. Les paramètres qui nécessitent une intervention technique ou une validation juridique/fiscale doivent toutefois rester clairement identifiés.
+
+La réussite ne se mesure pas uniquement à l’apparence du site. Elle dépend aussi de la fiabilité des paiements, de l’exactitude des prix, de la qualité des fournisseurs, de la sécurité des fichiers et des données, du respect des obligations locales, de la qualité du support et de la capacité à gérer les incidents sans perdre de commandes ni d’argent.
+
+Toute fonctionnalité livrée devra être documentée, testée, sécurisée, observable et administrable. Les fonctionnalités non retenues au lancement devront être prévues dans une architecture qui permette leur ajout sans refonte complète.
+
+FIN DU CAHIER DES CHARGES

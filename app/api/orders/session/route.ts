@@ -1,0 +1,77 @@
+import { NextRequest, NextResponse } from 'next/server';
+import Stripe from 'stripe';
+import { createAdminClient } from '../../../../lib/supabase/admin';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+
+/**
+ * Public order confirmation endpoint. A Stripe Checkout Session ID is an unguessable
+ * capability; the session is retrieved from Stripe (never trusted from the browser)
+ * and matched to our order. Returns only customer-safe order data and download links.
+ */
+export async function GET(request: NextRequest) {
+  const sessionId = request.nextUrl.searchParams.get('session_id') || '';
+  if (!/^cs_(test|live)_[A-Za-z0-9_]+$/.test(sessionId)) {
+    return NextResponse.json({ error: 'Invalid session.' }, { status: 400 });
+  }
+  const secret = process.env.STRIPE_SECRET_KEY;
+  if (!secret) {
+    return NextResponse.json({ error: 'Payment provider is not configured.' }, { status: 503 });
+  }
+  try {
+    const stripe = new Stripe(secret);
+    const session = await stripe.checkout.sessions.retrieve(sessionId);
+    const orderId = typeof session.metadata?.order_id === 'string' ? session.metadata.order_id : null;
+    const sb = createAdminClient();
+    const { data: order } = orderId
+      ? await sb.from('orders').select('*').eq('id', orderId).maybeSingle()
+      : await sb.from('orders').select('*').eq('stripe_session_id', sessionId).maybeSingle();
+    if (!order) return NextResponse.json({ error: 'Order not found.' }, { status: 404 });
+
+    const [{ data: items }, { data: events }, { data: grants }, { data: jobs }] = await Promise.all([
+      sb.from('order_items').select('title_snapshot,quantity,line_total_minor,product_type,currency,snapshot').eq('order_id', order.id),
+      sb.from('order_events').select('type,message,created_at').eq('order_id', order.id).order('created_at'),
+      sb.from('download_grants').select('token,title,expires_at,max_downloads,download_count,revoked_at').eq('order_id', order.id).order('created_at'),
+      sb.from('fulfillment_jobs').select('status,tracking_number,tracking_url').eq('order_id', order.id),
+    ]);
+
+    return NextResponse.json(
+      {
+        order: {
+          orderNumber: order.order_number,
+          status: order.status,
+          paymentStatus: order.payment_status,
+          fulfillmentStatus: order.fulfillment_status,
+          currency: order.display_currency || order.base_currency,
+          totalMinor: order.display_total_minor ?? order.total_minor,
+          createdAt: order.created_at,
+          email: order.customer_email,
+        },
+        items: (items ?? []).map((i) => ({
+          title: i.title_snapshot,
+          quantity: i.quantity,
+          totalMinor: i.line_total_minor,
+          type: i.product_type,
+          currency: i.currency,
+        })),
+        events: events ?? [],
+        downloads: (grants ?? [])
+          .filter((g) => !g.revoked_at)
+          .map((g) => ({
+            token: g.token,
+            title: g.title,
+            expiresAt: g.expires_at,
+            maxDownloads: g.max_downloads,
+            downloadCount: g.download_count,
+          })),
+        shipments: jobs ?? [],
+        sessionStatus: session.payment_status,
+      },
+      { headers: { 'Cache-Control': 'no-store' } },
+    );
+  } catch (error) {
+    console.error('Session lookup failed', error instanceof Error ? error.message : 'unknown');
+    return NextResponse.json({ error: 'Order lookup unavailable.' }, { status: 502 });
+  }
+}

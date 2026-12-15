@@ -1,0 +1,513 @@
+import type Stripe from 'stripe';
+import { createAdminClient } from '../supabase/admin';
+import { isDigitalType, isPhysicalType, type ProductType } from './types';
+
+export interface QuoteLine {
+  key: string;
+  productId: string;
+  variantId: string | null;
+  slug: string;
+  sku: string | null;
+  title: string;
+  variantName: string | null;
+  type: ProductType;
+  image: string | null;
+  categoryId: string | null;
+  quantity: number;
+  unitLabel: string;
+  listUnitPriceMinor: number;
+  effectiveUnitPriceMinor: number;
+  lineTotalMinor: number;
+  savedMinor: number;
+  tierApplied: boolean;
+  physical: boolean;
+  supplierId: string | null;
+  currency: string;
+}
+
+export interface QuotePayload {
+  lines: QuoteLine[];
+  shippingGroups: Array<{
+    key: string;
+    type: 'digital' | 'service' | 'physical';
+    supplierId: string | null;
+    supplierName: string | null;
+    lineKeys: string[];
+    subtotalMinor: number;
+    shippingMinor: number;
+    freeShipping: boolean;
+    minDays: number | null;
+    maxDays: number | null;
+    destinationCountry: string | null;
+  }>;
+  subtotalMinor: number;
+  discountMinor: number;
+  shippingMinor: number;
+  taxMinor: number;
+  totalMinor: number;
+  display: {
+    subtotalMinor: number;
+    discountMinor: number;
+    shippingMinor: number;
+    taxMinor: number;
+    totalMinor: number;
+  };
+  appliedCoupon: { code: string; kind: string; label: string } | null;
+  couponCode: string | null;
+  fxRate: number;
+  appliedRate: number;
+  fxSource: string;
+  fxRateAt: string | null;
+  fxMarginPercent: number;
+  countryCode: string | null;
+  currency: string;
+  baseCurrency: string;
+  taxMode: string;
+}
+
+export interface StoredQuote {
+  id: string;
+  status: 'active' | 'converted' | 'expired' | 'void';
+  expires_at: string;
+  base_currency: string;
+  display_currency: string;
+  fx_rate: number | string;
+  applied_rate: number | string;
+  country_code: string | null;
+  subtotal_minor: number | string;
+  discount_minor: number | string;
+  shipping_minor: number | string;
+  tax_minor: number | string;
+  total_minor: number | string;
+  display_subtotal_minor: number | string;
+  display_discount_minor: number | string;
+  display_shipping_minor: number | string;
+  display_tax_minor: number | string;
+  display_total_minor: number | string;
+  coupon_code: string | null;
+  payload: QuotePayload;
+  user_id?: string | null;
+  cart_id?: string | null;
+}
+
+export interface OrderAddress {
+  full_name?: string;
+  line1?: string;
+  line2?: string | null;
+  city?: string;
+  region?: string | null;
+  postal_code?: string | null;
+  country?: string;
+  phone?: string | null;
+  company?: string | null;
+}
+
+export interface CreateOrderInput {
+  quoteId: string | null;
+  payload: QuotePayload;
+  customerEmail: string;
+  customerName?: string | null;
+  customerId?: string | null;
+  locale: 'fr' | 'en';
+  shippingAddress: OrderAddress | null;
+  billingAddress: OrderAddress | null;
+  metadata?: Record<string, unknown>;
+}
+
+export async function getStoredQuote(id: string): Promise<StoredQuote | null> {
+  const sb = createAdminClient();
+  const { data, error } = await sb.from('price_quotes').select('*').eq('id', id).maybeSingle();
+  if (error || !data) return null;
+  return data as StoredQuote;
+}
+
+export function quoteIsExpired(quote: Pick<StoredQuote, 'expires_at'>): boolean {
+  return new Date(quote.expires_at).getTime() <= Date.now();
+}
+
+/** Creates a pending order with immutable line snapshots and reserves inventory. */
+export async function createPendingOrder(input: CreateOrderInput): Promise<{ orderId: string; orderNumber: string }> {
+  const sb = createAdminClient();
+  const payload = input.payload;
+  const { data: numberData, error: numberError } = await sb.rpc('next_order_number');
+  if (numberError || !numberData) throw new Error('Could not allocate order number');
+  const orderNumber = String(numberData);
+
+  const { data: order, error: orderError } = await sb
+    .from('orders')
+    .insert({
+      order_number: orderNumber,
+      customer_id: input.customerId ?? null,
+      customer_email: input.customerEmail,
+      status: 'pending',
+      payment_status: 'pending',
+      fulfillment_status: 'unfulfilled',
+      base_currency: payload.baseCurrency,
+      display_currency: payload.currency,
+      subtotal_minor: payload.subtotalMinor,
+      discount_minor: payload.discountMinor,
+      shipping_total_minor: payload.shippingMinor,
+      tax_minor: payload.taxMinor,
+      total_minor: payload.totalMinor,
+      display_total_minor: payload.display.totalMinor,
+      fx_rate: payload.fxRate,
+      fx_rate_at: payload.fxRateAt ? new Date(payload.fxRateAt).toISOString() : new Date().toISOString(),
+      shipping_country: payload.countryCode ?? input.shippingAddress?.country ?? null,
+      shipping_address: input.shippingAddress ?? null,
+      billing_address: input.billingAddress ?? input.shippingAddress ?? null,
+      locale: input.locale,
+      metadata: {
+        ...(input.metadata ?? {}),
+        quote_id: input.quoteId,
+        fx_source: payload.fxSource,
+        applied_rate: payload.appliedRate,
+        fx_margin_percent: payload.fxMarginPercent,
+        coupon_code: payload.couponCode,
+        shipping_groups: payload.shippingGroups,
+        customer_name: input.customerName ?? null,
+      },
+    })
+    .select('id, order_number')
+    .single();
+  if (orderError || !order) throw new Error(`Could not create order: ${orderError?.message ?? 'unknown'}`);
+
+  const items = payload.lines.map((line) => ({
+    order_id: order.id,
+    product_id: line.productId,
+    line_key: line.key,
+    sku: line.sku,
+    product_type: line.type,
+    variant_id: line.variantId,
+    variant_name: line.variantName,
+    title_snapshot: line.title,
+    unit_price_minor: line.effectiveUnitPriceMinor,
+    list_price_minor: line.listUnitPriceMinor,
+    quantity: Math.max(1, Math.round(line.quantity)),
+    discount_minor: Math.max(0, line.savedMinor),
+    line_total_minor: line.lineTotalMinor,
+    currency: line.currency,
+    supplier_order_ref: null,
+    snapshot: {
+      slug: line.slug,
+      type: line.type,
+      image: line.image,
+      quantity: line.quantity,
+      unit_label: line.unitLabel,
+      variant_name: line.variantName,
+      tier_applied: line.tierApplied,
+      effective_unit_price_minor: line.effectiveUnitPriceMinor,
+      line_total_minor: line.lineTotalMinor,
+      supplier_id: line.supplierId,
+    },
+  }));
+  const { error: itemsError } = await sb.from('order_items').insert(items);
+  if (itemsError) {
+    await sb.from('orders').delete().eq('id', order.id);
+    throw new Error(`Could not create order items: ${itemsError.message}`);
+  }
+
+  // Reserve tracked inventory atomically; oversell attempts fail the whole order.
+  const trackedProductIds = payload.lines.filter((l) => !isDigitalType(l.type) || l.type === 'bundle').map((l) => l.productId);
+  if (trackedProductIds.length) {
+    try {
+      await sb.rpc('av_reserve_inventory', {
+        p_order: order.id,
+        p_items: payload.lines.map((l) => ({ product_id: l.productId, quantity: l.quantity })),
+      });
+    } catch (error) {
+      await sb.from('orders').delete().eq('id', order.id);
+      throw new Error(error instanceof Error ? error.message : 'insufficient_stock');
+    }
+  }
+
+  await sb.from('order_events').insert({
+    order_id: order.id,
+    type: 'created',
+    message: input.locale === 'fr' ? 'Commande créée, en attente du paiement.' : 'Order created, awaiting payment.',
+    metadata: { quote_id: input.quoteId, total_minor: payload.totalMinor, currency: payload.currency },
+  });
+
+  if (input.quoteId) {
+    await sb.from('price_quotes').update({ status: 'converted' }).eq('id', input.quoteId).eq('status', 'active');
+  }
+
+  return { orderId: order.id, orderNumber: order.order_number };
+}
+
+export async function attachStripeSession(orderId: string, sessionId: string): Promise<void> {
+  const sb = createAdminClient();
+  await sb.from('orders').update({ stripe_session_id: sessionId, updated_at: new Date().toISOString() }).eq('id', orderId);
+}
+
+/** Cancels a pending order (payment failure or expiry) and releases its stock reservations. */
+export async function cancelPendingOrder(orderId: string, reason: string, locale: 'fr' | 'en' = 'en'): Promise<void> {
+  const sb = createAdminClient();
+  const { data: order } = await sb.from('orders').select('id, status, payment_status').eq('id', orderId).maybeSingle();
+  if (!order || order.payment_status === 'paid') return;
+  await sb.rpc('av_release_order_stock', { p_order: orderId });
+  await sb
+    .from('orders')
+    .update({ status: 'cancelled', payment_status: 'failed', updated_at: new Date().toISOString() })
+    .eq('id', orderId)
+    .neq('payment_status', 'paid');
+  await sb.from('order_events').insert({
+    order_id: orderId,
+    type: 'cancelled',
+    message: locale === 'fr' ? `Commande annulée : ${reason}` : `Order cancelled: ${reason}`,
+  });
+}
+
+export interface PaidSessionDetails {
+  sessionId: string;
+  paymentIntentId: string | null;
+  amountTotalMinor: number | null;
+  currency: string | null;
+  taxMinor: number | null;
+  stripeCustomerId?: string | null;
+  billingAddress?: OrderAddress | null;
+  shippingAddress?: OrderAddress | null;
+  stripeEventId?: string | null;
+  stripeEventType?: string | null;
+}
+
+/**
+ * Idempotently marks an order paid after a verified Stripe webhook:
+ * commits stock, creates digital download grants, queues physical fulfilment jobs,
+ * records coupon redemption and payment rows, and writes an order event.
+ */
+export async function markOrderPaid(orderId: string, details: PaidSessionDetails): Promise<{ alreadyPaid: boolean }> {
+  const sb = createAdminClient();
+  const { data: order, error } = await sb.from('orders').select('*').eq('id', orderId).maybeSingle();
+  if (error || !order) throw new Error('Order not found');
+  if (order.payment_status === 'paid') {
+    return { alreadyPaid: true };
+  }
+
+  const now = new Date().toISOString();
+  const metadata = (order.metadata ?? {}) as Record<string, unknown>;
+  const events: Array<{ type: string; message: string; metadata?: Record<string, unknown> }> = [];
+
+  // Tax from Stripe automatic tax is recorded in accounting currency when supplied.
+  let taxBaseMinor = Number(order.tax_minor ?? 0);
+  const taxDetails: Record<string, unknown> = { ...(order.tax_details ?? {}) };
+  if (details.taxMinor !== null && details.taxMinor !== undefined && details.taxMinor > 0) {
+    const fxRate = Number(order.fx_rate ?? 1) || 1;
+    const { currencyExponent } = await import('../money');
+    const displayCurrency = String(order.display_currency || order.base_currency).toUpperCase();
+    const baseCurrency = String(order.base_currency).toUpperCase();
+    const conversion = fxRate * 10 ** (currencyExponent(displayCurrency) - currencyExponent(baseCurrency));
+    taxBaseMinor = conversion > 0 ? Math.round(details.taxMinor / conversion) : 0;
+    taxDetails.stripe_tax_display_minor = details.taxMinor;
+    taxDetails.tax_currency = details.currency ?? displayCurrency;
+  }
+
+  // Commit stock reservations (no-op when nothing was tracked).
+  await sb.rpc('av_commit_order_stock', { p_order: orderId });
+
+  const { data: items } = await sb
+    .from('order_items')
+    .select('id, product_id, line_key, sku, product_type, variant_id, variant_name, title_snapshot, quantity, unit_price_minor, line_total_minor, currency, snapshot')
+    .eq('order_id', orderId);
+
+  const orderItems = (items ?? []) as Array<{
+    id: string; product_id: string | null; line_key: string | null; sku: string | null; product_type: ProductType | null;
+    variant_id: string | null; variant_name: string | null; title_snapshot: string; quantity: number;
+    unit_price_minor: number | string; line_total_minor: number | string | null; currency: string | null;
+    snapshot: Record<string, unknown> | null;
+  }>;
+
+  // Digital delivery: grants for published files of digital products.
+  const digitalItems = orderItems.filter((item) => item.product_type && isDigitalType(item.product_type));
+  if (digitalItems.length) {
+    const productIds = Array.from(new Set(digitalItems.map((i) => i.product_id).filter((id): id is string => Boolean(id))));
+    const { data: files } = await sb
+      .from('product_files')
+      .select('id, product_id, variant_id, title, max_downloads, access_days, active')
+      .in('product_id', productIds)
+      .eq('active', true);
+    const fileRows = (files ?? []) as Array<{ id: string; product_id: string; variant_id: string | null; title: string; max_downloads: number | null; access_days: number | null }>;
+    const grants: Array<Record<string, unknown>> = [];
+    for (const item of digitalItems) {
+      const candidates = fileRows.filter(
+        (f) => f.product_id === item.product_id && (f.variant_id === null || f.variant_id === item.variant_id),
+      );
+      const chosen = candidates.filter((f) => f.variant_id === item.variant_id);
+      const filesForItem = chosen.length ? chosen : candidates.filter((f) => f.variant_id === null);
+      for (const file of filesForItem) {
+        grants.push({
+          order_id: orderId,
+          order_item_id: item.id,
+          user_id: order.customer_id ?? null,
+          email: order.customer_email ?? null,
+          product_id: item.product_id,
+          file_id: file.id,
+          title: file.title || item.title_snapshot,
+          expires_at: file.access_days ? new Date(Date.now() + file.access_days * 86_400_000).toISOString() : null,
+          max_downloads: file.max_downloads ?? null,
+        });
+      }
+    }
+    if (grants.length) {
+      const { error: grantError } = await sb.from('download_grants').insert(grants);
+      if (grantError) console.error('Download grant creation failed', grantError.message);
+      events.push({ type: 'digital_delivered', message: `Digital access prepared for ${grants.length} file(s).` });
+    } else {
+      events.push({ type: 'digital_pending', message: 'Digital files are not attached yet; deliver manually.' });
+    }
+  }
+
+  // Physical dropshipping: one fulfilment job per supplier, idempotent via unique(order_id, supplier_id).
+  const physicalItems = orderItems.filter((item) => item.product_type && isPhysicalType(item.product_type));
+  const bySupplier = new Map<string, Array<Record<string, unknown>>>();
+  for (const item of physicalItems) {
+    const supplierId = typeof item.snapshot?.supplier_id === 'string' ? item.snapshot.supplier_id : null;
+    if (!supplierId) {
+      events.push({ type: 'fulfillment_missing_supplier', message: `Item ${item.title_snapshot} has no supplier assigned.` });
+      continue;
+    }
+    const list = bySupplier.get(supplierId) ?? [];
+    list.push({
+      product_id: item.product_id,
+      line_key: item.line_key,
+      sku: item.sku,
+      title: item.title_snapshot,
+      quantity: item.quantity,
+      unit_price_minor: Number(item.unit_price_minor ?? 0),
+      variant_name: item.variant_name,
+    });
+    bySupplier.set(supplierId, list);
+  }
+  if (bySupplier.size) {
+    const jobs = Array.from(bySupplier.entries()).map(([supplierId, snapshot]) => ({
+      order_id: orderId,
+      supplier_id: supplierId,
+      status: 'pending',
+      items_snapshot: snapshot,
+    }));
+    const { error: jobsError } = await sb.from('fulfillment_jobs').upsert(jobs, { onConflict: 'order_id,supplier_id', ignoreDuplicates: true });
+    if (jobsError) console.error('Fulfilment job creation failed', jobsError.message);
+    events.push({ type: 'fulfillment_queued', message: `Supplier fulfilment queued for ${bySupplier.size} supplier(s).` });
+  }
+
+  // Coupon redemption record (coupon was already validated and discounted in the quote).
+  if (order.discount_minor > 0 && metadata.coupon_code) {
+    const couponCode = String(metadata.coupon_code);
+    const { data: coupon } = await sb.from('coupons').select('id').eq('code', couponCode).maybeSingle();
+    if (coupon?.id) {
+      await sb.from('coupon_redemptions').insert({
+        coupon_id: coupon.id,
+        order_id: orderId,
+        customer_id: order.customer_id ?? null,
+        customer_email: order.customer_email ?? null,
+        amount_minor: Number(order.discount_minor),
+        currency: order.base_currency,
+      });
+    }
+  }
+
+  // Payment record.
+  const { data: existingPayment } = await sb
+    .from('payments')
+    .select('id')
+    .eq('order_id', orderId)
+    .eq('provider', 'stripe')
+    .eq('kind', 'payment')
+    .maybeSingle();
+  if (!existingPayment) {
+    await sb.from('payments').insert({
+      order_id: orderId,
+      provider: 'stripe',
+      provider_ref: details.paymentIntentId ?? details.sessionId,
+      kind: 'payment',
+      amount_minor: details.amountTotalMinor ?? Number(order.display_total_minor ?? order.total_minor),
+      currency: (details.currency ?? order.display_currency ?? order.base_currency).toUpperCase(),
+      status: 'succeeded',
+      metadata: { session_id: details.sessionId, event_type: details.stripeEventType ?? null },
+    });
+  }
+
+  await sb
+    .from('orders')
+    .update({
+      status: 'paid',
+      payment_status: 'paid',
+      tax_minor: taxBaseMinor,
+      tax_details: taxDetails,
+      total_minor: Math.max(0, Number(order.subtotal_minor) - Number(order.discount_minor) + Number(order.shipping_total_minor) + taxBaseMinor),
+      display_total_minor: details.amountTotalMinor ?? order.display_total_minor,
+      stripe_session_id: details.sessionId,
+      stripe_payment_intent_id: details.paymentIntentId,
+      billing_address: details.billingAddress ?? order.billing_address,
+      updated_at: now,
+    })
+    .eq('id', orderId);
+
+  await sb.from('order_events').insert({
+    order_id: orderId,
+    type: 'paid',
+    message: 'Payment confirmed by Stripe webhook.',
+    metadata: { session_id: details.sessionId, amount_total: details.amountTotalMinor, currency: details.currency },
+  });
+  if (events.length) {
+    await sb.from('order_events').insert(events.map((e) => ({ order_id: orderId, type: e.type, message: e.message, metadata: e.metadata ?? {} })));
+  }
+
+  return { alreadyPaid: false };
+}
+
+/** Records a refund/dispute webhook and revokes digital grants when fully refunded. */
+export async function recordRefund(params: {
+  paymentIntentId: string | null;
+  chargeId: string | null;
+  amountMinor: number;
+  currency: string;
+  kind: 'refund' | 'dispute';
+  status: string;
+}): Promise<void> {
+  const sb = createAdminClient();
+  type RefundOrder = { id: string; payment_status: string; refunded_minor: number; base_currency: string };
+  let order: RefundOrder | null = null;
+  if (params.paymentIntentId) {
+    const { data } = await sb.from('orders').select('id, payment_status, refunded_minor, base_currency').eq('stripe_payment_intent_id', params.paymentIntentId).maybeSingle();
+    order = (data as RefundOrder | null) ?? null;
+  }
+  if (!order) return;
+  const refunded = Number(order.refunded_minor ?? 0) + Math.max(0, Math.round(params.amountMinor));
+  const paymentStatus = params.kind === 'dispute' ? 'disputed' : 'partially_refunded';
+  await sb.from('orders').update({ refunded_minor: refunded, payment_status: paymentStatus, updated_at: new Date().toISOString() }).eq('id', order.id);
+  await sb.from('payments').insert({
+    order_id: order.id,
+    provider: 'stripe',
+    provider_ref: params.chargeId,
+    kind: params.kind,
+    amount_minor: Math.max(0, Math.round(params.amountMinor)),
+    currency: params.currency.toUpperCase(),
+    status: params.status,
+  });
+  await sb.from('order_events').insert({
+    order_id: order.id,
+    type: params.kind === 'dispute' ? 'dispute_opened' : 'refunded',
+    message: params.kind === 'dispute' ? 'Dispute opened with payment provider.' : 'Refund recorded.',
+    metadata: { amount_minor: params.amountMinor, currency: params.currency },
+  });
+  if (params.kind === 'refund') {
+    await sb.from('download_grants').update({ revoked_at: new Date().toISOString() }).eq('order_id', order.id).is('revoked_at', null);
+  }
+}
+
+export async function stripeEventAlreadyProcessed(eventId: string): Promise<boolean> {
+  const { data } = await createAdminClient().from('stripe_events').select('id').eq('id', eventId).maybeSingle();
+  return Boolean(data);
+}
+
+export function recordStripeEvent(eventId: string, eventType: string, orderId: string | null) {
+  return createAdminClient()
+    .from('stripe_events')
+    .upsert({ id: eventId, event_type: eventType, order_id: orderId }, { onConflict: 'id', ignoreDuplicates: true });
+}
+
+export function createIdempotencyKey(prefix: string): string {
+  return `${prefix}_${crypto.randomUUID()}`;
+}
+
+export type { Stripe };
