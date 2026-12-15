@@ -1,0 +1,268 @@
+import type { ProblemEntry } from '../types';
+
+export const CONTENT_PROBLEMS: ProblemEntry[] = [
+  {
+    slug: 'textes-accueil-ne-convertissent',
+    domain: 'content',
+    title: { fr: 'Mon site reçoit des visites mais personne ne contacte', en: 'My site gets visitors but nobody contacts me' },
+    problem: {
+      fr: 'Les visiteurs arrivent sur la page d’accueil, restent quelques secondes et repartent. Le message est trop vague, ne dit pas à qui vous parlez, ce que vous faites concrètement ni pourquoi vous choisir.',
+      en: 'Visitors arrive on the home page, stay a few seconds and leave. The message is too vague, doesn’t say who you address, what you actually do or why to choose you.',
+    },
+    solution: {
+      fr: 'Nous réécrivons la page d’accueil autour d’un message clair : promesse en une phrase, bénéfice concret, preuve (réalisations, avis), appel à l’action unique et visible, et formulaire raccourci au strict nécessaire.',
+      en: 'We rewrite the home page around a clear message: one-sentence promise, concrete benefit, proof (work, reviews), a single visible call to action, and a form trimmed to the essentials.',
+    },
+    proof: {
+      fr: 'Nouvelle page en ligne avec le message validé et suivi du nombre de contacts avant / après sur 30 jours.',
+      en: 'New page live with the approved message and follow-up of the number of enquiries before / after over 30 days.',
+    },
+    lead: { fr: '3 à 7 jours', en: '3 to 7 days' },
+    tools: ['site-check'],
+    external: ['hemingway', 'psi'],
+    serviceQuery: 'rédaction page accueil conversion',
+    keywords: ['texte', 'copywriting', 'conversion', 'accueil', 'homepage', 'message', 'contact', 'ne convertit pas'],
+  },
+  {
+    slug: 'identite-visuelle-logo',
+    domain: 'content',
+    title: { fr: 'Je n’ai pas de logo ou d’identité visuelle cohérente', en: 'I have no logo or consistent visual identity' },
+    problem: {
+      fr: 'Le nom apparaît dans une police différente sur chaque support, parfois sur une image trouvée en ligne. Cette incohérence donne une impression d’amateurisme et de méfiance.',
+      en: 'The name appears in a different font on every medium, sometimes on an image found online. This inconsistency gives an amateurish, untrustworthy impression.',
+    },
+    solution: {
+      fr: 'Nous concevons un logo simple et lisible en plusieurs formats (couleur, blanc, favicon), définissons une palette de couleurs et deux polices, et livrons un petit guide de marque pour que tous les supports restent cohérents.',
+      en: 'We design a simple readable logo in several formats (colour, white, favicon), define a colour palette and two fonts, and deliver a short brand guide so every medium stays consistent.',
+    },
+    proof: {
+      fr: 'Fichiers logo prêts à l’emploi aux formats web et impression, palette et polices documentées, aperçu sur maquette.',
+      en: 'Ready-to-use logo files in web and print formats, documented palette and fonts, mockup preview.',
+    },
+    lead: { fr: '5 à 10 jours', en: '5 to 10 days' },
+    tools: ['site-check'],
+    external: ['contrast'],
+    serviceQuery: 'création logo identité visuelle',
+    keywords: ['logo', 'identité', 'charte', 'couleurs', 'police', 'marque', 'branding', 'design'],
+  },
+  {
+    slug: 'photos-produits',
+    domain: 'content',
+    title: { fr: 'Mes photos de produits sont sombres ou de mauvaise qualité', en: 'My product photos are dark or poor quality' },
+    problem: {
+      fr: 'Les photos sont prises au téléphone dans un mauvais éclairage, avec un fond encombré. Le produit paraît moins beau que dans la réalité et le visiteur ne se décide pas.',
+      en: 'Photos are taken on a phone in poor light with a cluttered background. The product looks worse than reality and visitors don’t commit.',
+    },
+    solution: {
+      fr: 'Nous améliorons les images existantes (recadrage, éclairage, fond neutre, format carré) et, si de nouvelles photos sont nécessaires, nous vous guidons sur un protocole simple de prise de vue avec le téléphone et un fond uni.',
+      en: 'We improve existing images (cropping, lighting, neutral background, square format) and, if new photos are needed, guide you through a simple shooting protocol with a phone and a plain background.',
+    },
+    proof: {
+      fr: 'Série de photos retouchées livrée en formats web optimisés, avec comparatif avant / après.',
+      en: 'Retouched photo set delivered in optimised web formats, with before / after comparison.',
+    },
+    lead: { fr: '3 à 7 jours', en: '3 to 7 days' },
+    tools: ['site-check'],
+    external: ['squoosh', 'tinypng'],
+    serviceQuery: 'retouche photo produit',
+    keywords: ['photo', 'photos', 'image', 'produit', 'product', 'retouche', 'éclairage', 'qualité'],
+  },
+  {
+    slug: 'accessibilite-contrastes',
+    domain: 'content',
+    title: { fr: 'Mon site est difficile à lire (contrastes, taille de texte)', en: 'My site is hard to read (contrast, text size)' },
+    problem: {
+      fr: 'Des textes gris clair sur fond blanc, des boutons peu visibles ou une police trop petite. Les visiteurs malvoyants décrochent, et un site inaccessible peut être signalé comme non conforme.',
+      en: 'Light grey text on white, low-visibility buttons or a tiny font. Visitors with low vision give up, and an inaccessible site can be reported as non-compliant.',
+    },
+    solution: {
+      fr: 'Nous vérifions les contrastes, la taille des textes, la structure des titres et la navigation au clavier, puis ajustons la palette et les styles pour atteindre au moins le niveau AA des règles d’accessibilité.',
+      en: 'We check contrasts, text sizes, heading structure and keyboard navigation, then adjust the palette and styles to reach at least the accessibility AA level.',
+    },
+    proof: {
+      fr: 'Contrôle des contrastes avant / après avec ratios mesurés, et compte des alertes d’accessibilité réduit.',
+      en: 'Before / after contrast checks with measured ratios, and reduced accessibility alert count.',
+    },
+    lead: { fr: '2 à 5 jours', en: '2 to 5 days' },
+    tools: ['site-check'],
+    external: ['wave', 'contrast'],
+    serviceQuery: 'accessibilité web contraste',
+    keywords: ['accessibilité', 'accessibility', 'contraste', 'contrast', 'lisible', 'readable', 'aa', 'wcag', 'clavier'],
+  },
+  {
+    slug: 'favicon-manquante',
+    domain: 'content',
+    title: { fr: 'Mon site n’a pas d’icône (favicon) dans les onglets et favoris', en: 'My site has no icon (favicon) in tabs and bookmarks' },
+    problem: {
+      fr: 'L’onglet affiche une icône générique et les partages sur les réseaux montrent un aperçu sans image. Ces petits détails font paraître le site inachevé.',
+      en: 'The tab shows a generic icon and social shares show a preview with no image. These small details make the site look unfinished.',
+    },
+    solution: {
+      fr: 'Nous générons la favicon à partir de votre logo dans les formats et tailles requis et configurons les images d’aperçu pour les réseaux sociaux (LinkedIn, WhatsApp, Facebook, X).',
+      en: 'We generate the favicon from your logo in the required formats and sizes and configure social preview images (LinkedIn, WhatsApp, Facebook, X).',
+    },
+    proof: {
+      fr: 'Présence de la favicon et des balises d’aperçu vérifiée sur la page, avec rendu dans l’onglet et au partage.',
+      en: 'Favicon and preview tags presence checked on the page, with rendering in the tab and when shared.',
+    },
+    lead: { fr: 'Le jour même', en: 'Same day' },
+    tools: ['site-check'],
+    external: ['richresults'],
+    serviceQuery: 'favicon partage réseaux sociaux',
+    keywords: ['favicon', 'icône', 'icone', 'onglet', 'partage', 'og', 'open graph', 'réseaux sociaux', 'aperçu'],
+  },
+  {
+    slug: 'redaction-pages-legales',
+    domain: 'content',
+    title: { fr: 'Il me manque les pages légales (mentions, confidentialité, CGV)', en: 'I am missing the legal pages (notice, privacy, terms)' },
+    problem: {
+      fr: 'Un site sans mentions légales ni politique de confidentialité est en infraction dans de nombreux pays et les prestataires de paiement ou les marketplaces peuvent refuser d’ouvrir un compte.',
+      en: 'A site without a legal notice or privacy policy breaks the law in many countries and payment providers or marketplaces may refuse to open an account.',
+    },
+    solution: {
+      fr: 'Nous rédigeons les mentions légales, la politique de confidentialité, les conditions de vente et la politique de retour adaptées à votre activité et à votre pays, à partir des informations que vous fournissez, puis les publions aux bonnes adresses.',
+      en: 'We draft the legal notice, privacy policy, terms of sale and return policy suited to your activity and country, from the information you provide, then publish them at the right addresses.',
+    },
+    proof: {
+      fr: 'Pages légales publiées et accessibles depuis le pied de page, avec les informations d’identification correctes.',
+      en: 'Legal pages published and reachable from the footer, with the correct identification details.',
+    },
+    lead: { fr: '2 à 5 jours', en: '2 to 5 days' },
+    tools: ['site-check'],
+    external: [],
+    serviceQuery: 'rédaction mentions légales site',
+    keywords: ['mentions légales', 'cgv', 'confidentialité', 'privacy', 'terms', 'légal', 'legal', 'conditions'],
+  },
+  {
+    slug: 'traduction-site-bilingue',
+    domain: 'content',
+    title: { fr: 'Je veux un site en plusieurs langues (français / anglais)', en: 'I want a multilingual site (French / English)' },
+    problem: {
+      fr: 'Vous vendez ou recevez des demandes à l’international mais le site n’existe que dans une langue. Les visiteurs étrangers repartent, ou pire, utilisent un traducteur automatique qui dégrade le message.',
+      en: 'You sell or receive international enquiries but the site only exists in one language. Foreign visitors leave, or worse, use an automatic translator that weakens the message.',
+    },
+    solution: {
+      fr: 'Nous mettons en place des adresses par langue (/fr, /en), traduisons les pages essentielles avec un vocabulaire commercial juste, ajoutons un sélecteur de langue et les balises hreflang pour que Google présente la bonne version à chaque public.',
+      en: 'We set up per-language addresses (/fr, /en), translate the essential pages with accurate business wording, add a language selector and hreflang tags so Google shows the right version to each audience.',
+    },
+    proof: {
+      fr: 'Version en ligne dans chaque langue, sélecteur fonctionnel et balises de langue vérifiées sur les pages clés.',
+      en: 'Live version in each language, working selector and language tags checked on key pages.',
+    },
+    lead: { fr: '5 à 12 jours selon le nombre de pages', en: '5 to 12 days depending on page count' },
+    tools: ['site-check'],
+    external: ['gsc'],
+    serviceQuery: 'traduction site web bilingue',
+    keywords: ['traduction', 'translation', 'bilingue', 'anglais', 'english', 'multilingue', 'langue', 'hreflang'],
+  },
+  {
+    slug: 'page-faq-manquante',
+    domain: 'content',
+    title: { fr: 'On me pose toujours les mêmes questions, je veux une FAQ', en: 'I am always asked the same questions, I want an FAQ' },
+    problem: {
+      fr: 'Vous répondez vingt fois par semaine aux mêmes questions par téléphone ou message. Ces réponses ne sont nulle part sur le site et ne ressortent pas dans Google.',
+      en: 'You answer the same questions twenty times a week by phone or message. These answers are nowhere on the site and never appear in Google.',
+    },
+    solution: {
+      fr: 'Nous rassemblons les vraies questions reçues, rédigeons des réponses courtes et honnêtes, structurons la FAQ en sections et ajoutons le balisage FAQ pour qu’elle puisse apparaître directement dans Google.',
+      en: 'We gather the real questions received, write short honest answers, structure the FAQ into sections and add FAQ markup so it can appear directly in Google.',
+    },
+    proof: {
+      fr: 'Page FAQ publiée avec balisage valide et lien ajouté depuis les pages principales.',
+      en: 'Published FAQ page with valid markup and links added from the main pages.',
+    },
+    lead: { fr: '2 à 4 jours', en: '2 to 4 days' },
+    tools: ['site-check'],
+    external: ['richresults'],
+    serviceQuery: 'rédaction FAQ site web',
+    keywords: ['faq', 'questions', 'réponses', 'foire aux questions', 'contenu', 'aide', 'support'],
+  },
+  {
+    slug: 'contenu-ia-naturel',
+    domain: 'content',
+    title: { fr: 'Mes textes écrits par IA sonnent faux', en: 'My AI-written texts sound fake' },
+    problem: {
+      fr: 'Les textes générés automatiquement enchaînent les formules creuses, répètent les mêmes tournures et ne disent rien de concret sur votre activité. Les visiteurs le sentent et la confiance baisse.',
+      en: 'Automatically generated texts pile up empty formulas, repeat the same turns of phrase and say nothing concrete about your business. Visitors feel it and trust drops.',
+    },
+    solution: {
+      fr: 'Nous réécrivons les textes à partir de vos informations réelles (offres, tarifs, exemples, clients) avec des phrases courtes et des détails vérifiables, en gardant l’IA uniquement comme outil de brouillon.',
+      en: 'We rewrite texts from your real information (offers, prices, examples, customers) with short sentences and verifiable details, keeping AI only as a drafting tool.',
+    },
+    proof: {
+      fr: 'Textes réécrits livrés avec les faits vérifiés surlignés et version avant / après.',
+      en: 'Rewritten texts delivered with verified facts highlighted and before / after version.',
+    },
+    lead: { fr: '2 à 5 jours', en: '2 to 5 days' },
+    tools: ['site-check'],
+    external: ['hemingway'],
+    serviceQuery: 'réécriture contenu texte web',
+    keywords: ['ia', 'ai', 'chatgpt', 'texte', 'rédaction', 'réécriture', 'naturel', 'humain', 'contenu'],
+  },
+  {
+    slug: 'menu-navigation-claire',
+    domain: 'content',
+    title: { fr: 'Mes visiteurs ne trouvent pas les pages importantes', en: 'My visitors can’t find the important pages' },
+    problem: {
+      fr: 'Le menu contient trop de rubriques, ou des noms incompréhensibles, et les pages qui vendent sont cachées. Le visiteur se perd et repart sans avoir vu l’offre.',
+      en: 'The menu has too many sections, or confusing names, and the pages that sell are hidden. Visitors get lost and leave without seeing the offer.',
+    },
+    solution: {
+      fr: 'Nous réorganisons le menu en cinq entrées maximum avec des libellés clairs, mettons en avant les actions principales (commander, appeler, demander un devis) et améliorons la circulation entre les pages.',
+      en: 'We reorganise the menu into five entries maximum with clear labels, highlight the main actions (order, call, request a quote) and improve movement between pages.',
+    },
+    proof: {
+      fr: 'Nouvelle arborescence livrée et test de parcours : chaque page clé est atteinte en deux clics depuis l’accueil.',
+      en: 'Delivered new structure and journey test: every key page reached in two clicks from the home page.',
+    },
+    lead: { fr: '2 à 4 jours', en: '2 to 4 days' },
+    tools: ['site-check', 'links'],
+    external: ['wave'],
+    serviceQuery: 'ergonomie navigation site web',
+    keywords: ['menu', 'navigation', 'arborescence', 'rubrique', 'ergonomie', 'ux', 'trouver', 'pages'],
+  },
+  {
+    slug: 'image-sur-mesure-ia-ou-design',
+    domain: 'content',
+    title: { fr: 'Il me faut des visuels pour mon site et mes réseaux', en: 'I need visuals for my site and social media' },
+    problem: {
+      fr: 'Bannières, couvertures, illustrations de blog et visuels de réseaux sociaux manquent ou ne correspondent pas à l’image de marque. Créer chaque visuel prend un temps que vous n’avez pas.',
+      en: 'Banners, covers, blog illustrations and social visuals are missing or don’t match the brand. Creating each visual takes time you don’t have.',
+    },
+    solution: {
+      fr: 'Nous produisons des visuels cohérents avec votre charte (bannières, couvertures, visuels de publication) aux bonnes dimensions pour chaque support, à partir de votre logo, de vos photos et d’illustrations libres de droits.',
+      en: 'We produce visuals consistent with your brand (banners, covers, post visuals) at the right size for each medium, using your logo, your photos and royalty-free illustrations.',
+    },
+    proof: {
+      fr: 'Lot de visuels livrés aux formats natifs de chaque plateforme, avec aperçu sur le site et les réseaux.',
+      en: 'Set of visuals delivered in each platform’s native formats, with preview on the site and social media.',
+    },
+    lead: { fr: '3 à 7 jours', en: '3 to 7 days' },
+    tools: ['site-check'],
+    external: ['squoosh', 'tinypng'],
+    serviceQuery: 'création visuels bannières réseaux sociaux',
+    keywords: ['visuel', 'bannière', 'illustration', 'réseaux sociaux', 'design', 'graphisme', 'image'],
+  },
+  {
+    slug: 'multilingue-formulaires-erreurs',
+    domain: 'content',
+    title: { fr: 'Mon site affiche des erreurs visibles par les visiteurs', en: 'My site shows errors visible to visitors' },
+    problem: {
+      fr: 'Des messages techniques (« Warning », chemins de fichiers, code d’erreur) apparaissent en haut des pages, ou des blocs restent vides. Cela inquiète les visiteurs et peut exposer des informations internes.',
+      en: 'Technical messages (“Warning”, file paths, error codes) appear at the top of pages, or blocks remain empty. This worries visitors and can expose internal information.',
+    },
+    solution: {
+      fr: 'Nous désactivons l’affichage public des erreurs techniques, corrigeons les causes à la source et mettons en place une page d’erreur propre qui guide le visiteur sans rien révéler du serveur.',
+      en: 'We disable public display of technical errors, fix underlying causes and set up a clean error page that guides the visitor without revealing anything about the server.',
+    },
+    proof: {
+      fr: 'Pages clés contrôlées sans message technique apparent et journal d’erreurs suivi après correction.',
+      en: 'Key pages checked with no visible technical message and error log monitored after the fix.',
+    },
+    lead: { fr: '1 à 3 jours', en: '1 to 3 days' },
+    tools: ['site-check'],
+    external: ['w3c'],
+    serviceQuery: 'correction erreurs affichage site',
+    keywords: ['erreur', 'error', 'warning', 'affichage', 'technique', 'blanc', 'bug', 'visiteur'],
+  },
+];

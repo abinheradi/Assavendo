@@ -48,6 +48,7 @@ export function Header() {
           <Link className="nav-link" href={`/${locale}/shop`}>{t('navShop')}</Link>
           <Link className="nav-link" href={`/${locale}/shop?family=digital`}>{t('navDigital')}</Link>
           <Link className="nav-link" href={`/${locale}/shop?family=services`}>{t('navServices')}</Link>
+          <Link className="nav-link" href={`/${locale}/services`}>{t('navDiagnostics')}</Link>
           <Link className="nav-link" href={`/${locale}/shop?family=physical`}>{t('navPhysical')}</Link>
           <Link className="nav-link" href={`/${locale}/track`}>{t('navTrack')}</Link>
         </nav>
@@ -73,6 +74,7 @@ export function Header() {
           <Link href={`/${locale}/shop`} onClick={() => setMobileOpen(false)}>{t('navShop')}</Link>
           <Link href={`/${locale}/shop?family=digital`} onClick={() => setMobileOpen(false)}>{t('navDigital')}</Link>
           <Link href={`/${locale}/shop?family=services`} onClick={() => setMobileOpen(false)}>{t('navServices')}</Link>
+          <Link href={`/${locale}/services`} onClick={() => setMobileOpen(false)}>{t('navDiagnostics')}</Link>
           <Link href={`/${locale}/shop?family=physical`} onClick={() => setMobileOpen(false)}>{t('navPhysical')}</Link>
           <Link href={`/${locale}/track`} onClick={() => setMobileOpen(false)}>{t('navTrack')}</Link>
           <Link href={`/${locale}/account`} onClick={() => setMobileOpen(false)}>{t('navAccount')}</Link>
@@ -133,6 +135,7 @@ export function Footer() {
             <Link href={`/${locale}/shop`}>{t('navShop')}</Link>
             <Link href={`/${locale}/shop?family=digital`}>{t('navDigital')}</Link>
             <Link href={`/${locale}/shop?family=services`}>{t('navServices')}</Link>
+            <Link href={`/${locale}/services`}>{t('navDiagnostics')}</Link>
             <Link href={`/${locale}/shop?family=physical`}>{t('navPhysical')}</Link>
           </div>
           <div className="footer-col">
