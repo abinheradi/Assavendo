@@ -1,0 +1,4 @@
+export function currencyExponent(currency:string):number{try{return new Intl.NumberFormat('en',{style:'currency',currency:currency.trim().toUpperCase()}).resolvedOptions().maximumFractionDigits??2;}catch{return 2;}}
+export function minorToMajor(amount:number|string,currency:string){return Number(amount)/10**currencyExponent(currency);}
+export function majorToMinor(amount:number|string,currency:string){const n=Number(amount);return Number.isFinite(n)?Math.round(n*10**currencyExponent(currency)):NaN;}
+export function formatMoney(amount:number|string,currency:string,locale='en-US'){try{return new Intl.NumberFormat(locale,{style:'currency',currency:currency.trim().toUpperCase(),maximumFractionDigits:currencyExponent(currency)}).format(minorToMajor(amount,currency));}catch{return `${minorToMajor(amount,currency).toFixed(2)} ${currency.trim().toUpperCase()}`;}}
