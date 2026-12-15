@@ -201,7 +201,7 @@ export default function CheckoutPage() {
   if (!pricing) {
     return (
       <div className="container">
-        <div className="page-head"><h1 className="display">Checkout</h1></div>
+        <div className="page-head"><h1 className="display">{t('checkoutTitle')}</h1></div>
         <div className="skeleton" style={{ height: 320, marginBottom: 64 }} />
       </div>
     );
