@@ -82,7 +82,8 @@ export async function GET(request: NextRequest) {
     const MX = rawMx.filter((m) => m.exchange !== '' && m.exchange !== '#').sort((x, y) => x.priority - y.priority);
     const NS = answers(nsRes, 2).map((d) => d.replace(/\.$/, ''));
     const TXT = answers(txtRes, 16).map(cleanTxt);
-    const CAA = answers(caaRes, 257).map(cleanTxt);
+    // CAA answers are not quoted TXT strings: only unwrap the outer quotes when present.
+    const CAA = answers(caaRes, 257).map((v) => (v.startsWith('"') ? cleanTxt(v) : v));
     const SPF = TXT.filter((t) => /^v=spf1/i.test(t));
     const DMARC = answers(dmarcRes, 16).map(cleanTxt).filter((t) => /^v=DMARC1/i.test(t));
 
