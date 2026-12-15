@@ -1,0 +1,268 @@
+import type { ProblemEntry } from '../types';
+
+export const WEB_PROBLEMS: ProblemEntry[] = [
+  {
+    slug: 'site-lent',
+    domain: 'web',
+    title: { fr: 'Mon site est lent', en: 'My website is slow' },
+    problem: {
+      fr: 'Les pages mettent plusieurs secondes à s’afficher, les visiteurs partent avant la fin du chargement et Google baisse le classement. Les causes les plus fréquentes : images non compressées, hébergement mutualisé saturé, scripts publicitaires, absence de cache.',
+      en: 'Pages take several seconds to appear, visitors leave before load finishes and Google lowers the ranking. The most common causes: uncompressed images, saturated shared hosting, ad scripts, no caching.',
+    },
+    solution: {
+      fr: 'Nous mesurons d’abord le temps de réponse, le poids de la page et les ressources les plus lourdes, puis nous corrigeons dans l’ordre : compression des images en WebP, cache navigateur et cache serveur, suppression des scripts inutiles, passage à un hébergement ou un CDN adapté au trafic réel.',
+      en: 'We first measure response time, page weight and the heaviest resources, then fix in order: WebP image compression, browser and server caching, removal of useless scripts, move to hosting or a CDN suited to the real traffic.',
+    },
+    proof: {
+      fr: 'Rapport de vitesse avant / après avec le score mobile, le temps d’affichage et le poids de la page, plus un test en direct que vous pouvez relancer ci-dessous à tout moment.',
+      en: 'Before / after speed report with the mobile score, display time and page weight, plus a live test you can run again below at any time.',
+    },
+    lead: { fr: '1 à 5 jours selon le nombre de pages', en: '1 to 5 days depending on page count' },
+    tools: ['site-check', 'pagespeed'],
+    external: ['psi', 'squoosh', 'tinypng'],
+    serviceQuery: 'vitesse site web',
+    keywords: ['lent', 'lenteur', 'vitesse', 'speed', 'slow', 'chargement', 'loading', 'performance', 'core web vitals'],
+  },
+  {
+    slug: 'site-hors-ligne',
+    domain: 'web',
+    title: { fr: 'Mon site est en panne ou inaccessible', en: 'My website is down or unreachable' },
+    problem: {
+      fr: 'Le navigateur affiche une page blanche, une erreur serveur ou « ce site ne peut pas être atteint ». Le site peut être en réalité debout mais bloqué par un certificat expiré, un DNS mal pointé, une base de données saturée ou un hébergement suspendu pour dépassement.',
+      en: 'The browser shows a blank page, a server error or “this site can’t be reached”. The site may actually be up but blocked by an expired certificate, a mispointed DNS, a saturated database or hosting suspended for overuse.',
+    },
+    solution: {
+      fr: 'Nous vérifions la réponse HTTP réelle, la chaîne de redirections, le certificat HTTPS, le pointage DNS et les journaux d’erreur de l’hébergeur pour isoler la cause. Si le site est perdu, nous restaurons la dernière sauvegarde disponible ou remettons en ligne une version de secours le jour même.',
+      en: 'We check the actual HTTP response, redirect chain, HTTPS certificate, DNS pointing and hosting error logs to isolate the cause. If the site is lost, we restore the latest available backup or put a fallback version live the same day.',
+    },
+    proof: {
+      fr: 'Statut de chaque contrôle (disponibilité, HTTPS, DNS) et capture horodatée du retour à la normale ; vous pouvez revérifier l’adresse vous-même dans l’outil ci-dessous.',
+      en: 'Status of each check (availability, HTTPS, DNS) and a timestamped capture of the recovery; you can re-check the address yourself with the tool below.',
+    },
+    lead: { fr: 'Urgence : retour à la normale le jour même quand la cause est identifiée', en: 'Urgent: back online the same day once the cause is identified' },
+    tools: ['site-check'],
+    external: ['internetnl'],
+    serviceQuery: 'dépannage site en panne',
+    keywords: ['panne', 'down', 'hors ligne', 'offline', 'inaccessible', 'erreur 500', '500', 'blanc', 'crash', 'indisponible'],
+  },
+  {
+    slug: 'site-affichage-mobile',
+    domain: 'web',
+    title: { fr: 'Mon site s’affiche mal sur téléphone', en: 'My site looks broken on phones' },
+    problem: {
+      fr: 'Sur mobile, le texte est minuscule, les boutons se chevauchent, la page déborde horizontalement. La majorité du trafic venant des téléphones, chaque visiteur qui zoonme pour lire finit par fermer l’onglet.',
+      en: 'On mobile the text is tiny, buttons overlap, the page scrolls sideways. Most traffic comes from phones, so every visitor who has to pinch-zoom ends up closing the tab.',
+    },
+    solution: {
+      fr: 'Nous contrôlons la balise viewport, les largeurs fixes, les tableaux et les polices, puis adaptons la feuille de style en grille fluide avec des points de rupture pour téléphone et tablette. Nous testons les pages clés sur de vraies tailles d’écran.',
+      en: 'We check the viewport tag, fixed widths, tables and fonts, then rework the stylesheet into a fluid grid with breakpoints for phone and tablet. We test the key pages on real screen sizes.',
+    },
+    proof: {
+      fr: 'Vérification viewport et dimensions d’images, plus captures d’écran avant / après aux formats téléphone et tablette.',
+      en: 'Viewport and image dimension checks, plus before / after screenshots in phone and tablet formats.',
+    },
+    lead: { fr: '2 à 4 jours', en: '2 to 4 days' },
+    tools: ['site-check'],
+    external: ['psi', 'wave'],
+    serviceQuery: 'site mobile responsive',
+    keywords: ['mobile', 'téléphone', 'phone', 'responsive', 'affichage', 'viewport', 'tablette', 'zoom'],
+  },
+  {
+    slug: 'formulaire-contact-muet',
+    domain: 'web',
+    title: { fr: 'Mon formulaire de contact n’envoie rien', en: 'My contact form sends nothing' },
+    problem: {
+      fr: 'Le visiteur clique sur « Envoyer », la page se recharge sans message et l’e-mail n’arrive jamais. Causes classiques : adresse d’envoi non authentifiée chez l’hébergeur, service d’envoi expiré, erreur JavaScript qui bloque l’envoi ou e-mail classé en spam côté destinataire.',
+      en: 'The visitor clicks “Send”, the page reloads with no message and the email never arrives. Classic causes: sending address not authenticated with the host, expired mail service, a JavaScript error blocking submission or the email landing in the recipient’s spam.',
+    },
+    solution: {
+      fr: 'Nous testons l’envoi réel, corrigeons la configuration SMTP ou le service d’envoi, ajoutons un message de confirmation visible et une copie de sauvegarde des demandes en base pour ne plus jamais perdre un contact.',
+      en: 'We test real submission, fix the SMTP or mail service configuration, add a visible confirmation message and keep a backup copy of requests in the database so no contact is ever lost again.',
+    },
+    proof: {
+      fr: 'E-mail de test reçu et archivé, capture du message de confirmation affiché au visiteur et note anti-spam du message envoyé.',
+      en: 'Test email received and archived, screenshot of the confirmation shown to the visitor and spam score of the sent message.',
+    },
+    lead: { fr: '1 à 2 jours', en: '1 to 2 days' },
+    tools: ['site-check'],
+    external: ['mailtester', 'mxtoolbox'],
+    serviceQuery: 'formulaire de contact site web',
+    keywords: ['formulaire', 'contact', 'form', 'envoi', 'email', 'mail', 'message', 'bug', 'ne fonctionne pas'],
+  },
+  {
+    slug: 'erreur-404-sitemap',
+    domain: 'web',
+    title: { fr: 'Pages introuvables après une refonte (erreurs 404)', en: 'Pages not found after a redesign (404 errors)' },
+    problem: {
+      fr: 'Après un changement de site ou d’adresse, d’anciens liens et favoris tombent sur « page introuvable ». Le référencement acquis est perdu et les clients ne retrouvent plus les produits.',
+      en: 'After a site or address change, old links and bookmarks land on “page not found”. Acquired ranking is lost and customers can no longer find products.',
+    },
+    solution: {
+      fr: 'Nous repérons les anciennes adresses encore présentes dans les moteurs de recherche et les liens externes, puis mettons en place des redirections permanentes 301 vers les nouvelles pages équivalentes, et une page 404 utile qui guide le visiteur.',
+      en: 'We list old addresses still present in search engines and external links, then set permanent 301 redirects to the equivalent new pages, plus a helpful 404 page that guides the visitor.',
+    },
+    proof: {
+      fr: 'Liste des anciennes URL testées avec leur code de redirection, et vérification que les liens de la page ne renvoient plus d’erreur.',
+      en: 'List of old URLs tested with their redirect code, and confirmation that page links no longer return errors.',
+    },
+    lead: { fr: '1 à 3 jours', en: '1 to 3 days' },
+    tools: ['links', 'site-check'],
+    external: ['gsc', 'wayback'],
+    serviceQuery: 'redirections 404 refonte site',
+    keywords: ['404', 'page introuvable', 'not found', 'redirection', 'redirect', 'refonte', 'migration', 'lien mort'],
+  },
+  {
+    slug: 'liens-morts',
+    domain: 'web',
+    title: { fr: 'Liens et boutons morts sur le site', en: 'Dead links and buttons on the site' },
+    problem: {
+      fr: 'Certains liens mènent à une erreur, ouvrent un fichier supprimé ou ne font rien au clic. Le visiteur perd confiance et les moteurs de recherche dévalorisent les pages qui contiennent trop de liens cassés.',
+      en: 'Some links lead to an error, open a deleted file or do nothing when clicked. Visitors lose trust and search engines downgrade pages that contain too many broken links.',
+    },
+    solution: {
+      fr: 'Nous parcourons les pages principales, testons chaque lien interne et externe, corrigeons les cibles ou retirons les liens obsolètes, et remplaçons les boutons morts par l’action attendue.',
+      en: 'We crawl the main pages, test every internal and external link, fix targets or remove obsolete links, and replace dead buttons with the expected action.',
+    },
+    proof: {
+      fr: 'Rapport de liens vérifiés (code HTTP de chaque adresse) avant et après correction.',
+      en: 'Checked-links report (HTTP code of each address) before and after the fix.',
+    },
+    lead: { fr: '1 à 2 jours', en: '1 to 2 days' },
+    tools: ['links'],
+    external: ['w3clink'],
+    serviceQuery: 'correction liens site web',
+    keywords: ['lien mort', 'broken link', 'dead link', 'bouton', 'button', '404', 'lien', 'link'],
+  },
+  {
+    slug: 'erreur-500',
+    domain: 'web',
+    title: { fr: 'Erreur serveur 500 ou page blanche', en: 'Server error 500 or white screen' },
+    problem: {
+      fr: 'Une page précise affiche « erreur interne du serveur » ou reste blanche après une mise à jour. Le problème vient presque toujours d’une extension ou d’un plugin incompatible, d’une limite de mémoire atteinte ou d’une erreur dans le code.',
+      en: 'A specific page shows “internal server error” or stays blank after an update. The cause is almost always an incompatible extension or plugin, a memory limit reached or a code error.',
+    },
+    solution: {
+      fr: 'Nous lisons les journaux d’erreur pour trouver le fichier et la ligne en cause, désactivons l’élément fautif, corrigeons le code ou augmentons la limite mémoire, puis remettons la page en ligne dans un environnement de test avant publication.',
+      en: 'We read the error logs to find the file and line at fault, disable the culprit, fix the code or raise the memory limit, then bring the page back in a test environment before publishing.',
+    },
+    proof: {
+      fr: 'Extrait du journal d’erreur identifiant la cause, puis page testée en 200 avec contenu affiché.',
+      en: 'Error log excerpt identifying the cause, then the page tested as 200 with content displayed.',
+    },
+    lead: { fr: 'Quelques heures à 2 jours', en: 'A few hours to 2 days' },
+    tools: ['site-check'],
+    external: ['internetnl'],
+    serviceQuery: 'erreur 500 site web',
+    keywords: ['500', 'erreur serveur', 'server error', 'page blanche', 'white screen', 'fatal error', 'php', 'bug'],
+  },
+  {
+    slug: 'hebergement-lent',
+    domain: 'web',
+    title: { fr: 'Mon hébergement est trop lent ou limité', en: 'My hosting is too slow or limited' },
+    problem: {
+      fr: 'L’hébergement mutualisé à bas prix coupe le site quand il y a un peu de trafic, limite la taille des fichiers ou impose des versions anciennes. Le site ralentit les jours de pointe et les mises à jour de sécurité ne sont plus appliquées.',
+      en: 'Cheap shared hosting cuts the site when traffic picks up, limits file sizes or forces outdated versions. The site slows down on peak days and security updates stop being applied.',
+    },
+    solution: {
+      fr: 'Nous analysons le trafic et les ressources réellement utilisées, puis choisissons un hébergement adapté (mutualisé de qualité, VPS ou plateforme gérée), migrons le site, les e-mails et les certificats avec un minimum de coupure, et mettons en place sauvegardes automatiques et mises à jour.',
+      en: 'We analyse actual traffic and resource use, then choose suitable hosting (quality shared, VPS or managed platform), migrate the site, email and certificates with minimal downtime, and set up automatic backups and updates.',
+    },
+    proof: {
+      fr: 'Comparatif avant / après du temps de réponse et de la disponibilité, et confirmation des sauvegardes automatiques activées.',
+      en: 'Before / after comparison of response time and availability, and confirmation that automatic backups are enabled.',
+    },
+    lead: { fr: '2 à 5 jours', en: '2 to 5 days' },
+    tools: ['site-check'],
+    external: ['internetnl', 'psi'],
+    serviceQuery: 'hébergement site web migration',
+    keywords: ['hébergement', 'hosting', 'serveur', 'server', 'vps', 'mutualisé', 'migration', 'limite', 'ressources'],
+  },
+  {
+    slug: 'site-nouveau',
+    domain: 'web',
+    title: { fr: 'Je n’ai pas encore de site web', en: 'I don’t have a website yet' },
+    problem: {
+      fr: 'Aujourd’hui, l’activité vit sur les réseaux sociaux ou un numéro WhatsApp. Les clients ne trouvent pas les horaires, les produits ou un moyen de commander, et le sérieux de l’entreprise est difficile à vérifier.',
+      en: 'Today the business lives on social media or a WhatsApp number. Customers can’t find hours, products or a way to order, and it is hard to verify that the company is legitimate.',
+    },
+    solution: {
+      fr: 'Nous construisons un site vitrine ou une boutique en ligne à partir de vos contenus et de votre identité visuelle : pages essentielles, formulaire de contact, fiche Google et nom de domaine professionnel. Le site est livré prêt à évoluer.',
+      en: 'We build a showcase site or an online shop from your content and brand identity: essential pages, contact form, Google listing and professional domain name. The site is delivered ready to grow.',
+    },
+    proof: {
+      fr: 'Site en ligne sur votre domaine, adresse HTTPS valide, formulaire de contact testé et fiche Google liée.',
+      en: 'Site live on your domain, valid HTTPS address, tested contact form and linked Google listing.',
+    },
+    lead: { fr: '1 à 3 semaines selon le nombre de pages', en: '1 to 3 weeks depending on page count' },
+    tools: ['site-check'],
+    external: ['gbp', 'gsc'],
+    serviceQuery: 'création site web',
+    keywords: ['création', 'nouveau site', 'website', 'vitrine', 'e-commerce', 'présence', 'pas de site', 'no website'],
+  },
+  {
+    slug: 'mise-a-jour-cms',
+    domain: 'web',
+    title: { fr: 'Mon site WordPress n’est plus à jour', en: 'My WordPress site is out of date' },
+    problem: {
+      fr: 'Le cœur du site, le thème ou les extensions n’ont pas été mis à jour depuis des mois. Chaque version non appliquée peut contenir une faille connue que des robots scannent automatiquement.',
+      en: 'The site core, theme or plugins have not been updated for months. Each deferred version may contain a known flaw that bots scan for automatically.',
+    },
+    solution: {
+      fr: 'Nous réalisons une copie de sécurité, mettons à jour par étapes en vérifiant l’affichage après chaque passage, remplaçons les extensions abandonnées et supprimons celles qui ne servent plus. Une sauvegarde automatique reste active ensuite.',
+      en: 'We take a safety copy, update in stages verifying the display after each step, replace abandoned plugins and remove those no longer used. Automatic backups stay active afterwards.',
+    },
+    proof: {
+      fr: 'Liste des versions avant / après, site testé sur les pages clés et sauvegarde automatique vérifiée.',
+      en: 'List of versions before / after, site tested on key pages and verified automatic backup.',
+    },
+    lead: { fr: '1 à 2 jours', en: '1 to 2 days' },
+    tools: ['site-check'],
+    external: ['w3c', 'safebrowsing'],
+    serviceQuery: 'mise à jour maintenance wordpress',
+    keywords: ['wordpress', 'mise à jour', 'update', 'plugin', 'extension', 'version', 'maintenance'],
+  },
+  {
+    slug: 'tunnel-achat-casse',
+    domain: 'web',
+    title: { fr: 'Le processus de commande ou d’inscription ne va pas au bout', en: 'Checkout or sign-up stops halfway' },
+    problem: {
+      fr: 'Les utilisateurs remplissent un formulaire, puis plus rien : pas de confirmation, une erreur discrète ou un retour à la case départ. Les ventes ou inscriptions sont perdues sans que personne ne s’en aperçoive.',
+      en: 'Users fill in a form and then nothing: no confirmation, a discreet error or a jump back to the start. Sales or sign-ups are lost without anyone noticing.',
+    },
+    solution: {
+      fr: 'Nous reproduisons le parcours complet en surveillant la console et les appels serveur, corrigeons la validation, la redirection ou l’envoi d’e-mail qui bloque, et ajoutons un message d’erreur clair à chaque étape.',
+      en: 'We reproduce the full journey while watching the console and server calls, fix the blocking validation, redirect or email sending, and add a clear error message at each step.',
+    },
+    proof: {
+      fr: 'Parcours exécuté de bout en bout avec confirmation affichée et e-mail de récapitulatif reçu.',
+      en: 'Journey executed end to end with confirmation displayed and summary email received.',
+    },
+    lead: { fr: '1 à 4 jours', en: '1 to 4 days' },
+    tools: ['site-check'],
+    external: ['gsc'],
+    serviceQuery: 'correction tunnel de conversion',
+    keywords: ['tunnel', 'funnel', 'commande', 'checkout', 'inscription', 'signup', 'formulaire', 'conversion', 'bug'],
+  },
+  {
+    slug: 'site-dynamique-interactif',
+    domain: 'web',
+    title: { fr: 'Mon site est trop statique, il faudrait qu’il « réagisse »', en: 'My site is too static, it should react to visitors' },
+    problem: {
+      fr: 'Le site affiche toujours la même chose à tout le monde : pas de recherche, pas de filtres, pas de formulaire intelligent, pas d’espace client. Les visiteurs repartent vers un concurrent plus pratique.',
+      en: 'The site always shows the same thing to everyone: no search, no filters, no smart form, no customer area. Visitors leave for a more convenient competitor.',
+    },
+    solution: {
+      fr: 'Nous ajoutons des fonctionnalités utiles et mesurables : moteur de recherche interne, filtres, prise de rendez-vous, espace client, calculateur, carte interactive. Chaque ajout est testé et ne ralentit pas le site.',
+      en: 'We add useful, measurable features: internal search, filters, appointment booking, customer area, calculator, interactive map. Each addition is tested and does not slow the site down.',
+    },
+    proof: {
+      fr: 'Fonctionnalités livrées avec scénario de test validé et mesure de l’impact sur la vitesse.',
+      en: 'Delivered features with an approved test scenario and a speed impact measurement.',
+    },
+    lead: { fr: '1 à 3 semaines', en: '1 to 3 weeks' },
+    tools: ['site-check'],
+    external: ['psi'],
+    serviceQuery: 'développement fonctionnalités web',
+    keywords: ['fonctionnalité', 'feature', 'dynamique', 'interactif', 'recherche', 'filtre', 'espace client', 'développement'],
+  },
+];

@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { ArrowRight, Download, Globe2, Layers, Package, ShieldCheck, Truck, Wrench } from 'lucide-react';
+import { Activity, ArrowRight, Download, Globe2, Layers, Package, ShieldCheck, Truck, Wrench } from 'lucide-react';
 import { getPublishedCatalog, publicProduct } from '../../lib/commerce/store';
 import { createTranslator, isLocale, PRODUCT_TYPE_FAMILIES } from '../../lib/i18n';
 import { ProductCard } from '../../components/shop/product-card';
@@ -45,6 +45,13 @@ export default async function HomePage({ params }: { params: Promise<{ locale: s
       icon: <Truck size={21} />,
       title: t('homePhysicalTitle'),
       text: t('homePhysicalText'),
+    },
+    {
+      id: 'diagnostics',
+      href: `/${locale}/services`,
+      icon: <Activity size={21} />,
+      title: t('navDiagnostics'),
+      text: locale === 'fr' ? 'Un problème sur votre site ou vos e-mails ? Lancez un diagnostic gratuit en quelques secondes, puis voyez la prestation et la preuve.' : 'An issue with your site or email? Run a free diagnosis in seconds, then see the service and the proof.',
     },
   ];
 
