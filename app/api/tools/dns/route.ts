@@ -73,12 +73,13 @@ export async function GET(request: NextRequest) {
     }
     const A = answers(aRes, 1).map((d) => d.split(' ').pop() ?? d);
     const AAAA = answers(aaaaRes, 28).map((d) => d.split(' ').pop() ?? d);
-    const MX = answers(mxRes, 15)
-      .map((line) => {
-        const parts = line.split(/\s+/);
-        return { priority: Number(parts[0]) || 0, exchange: (parts[1] ?? '').replace(/\.$/, '') };
-      })
-      .sort((x, y) => x.priority - y.priority);
+    const rawMx = answers(mxRes, 15).map((line) => {
+      const parts = line.trim().split(/\s+/);
+      return { priority: Number(parts[0]) || 0, exchange: (parts[1] ?? '').replace(/\.+$/, '') };
+    });
+    // RFC 7505: a single "0 ." record is a null MX meaning the domain neither sends nor receives mail.
+    const nullMx = rawMx.length > 0 && rawMx.every((m) => m.exchange === '');
+    const MX = rawMx.filter((m) => m.exchange !== '' && m.exchange !== '#').sort((x, y) => x.priority - y.priority);
     const NS = answers(nsRes, 2).map((d) => d.replace(/\.$/, ''));
     const TXT = answers(txtRes, 16).map(cleanTxt);
     const CAA = answers(caaRes, 257).map(cleanTxt);
@@ -88,18 +89,39 @@ export async function GET(request: NextRequest) {
     const dkimResults = await Promise.all(
       DKIM_SELECTORS.map(async (selector) => {
         const res = await doh(`${selector}._domainkey.${domain}`, 'TXT', 4500);
-        const values = answers(res, 16).map(cleanTxt).filter((t) => /v=DKIM1|p=/.test(t));
+        // Only a real public key counts: "v=DKIM1; p=" with an empty key means no usable key.
+        // Some providers publish a selector without the v= tag, so accept any record carrying a long key.
+        const values = answers(res, 16)
+          .map(cleanTxt)
+          .filter((t) => /p=[A-Za-z0-9+/]{16,}/.test(t));
         return values.length ? { selector, value: values[0] } : null;
       }),
     );
-    const DKIM = dkimResults.filter((d): d is { selector: string; value: string } => Boolean(d));
+    const rawDkim = dkimResults.filter((d): d is { selector: string; value: string } => Boolean(d));
+    // Several selectors returning the exact same record means a wildcard DNS answer, not real keys.
+    const valueCounts = new Map<string, number>();
+    for (const d of rawDkim) valueCounts.set(d.value, (valueCounts.get(d.value) ?? 0) + 1);
+    const DKIM = rawDkim.filter((d) => (valueCounts.get(d.value) ?? 0) === 1);
     const dnssec = Boolean(aRes?.AD);
 
     const checks: CheckItem[] = [];
     const fr = locale === 'fr';
     checks.push({ id: 'a', label: fr ? 'Enregistrement A (le site pointe quelque part)' : 'A record (the site points somewhere)', status: A.length ? 'pass' : 'fail', detail: A.length ? A.join(', ') : fr ? 'Aucun enregistrement A.' : 'No A record.' });
     checks.push({ id: 'ns', label: fr ? 'Serveurs de noms (NS)' : 'Name servers (NS)', status: NS.length >= 2 ? 'pass' : NS.length === 1 ? 'warn' : 'fail', detail: NS.length ? NS.join(', ') : fr ? 'Aucun NS.' : 'No NS.' });
-    checks.push({ id: 'mx', label: fr ? 'Messagerie (MX) : peut recevoir des e-mails' : 'Mail (MX): can receive email', status: MX.length ? 'pass' : 'warn', detail: MX.length ? MX.map((m) => `${m.priority} ${m.exchange}`).join(', ') : fr ? 'Aucun MX : le domaine ne reçoit pas d’e-mail.' : 'No MX: the domain receives no email.' });
+    checks.push({
+      id: 'mx',
+      label: fr ? 'Messagerie (MX) : peut recevoir des e-mails' : 'Mail (MX): can receive email',
+      status: MX.length ? 'pass' : nullMx ? 'info' : 'warn',
+      detail: MX.length
+        ? MX.map((m) => `${m.priority} ${m.exchange}`).join(', ')
+        : nullMx
+          ? fr
+            ? 'MX nul (RFC 7505) : le domaine est déclaré sans réception d’e-mails. C’est normal s’il ne sert qu’à envoyer.'
+            : 'Null MX (RFC 7505): the domain is declared as not receiving email. Normal if it only sends.'
+          : fr
+            ? 'Aucun MX : le domaine ne reçoit pas d’e-mail.'
+            : 'No MX: the domain receives no email.',
+    });
     const spfStatus = SPF.length === 1 ? (/[-~]all\s*$/i.test(SPF[0]) ? 'pass' : 'warn') : SPF.length === 0 ? 'fail' : 'warn';
     checks.push({ id: 'spf', label: 'SPF', status: spfStatus, detail: SPF.length ? SPF.join(' | ') : fr ? 'Aucun SPF : les e-mails risquent le spam.' : 'No SPF: emails risk going to spam.' });
     checks.push({ id: 'dkim', label: 'DKIM', status: DKIM.length ? 'pass' : 'warn', detail: DKIM.length ? (fr ? `Sélecteur(s) trouvé(s) : ${DKIM.map((d) => d.selector).join(', ')}` : `Selector(s) found: ${DKIM.map((d) => d.selector).join(', ')}`) : fr ? 'Aucun sélecteur courant trouvé (d’autres sélecteurs peuvent exister).' : 'No common selector found (other selectors may exist).' });
