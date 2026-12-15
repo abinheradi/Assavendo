@@ -30,11 +30,19 @@ create table public.suppliers (
  created_at timestamptz not null default now()
 );
 alter table public.products add constraint products_supplier_fk foreign key(supplier_id) references public.suppliers(id) on delete set null;
+create table public.shipping_zones (
+ id uuid primary key default gen_random_uuid(), supplier_id uuid not null references public.suppliers(id) on delete cascade,
+ name text not null check (char_length(name) between 2 and 120), country_codes text[] not null check (cardinality(country_codes) between 1 and 100),
+ amount_minor bigint not null check (amount_minor >= 0), base_currency char(3) not null default 'USD' check (base_currency ~ '^[A-Z]{3}$'),
+ min_delivery_days int not null default 3 check (min_delivery_days between 0 and 365), max_delivery_days int not null default 10 check (max_delivery_days between min_delivery_days and 365),
+ active boolean not null default false, created_at timestamptz not null default now(), updated_at timestamptz not null default now()
+);
+create index shipping_zones_active_supplier_idx on public.shipping_zones(supplier_id,active);
 create table public.orders (
  id uuid primary key default gen_random_uuid(), customer_id uuid references auth.users(id) on delete set null,
  status public.order_status not null default 'pending', base_currency char(3) not null,
  subtotal_minor bigint not null check(subtotal_minor >= 0), tax_minor bigint not null default 0 check(tax_minor >= 0),
- total_minor bigint not null check(total_minor >= 0), display_currency char(3), display_total_minor bigint, fx_rate numeric(18,8), fx_rate_at timestamptz,
+ total_minor bigint not null check(total_minor >= 0), shipping_total_minor bigint not null default 0 check(shipping_total_minor >= 0), shipping_country char(2), display_currency char(3), display_total_minor bigint, fx_rate numeric(18,8), fx_rate_at timestamptz,
  stripe_session_id text unique, stripe_payment_intent_id text unique, shipping_address jsonb,
  created_at timestamptz not null default now(), updated_at timestamptz not null default now()
 );
@@ -44,6 +52,13 @@ create table public.order_items (
  unit_price_minor bigint not null, quantity int not null check(quantity > 0), supplier_order_ref text,
  unique(order_id, product_id)
 );
+create table public.fulfillment_jobs (
+ id uuid primary key default gen_random_uuid(), order_id uuid not null references public.orders(id) on delete cascade, supplier_id uuid not null references public.suppliers(id) on delete restrict,
+ status text not null default 'pending' check(status in ('pending','submitted','accepted','shipped','delivered','failed','cancelled')),
+ supplier_order_ref text, tracking_number text, tracking_url text, last_error text, items_snapshot jsonb not null default '[]'::jsonb check (jsonb_typeof(items_snapshot)='array'),
+ created_at timestamptz not null default now(), updated_at timestamptz not null default now(), unique(order_id,supplier_id)
+);
+create index fulfillment_jobs_status_created_idx on public.fulfillment_jobs(status,created_at);
 create table public.stripe_events (
  id text primary key, event_type text not null, order_id uuid references public.orders(id) on delete set null,
  received_at timestamptz not null default now()
@@ -94,6 +109,18 @@ create trigger audit_products_changes after insert or update or delete on public
 create trigger audit_supplier_changes after insert or update or delete on public.suppliers for each row execute function public.audit_sensitive_row_change();
 create trigger audit_store_setting_changes after insert or update or delete on public.store_settings for each row execute function public.audit_sensitive_row_change();
 create trigger audit_order_changes after insert or update or delete on public.orders for each row execute function public.audit_sensitive_row_change();
+create trigger audit_shipping_zone_changes after insert or update or delete on public.shipping_zones for each row execute function public.audit_sensitive_row_change();
+create trigger audit_fulfillment_job_changes after insert or update or delete on public.fulfillment_jobs for each row execute function public.audit_sensitive_row_change();
+create or replace function public.pause_supplier_fulfilment() returns trigger language plpgsql security definer set search_path = public as $$
+begin
+ if new.status <> 'active' and old.status = 'active' then
+  update public.products set active=false,updated_at=now() where supplier_id=new.id and kind='physical' and active=true;
+  update public.shipping_zones set active=false,updated_at=now() where supplier_id=new.id and active=true;
+ end if;
+ return new;
+end; $$;
+revoke all on function public.pause_supplier_fulfilment() from public;
+create trigger pause_supplier_fulfilment_after_status_change after update of status on public.suppliers for each row execute function public.pause_supplier_fulfilment();
 
 insert into public.categories(slug,name_en,name_fr,sort_order) values ('digital','Digital goods','Produits numériques',1),('web-services','Web services','Services web',2),('curated-finds','Curated finds','Trouvailles choisies',3) on conflict (slug) do nothing;
 insert into public.store_settings(key,value) values ('base_currency','"USD"'::jsonb),('enabled_locales','["en","fr"]'::jsonb),('default_margin_percent','0'::jsonb),('dropshipping_enabled','false'::jsonb),('tax_mode','"manual_review_required"'::jsonb),('checkout_status','"test_mode_until_stripe_configured"'::jsonb) on conflict (key) do nothing;
@@ -102,8 +129,10 @@ alter table public.profiles enable row level security;
 alter table public.categories enable row level security;
 alter table public.products enable row level security;
 alter table public.suppliers enable row level security;
+alter table public.shipping_zones enable row level security;
 alter table public.orders enable row level security;
 alter table public.order_items enable row level security;
+alter table public.fulfillment_jobs enable row level security;
 alter table public.stripe_events enable row level security;
 alter table public.exchange_rates enable row level security;
 alter table public.store_settings enable row level security;
@@ -111,6 +140,7 @@ alter table public.audit_log enable row level security;
 -- Public storefront can read only active catalog data. Writes are server-only until policies are explicitly designed.
 create policy "public reads active categories" on public.categories for select using (active);
 create policy "public reads active products" on public.products for select using (active);
+create policy "public reads active shipping zones" on public.shipping_zones for select using (active);
 create policy "public reads exchange rates" on public.exchange_rates for select using (true);
 create policy "customers read own profile" on public.profiles for select to authenticated using (auth.uid() = id);
 create policy "customers update own profile" on public.profiles for update to authenticated using (auth.uid() = id) with check (auth.uid() = id and role = 'customer');
