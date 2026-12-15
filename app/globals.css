@@ -274,6 +274,7 @@ h2.display { font-size: clamp(1.6rem, 2.8vw, 2.4rem); }
 }
 .wordmark span { color: var(--brand); }
 .nav-main { display: flex; align-items: center; gap: 4px; margin-left: 12px; }
+.mobile-toggle { display: none; }
 .nav-link {
   padding: 8px 13px;
   border-radius: var(--radius-pill);
@@ -635,6 +636,7 @@ h2.display { font-size: clamp(1.6rem, 2.8vw, 2.4rem); }
 
 @media (max-width: 860px) {
   .nav-main, .header-desktop-only { display: none; }
+  .mobile-toggle { display: grid; }
   .mobile-toggle { display: inline-flex; }
   .product-detail { grid-template-columns: 1fr; }
   .header-bar { gap: 8px; }

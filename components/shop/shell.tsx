@@ -51,6 +51,7 @@ export function Header() {
           <Link className="nav-link" href={`/${locale}/services`}>{t('navDiagnostics')}</Link>
           <Link className="nav-link" href={`/${locale}/shop?family=physical`}>{t('navPhysical')}</Link>
           <Link className="nav-link" href={`/${locale}/track`}>{t('navTrack')}</Link>
+          <Link className="nav-link" href={`/${locale}/contact`}>{t('navContact')}</Link>
         </nav>
         <div className="header-actions">
           <button className="icon-btn" aria-label={t('search')} onClick={() => store.setSearchOpen(true)}>
@@ -77,6 +78,7 @@ export function Header() {
           <Link href={`/${locale}/services`} onClick={() => setMobileOpen(false)}>{t('navDiagnostics')}</Link>
           <Link href={`/${locale}/shop?family=physical`} onClick={() => setMobileOpen(false)}>{t('navPhysical')}</Link>
           <Link href={`/${locale}/track`} onClick={() => setMobileOpen(false)}>{t('navTrack')}</Link>
+          <Link href={`/${locale}/contact`} onClick={() => setMobileOpen(false)}>{t('navContact')}</Link>
           <Link href={`/${locale}/account`} onClick={() => setMobileOpen(false)}>{t('navAccount')}</Link>
           <div className="mobile-nav-controls">
             <select
@@ -142,6 +144,7 @@ export function Footer() {
             <h3>{t('footerHelp')}</h3>
             <Link href={`/${locale}/track`}>{t('footerTrack')}</Link>
             <Link href={`/${locale}/account`}>{t('footerAccount')}</Link>
+            <Link href={`/${locale}/contact`}>{t('footerContact')}</Link>
           </div>
           <div className="footer-col">
             <h3>{t('footerLegal')}</h3>

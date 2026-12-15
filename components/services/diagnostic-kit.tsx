@@ -10,16 +10,20 @@ import {
 import { INTERNAL_TOOLS, resolveExternalTools } from '../../lib/services/tools';
 import { domainById } from '../../lib/services/domains';
 import type {
-  CheckItem, DnsReport, DomainReport, InternalToolId, LinksReport, PagespeedReport, PasswordReport,
-  ProblemEntry, SiteReport, ToolReport,
+  ArchiveReport, AssetsReport, BlacklistReport, CheckItem, DnsReport, DomainReport, HostingReport,
+  ImagesReport, InternalToolId, LinksReport, PagespeedReport, PasswordReport, ProblemEntry, SchemaReport,
+  SiteReport, ToolReport,
 } from '../../lib/services/types';
 import type { Locale } from '../../lib/i18n';
+import { ContactSection } from './contact-section';
 
 export type Translate = (key: any, params?: Record<string, string | number>) => string;
 
 export interface ProbeContext {
   slug: string;
   tools: InternalToolId[];
+  /** Title of the problem that opened this probe, when any (shown in the contact block). */
+  problemTitle?: string;
 }
 
 /* ------------------------------------------------------------------ */
@@ -59,15 +63,50 @@ function CheckList({ checks }: { checks: CheckItem[] }) {
   );
 }
 
+/** Extracts the warn/fail checks of any tool report (used for the "to fix" summary + contact prefill). */
+function collectIssues(tool: InternalToolId, report: ToolReport): CheckItem[] {
+  if (tool === 'site-check') {
+    const r = report as SiteReport;
+    return [...r.security, ...r.performance, ...r.seo, ...r.accessibility].filter((c) => c.status === 'fail' || c.status === 'warn');
+  }
+  if (tool === 'links') {
+    const r = report as LinksReport;
+    return r.links.filter((l) => !l.ok).map((l) => ({ id: l.url, label: l.url, status: 'fail' as const, detail: `HTTP ${l.status ?? '—'}` }));
+  }
+  if (tool === 'password') {
+    const r = report as PasswordReport;
+    if (r.pwned !== null && r.pwned > 0) return [{ id: 'pwned', label: 'Fuite détectée', status: 'fail', detail: `${r.pwned}` }];
+    return [];
+  }
+  if (tool === 'pagespeed') return [];
+  const withChecks = report as { checks?: CheckItem[] };
+  return (withChecks.checks ?? []).filter((c) => c.status === 'fail' || c.status === 'warn');
+}
+
 /* ------------------------------------------------------------------ */
 /* Problem card                                                        */
 /* ------------------------------------------------------------------ */
 
-export function ProblemCard({ problem, locale, t, onProbe, onClose }: { problem: ProblemEntry; locale: Locale; t: Translate; onProbe: (ctx: ProbeContext) => void; onClose?: () => void }) {
+export function ProblemCard({
+  problem,
+  locale,
+  t,
+  onProbe,
+  onClose,
+  contactEmail,
+}: {
+  problem: ProblemEntry;
+  locale: Locale;
+  t: Translate;
+  onProbe: (ctx: ProbeContext) => void;
+  onClose?: () => void;
+  contactEmail?: string;
+}) {
   const domain = domainById(problem.domain);
   const external = resolveExternalTools(problem.external);
+  const title = problem.title[locale];
   return (
-    <article className="svc-card" aria-label={problem.title[locale]}>
+    <article className="svc-card" aria-label={title}>
       <header className="svc-card-head">
         <span className="svc-domain-tag">{domain?.name[locale]}</span>
         {onClose && (
@@ -76,7 +115,7 @@ export function ProblemCard({ problem, locale, t, onProbe, onClose }: { problem:
           </button>
         )}
       </header>
-      <h3 className="svc-card-title">{problem.title[locale]}</h3>
+      <h3 className="svc-card-title">{title}</h3>
 
       <div className="svc-block">
         <h4><CircleAlert size={15} aria-hidden="true" /> {t('svcProblem')}</h4>
@@ -102,7 +141,12 @@ export function ProblemCard({ problem, locale, t, onProbe, onClose }: { problem:
               const tool = INTERNAL_TOOLS.find((x) => x.id === id);
               if (!tool) return null;
               return (
-                <button key={id} type="button" className="svc-chip svc-chip-primary" onClick={() => onProbe({ slug: problem.slug, tools: problem.tools })}>
+                <button
+                  key={id}
+                  type="button"
+                  className="svc-chip svc-chip-primary"
+                  onClick={() => onProbe({ slug: problem.slug, tools: problem.tools, problemTitle: title })}
+                >
                   <Activity size={14} aria-hidden="true" /> {tool.name[locale]}
                 </button>
               );
@@ -132,6 +176,14 @@ export function ProblemCard({ problem, locale, t, onProbe, onClose }: { problem:
           {t('svcCtaAll')}
         </Link>
       </div>
+
+      <ContactSection
+        locale={locale}
+        problemSlug={problem.slug}
+        problemTitle={title}
+        defaultMessage={t('svcContactPrefill', { problem: title })}
+        contactEmail={contactEmail}
+      />
     </article>
   );
 }
@@ -211,6 +263,8 @@ function DnsReportView({ report, t }: { report: DnsReport; t: Translate }) {
           <dt>DMARC</dt><dd>{report.records.DMARC.join(' | ') || '—'}</dd>
           <dt>DKIM</dt><dd>{report.records.DKIM.map((d) => d.selector).join(', ') || '—'}</dd>
           <dt>CAA</dt><dd>{report.records.CAA.join(' | ') || '—'}</dd>
+          <dt>MTA-STS</dt><dd>{report.records.MTA_STS.join(' | ') || '—'}</dd>
+          <dt>TLS-RPT</dt><dd>{report.records.TLS_RPT.join(' | ') || '—'}</dd>
           <dt>TXT</dt><dd>{report.records.TXT.length ? report.records.TXT.slice(0, 6).join(' | ') : '—'}</dd>
         </dl>
       </div>
@@ -305,12 +359,197 @@ function PagespeedReportView({ report, t }: { report: PagespeedReport; t: Transl
   );
 }
 
+function BlacklistReportView({ report, t }: { report: BlacklistReport; t: Translate }) {
+  return (
+    <div className="svc-report">
+      <div className="svc-report-head">
+        <div><span className="svc-report-url">{report.domain}</span><span className="svc-pill">{report.ips[0] ?? '—'}</span></div>
+      </div>
+      <CheckList checks={report.checks} />
+      <div className="svc-sub">
+        <h4>{t('svcBlacklistLists')}</h4>
+        <ul className="svc-checks">
+          {report.listings.map((l) => (
+            <li key={`${l.zone}-${l.target}`} className={`svc-check svc-check-${l.listed ? 'fail' : 'pass'}`}>
+              <StatusIcon status={l.listed ? 'fail' : 'pass'} />
+              <div>
+                <b>{l.zone}</b>
+                <span>{l.target} · {l.listed ? `${t('svcBlacklistListed')}${l.code ? ` (${l.code})` : ''}` : t('svcBlacklistClean')}</span>
+              </div>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </div>
+  );
+}
+
+function ArchiveReportView({ report, t }: { report: ArchiveReport; t: Translate }) {
+  return (
+    <div className="svc-report">
+      <div className="svc-report-head">
+        <div><span className="svc-report-url">{report.domain}</span><span className={`svc-pill ${report.archived ? 'svc-pill-ok' : 'svc-pill-warn'}`}>{report.archived ? t('svcArchiveYes') : t('svcArchiveNo')}</span></div>
+      </div>
+      <CheckList checks={report.checks} />
+      {(report.first || report.last) && (
+        <div className="svc-sub">
+          <h4>{t('svcArchiveSnapshots')}</h4>
+          <dl className="svc-kv">
+            {report.first && (
+              <>
+                <dt>{t('svcArchiveFirst')}</dt>
+                <dd>
+                  {new Date(`${report.first.timestamp.slice(0, 4)}-${report.first.timestamp.slice(4, 6)}-${report.first.timestamp.slice(6, 8)}`).toLocaleDateString(localeOf(t))}{' '}
+                  <a href={report.first.url} target="_blank" rel="noopener noreferrer">{t('svcArchiveOpen')} <ExternalLink size={12} aria-hidden="true" /></a>
+                </dd>
+              </>
+            )}
+            {report.last && (
+              <>
+                <dt>{t('svcArchiveLast')}</dt>
+                <dd>
+                  {new Date(`${report.last.timestamp.slice(0, 4)}-${report.last.timestamp.slice(4, 6)}-${report.last.timestamp.slice(6, 8)}`).toLocaleDateString(localeOf(t))}{' '}
+                  <a href={report.last.url} target="_blank" rel="noopener noreferrer">{t('svcArchiveOpen')} <ExternalLink size={12} aria-hidden="true" /></a>
+                </dd>
+              </>
+            )}
+          </dl>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** The translator hides the locale; derive it from the "days" suffix used everywhere. */
+function localeOf(t: Translate): string {
+  return t('svcDays') === 'j' ? 'fr-FR' : 'en-GB';
+}
+
+function SchemaReportView({ report, t }: { report: SchemaReport; t: Translate }) {
+  return (
+    <div className="svc-report">
+      <div className="svc-report-head">
+        <div><span className="svc-report-url">{report.finalUrl}</span></div>
+      </div>
+      <CheckList checks={report.checks} />
+      <div className="svc-sub">
+        <h4>{t('svcSchemaDetails')}</h4>
+        <dl className="svc-kv">
+          <dt>{t('svcSchemaTypes')}</dt><dd>{report.types.length ? report.types.join(', ') : '—'}</dd>
+          <dt>JSON-LD</dt><dd>{report.jsonLdBlocks} {report.invalidBlocks ? `(${report.invalidBlocks} ${t('svcSchemaInvalid')})` : ''}</dd>
+          <dt>Microdata</dt><dd>{report.microdata}</dd>
+          <dt>og:title</dt><dd>{report.openGraph.title || '—'}</dd>
+          <dt>og:image</dt><dd>{report.openGraph.image || '—'}</dd>
+          <dt>twitter:card</dt><dd>{report.twitterCard || '—'}</dd>
+          <dt>{t('svcFactCanonical')}</dt><dd>{report.canonical || '—'}</dd>
+          <dt>hreflang</dt><dd>{report.hreflang.length ? report.hreflang.map((h) => `${h.lang} → ${h.href}`).join(' | ') : '—'}</dd>
+        </dl>
+      </div>
+    </div>
+  );
+}
+
+function ImagesReportView({ report, t }: { report: ImagesReport; t: Translate }) {
+  return (
+    <div className="svc-report">
+      <div className="svc-report-head">
+        <div><span className="svc-report-url">{report.finalUrl}</span><span className="svc-pill">{report.total} {t('svcImagesFound')}</span></div>
+      </div>
+      <CheckList checks={report.checks} />
+      {report.items.length > 0 && (
+        <div className="svc-sub">
+          <h4>{t('svcImagesList')}</h4>
+          <ul className="svc-checks">
+            {report.items.slice(0, 15).map((img, idx) => {
+              const bad = !img.hasAlt || !img.hasDimensions;
+              return (
+                <li key={`${img.src}-${idx}`} className={`svc-check svc-check-${bad ? 'warn' : 'pass'}`}>
+                  <StatusIcon status={bad ? 'warn' : 'pass'} />
+                  <div>
+                    <b>{img.src.split('/').pop()?.split('?')[0] || img.src}</b>
+                    <span>{img.format} · {img.hasAlt ? 'alt ✓' : 'alt ✗'} · {img.hasDimensions ? 'W/H ✓' : 'W/H ✗'} · {img.lazy ? 'lazy ✓' : 'lazy ✗'}</span>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function AssetsReportView({ report, t }: { report: AssetsReport; t: Translate }) {
+  const kb = (n: number) => `${Math.round(n / 1024)} Ko`;
+  return (
+    <div className="svc-report">
+      <div className="svc-report-head">
+        <div><span className="svc-report-url">{report.finalUrl}</span><span className="svc-pill">{kb(report.totalBytes)}</span></div>
+      </div>
+      <div className="svc-facts">
+        <div><span>HTML</span><b>{kb(report.htmlBytes)}</b></div>
+        <div><span>{t('svcAssetsTotal')}</span><b>{kb(report.totalBytes)}</b></div>
+        <div><span>{t('svcAssetsRequests')}</span><b>{report.requests}</b></div>
+        <div><span>{t('svcAssetsScripts')}</span><b>{kb(report.byType.script)}</b></div>
+        <div><span>{t('svcAssetsStyles')}</span><b>{kb(report.byType.style)}</b></div>
+        <div><span>{t('svcAssetsImages')}</span><b>{kb(report.byType.image)}</b></div>
+      </div>
+      <CheckList checks={report.checks} />
+      {report.items.length > 0 && (
+        <div className="svc-sub">
+          <h4>{t('svcAssetsList')}</h4>
+          <ul className="svc-checks">
+            {[...report.items].sort((a, b) => (b.bytes ?? 0) - (a.bytes ?? 0)).slice(0, 15).map((item, idx) => (
+              <li key={`${item.url}-${idx}`} className={`svc-check svc-check-${item.ok ? 'pass' : 'fail'}`}>
+                <StatusIcon status={item.ok ? 'pass' : 'fail'} />
+                <div>
+                  <b>{item.url.split('/').pop()?.split('?')[0] || item.url}</b>
+                  <span>{item.type} · {item.bytes !== null ? kb(item.bytes) : '—'}</span>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function HostingReportView({ report, t }: { report: HostingReport; t: Translate }) {
+  return (
+    <div className="svc-report">
+      <div className="svc-report-head">
+        <div><span className="svc-report-url">{report.host}</span><span className="svc-pill">{report.ip ?? '—'}</span></div>
+      </div>
+      <CheckList checks={report.checks} />
+      <div className="svc-sub">
+        <h4>{t('svcHostingDetails')}</h4>
+        <dl className="svc-kv">
+          <dt>{t('svcFactServer')}</dt><dd>{[report.server, report.cdn].filter(Boolean).join(' · ') || '—'}</dd>
+          <dt>IPv4</dt><dd>{report.ip ?? '—'}</dd>
+          <dt>IPv6</dt><dd>{report.ipv6.join(', ') || '—'}</dd>
+          <dt>NS</dt><dd>{report.nameservers.join(', ') || '—'}</dd>
+          <dt>{t('svcHostingGeo')}</dt><dd>{report.geo ? [report.geo.city, report.geo.country, report.geo.isp, report.geo.org, report.geo.asn].filter(Boolean).join(' · ') : '—'}</dd>
+          <dt>{t('svcFactTtfb')}</dt><dd>{report.ttfbMs ?? '—'} ms</dd>
+          <dt>{t('svcHostingFinalUrl')}</dt><dd>{report.finalUrl}</dd>
+        </dl>
+      </div>
+    </div>
+  );
+}
+
 function ReportView({ tool, report, t }: { tool: InternalToolId; report: ToolReport; t: Translate }) {
   if (tool === 'site-check') return <SiteReportView report={report as SiteReport} t={t} />;
   if (tool === 'dns') return <DnsReportView report={report as DnsReport} t={t} />;
   if (tool === 'domain') return <DomainReportView report={report as DomainReport} t={t} />;
   if (tool === 'links') return <LinksReportView report={report as LinksReport} t={t} />;
   if (tool === 'password') return <PasswordReportView report={report as PasswordReport} t={t} />;
+  if (tool === 'blacklist') return <BlacklistReportView report={report as BlacklistReport} t={t} />;
+  if (tool === 'archive') return <ArchiveReportView report={report as ArchiveReport} t={t} />;
+  if (tool === 'schema') return <SchemaReportView report={report as SchemaReport} t={t} />;
+  if (tool === 'images') return <ImagesReportView report={report as ImagesReport} t={t} />;
+  if (tool === 'assets') return <AssetsReportView report={report as AssetsReport} t={t} />;
+  if (tool === 'hosting') return <HostingReportView report={report as HostingReport} t={t} />;
   return <PagespeedReportView report={report as PagespeedReport} t={t} />;
 }
 
@@ -323,6 +562,7 @@ interface ProbeState {
   error: string | null;
   report: ToolReport | null;
   activeTool: InternalToolId;
+  target: string;
 }
 
 export function Probe({ ctx, locale, t, onClose, initialTool }: { ctx: ProbeContext; locale: Locale; t: Translate; onClose?: () => void; initialTool?: InternalToolId }) {
@@ -330,9 +570,10 @@ export function Probe({ ctx, locale, t, onClose, initialTool }: { ctx: ProbeCont
   const firstTool = initialTool ?? available[0]?.id ?? 'site-check';
   const [activeTool, setActiveTool] = useState<InternalToolId>(firstTool);
   const [input, setInput] = useState('');
-  const [state, setState] = useState<ProbeState>({ busy: false, error: null, report: null, activeTool: firstTool });
+  const [state, setState] = useState<ProbeState>({ busy: false, error: null, report: null, activeTool: firstTool, target: '' });
   const tool = INTERNAL_TOOLS.find((x) => x.id === activeTool) ?? INTERNAL_TOOLS[0];
   const isPassword = tool.input === 'password';
+  const issues = state.report ? collectIssues(state.activeTool, state.report) : [];
 
   const run = async (e?: React.FormEvent) => {
     e?.preventDefault();
@@ -341,7 +582,7 @@ export function Probe({ ctx, locale, t, onClose, initialTool }: { ctx: ProbeCont
       setState((s) => ({ ...s, error: t('svcErrEmpty'), report: null }));
       return;
     }
-    setState((s) => ({ ...s, busy: true, error: null, report: null, activeTool }));
+    setState((s) => ({ ...s, busy: true, error: null, report: null, activeTool, target: value }));
     try {
       let res: Response;
       if (isPassword) {
@@ -360,6 +601,8 @@ export function Probe({ ctx, locale, t, onClose, initialTool }: { ctx: ProbeCont
       setState((s) => ({ ...s, busy: false, error: t('svcErrGeneric'), report: null }));
     }
   };
+
+  const testedTarget = isPassword ? (locale === 'fr' ? 'un mot de passe (non transmis)' : 'a password (not sent)') : state.target;
 
   return (
     <section className="svc-probe" aria-live="polite">
@@ -381,7 +624,7 @@ export function Probe({ ctx, locale, t, onClose, initialTool }: { ctx: ProbeCont
               aria-selected={x.id === activeTool}
               type="button"
               className={`svc-tab ${x.id === activeTool ? 'active' : ''}`}
-              onClick={() => { setActiveTool(x.id); setState({ busy: false, error: null, report: null, activeTool: x.id }); }}
+              onClick={() => { setActiveTool(x.id); setState({ busy: false, error: null, report: null, activeTool: x.id, target: '' }); }}
             >
               {x.name[locale]}
             </button>
@@ -413,7 +656,47 @@ export function Probe({ ctx, locale, t, onClose, initialTool }: { ctx: ProbeCont
       </p>
 
       {state.error && <div className="alert alert-error" role="alert">{state.error}</div>}
-      {state.report && <ReportView tool={state.activeTool} report={state.report} t={t} />}
+      {state.report && (
+        <>
+          {issues.length > 0 && (
+            <div className="svc-scan-summary">
+              <h4><AlertTriangle size={15} aria-hidden="true" /> {t('svcScanFor')} ({issues.length})</h4>
+              <ul>
+                {issues.slice(0, 8).map((issue) => (
+                  <li key={issue.id} className={`svc-scan-item svc-scan-${issue.status}`}>
+                    <StatusIcon status={issue.status} />
+                    <div><b>{issue.label}</b>{issue.detail && <span>{issue.detail}</span>}</div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {issues.length === 0 && (
+            <div className="svc-note svc-note-ok"><CheckCircle2 size={14} aria-hidden="true" /> {t('svcAllGood')}</div>
+          )}
+          <ReportView tool={state.activeTool} report={state.report} t={t} />
+          <ContactSection
+            locale={locale}
+            title={t('svcContactTitleResult')}
+            problemSlug={ctx.slug}
+            problemTitle={ctx.problemTitle}
+            testTool={state.activeTool}
+            testToolLabel={tool.name[locale]}
+            testTarget={testedTarget}
+            defaultMessage={t('svcContactPrefillResult', { tool: tool.name[locale], target: testedTarget })}
+            contextLabel={t('svcContactIncludeResult')}
+          />
+        </>
+      )}
+
+      {!state.report && !state.busy && ctx.problemTitle && (
+        <ContactSection
+          locale={locale}
+          problemSlug={ctx.slug}
+          problemTitle={ctx.problemTitle}
+          defaultMessage={t('svcContactPrefill', { problem: ctx.problemTitle })}
+        />
+      )}
     </section>
   );
 }

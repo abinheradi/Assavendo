@@ -3,11 +3,11 @@ import './admin.css';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { createBrowserClient } from '@supabase/ssr';
 import { formatMoney, majorToMinor, minorToMajor } from '../../lib/money';
-import { ArrowLeft, ArrowRight, Check, ClipboardList, Globe2, LayoutDashboard, LockKeyhole, LogOut, Package, PackageCheck, Plus, RefreshCw, Save, Search, Settings, ShieldCheck, Ticket, Trash2, Truck, Users, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, ClipboardList, Globe2, Inbox, LayoutDashboard, LockKeyhole, LogOut, Mail, Package, PackageCheck, Plus, RefreshCw, Save, Search, Settings, ShieldCheck, Ticket, Trash2, Truck, Users, X } from 'lucide-react';
 
 type Data = {
   products: any[]; suppliers: any[]; shippingZones: any[]; fulfillments: any[]; settings: any[];
-  orders: any[]; categories: any[]; coupons: any[];
+  orders: any[]; categories: any[]; coupons: any[]; contactRequests: any[];
   stats: { products: number; orders: number; customers: number; paidOrders: number; revenue30BaseMinor: number; revenueTotalBaseMinor: number };
   admin: { email: string };
 };
@@ -61,6 +61,8 @@ export default function AdminConsole() {
   const [zoneOpen, setZoneOpen] = useState(false), [zone, setZone] = useState<any | null>(null);
   const [fulfillmentEdit, setFulfillmentEdit] = useState<any | null>(null);
   const [couponOpen, setCouponOpen] = useState<any | null>(null);
+  const [requests, setRequests] = useState<any[]>([]);
+  const [messageView, setMessageView] = useState<any | null>(null);
   const [totp, setTotp] = useState<any>(null), [factorId, setFactorId] = useState(''), [challengeId, setChallengeId] = useState(''), [otp, setOtp] = useState('');
   const [userEmail, setUserEmail] = useState('');
   const [settings, setSettings] = useState({
@@ -80,6 +82,9 @@ export default function AdminConsole() {
         return;
       }
       setData(b);
+      const list = Array.isArray(b.contactRequests) ? b.contactRequests : [];
+      setRequests(list);
+      setMessageView((v: any) => (v ? list.find((r: any) => r.id === v.id) ?? v : v));
       setUserEmail(b.admin.email || '');
       const read = (key: string, fallback: any) => b.settings.find((x: any) => x.key === key)?.value ?? fallback;
       const str = (v: any) => String(typeof v === 'string' ? v : JSON.stringify(v)).replaceAll('"', '');
@@ -383,10 +388,34 @@ export default function AdminConsole() {
     [data, query],
   );
   const nav = [
-    ['overview', 'Overview', LayoutDashboard], ['products', 'Products', Package], ['orders', 'Orders', ClipboardList],
+    ['overview', 'Overview', LayoutDashboard], ['products', 'Products', Package], ['orders', 'Orders', ClipboardList], ['messages', 'Messages', Inbox],
     ['coupons', 'Coupons', Ticket], ['suppliers', 'Suppliers', Truck], ['shipping', 'Shipping', PackageCheck],
     ['fulfillment', 'Fulfilment', Truck], ['settings', 'Store settings', Settings], ['security', 'Security', ShieldCheck],
   ] as const;
+
+  async function updateMessage(id: string, patch: { status?: string; adminNote?: string }) {
+    try {
+      const res = await api('/api/admin/contact-requests', 'PATCH', { id, ...patch });
+      setRequests((list) => list.map((r: any) => (r.id === id ? { ...r, ...res.request } : r)));
+      setMessageView((v: any) => (v && v.id === id ? { ...v, ...res.request } : v));
+      setNotice('Message updated.');
+      void load();
+    } catch (e: any) { setError(e.message || 'Could not update message.'); }
+  }
+  async function deleteMessage(id: string) {
+    if (!window.confirm('Delete this message permanently?')) return;
+    try {
+      await api('/api/admin/contact-requests', 'DELETE', { id });
+      setRequests((list) => list.filter((r: any) => r.id !== id));
+      setMessageView((v: any) => (v && v.id === id ? null : v));
+      setNotice('Message deleted.');
+      void load();
+    } catch (e: any) { setError(e.message || 'Could not delete message.'); }
+  }
+  function openMessage(r: any) {
+    setMessageView(r);
+    if (r.status === 'new') void updateMessage(r.id, { status: 'read' });
+  }
 
   if (!data) {
     return (
@@ -437,6 +466,9 @@ export default function AdminConsole() {
               <Icon size={16} /> {label}
               {id === 'orders' && data.orders.filter((o: any) => o.payment_status === 'paid' && o.fulfillment_status === 'unfulfilled').length > 0 && (
                 <span className="nav-count">{data.orders.filter((o: any) => o.payment_status === 'paid' && o.fulfillment_status === 'unfulfilled').length}</span>
+              )}
+              {id === 'messages' && requests.filter((r: any) => r.status === 'new').length > 0 && (
+                <span className="nav-count">{requests.filter((r: any) => r.status === 'new').length}</span>
               )}
             </button>
           ))}
@@ -559,6 +591,45 @@ export default function AdminConsole() {
                 </table>
                 {!data.orders.length && <div className="admin-empty"><ClipboardList size={20} /><b>No orders recorded</b><span>Orders will appear after the verified checkout webhook is configured.</span></div>}
               </div>
+            </>
+          )}
+
+          {tab === 'messages' && (
+            <>
+              <div className="admin-heading"><div><div className="eyebrow">DIAGNOSTIC CONTACT REQUESTS</div><h1>Messages</h1><p>Requests sent from the problem pages, the test results and the contact page. Each one carries the problem or the tool that triggered it.</p></div></div>
+              <div className="admin-table-wrap">
+                <table className="admin-table">
+                  <thead><tr><th>FROM</th><th>DATE</th><th>TOPIC</th><th>REFERENCE</th><th>STATUS</th><th>ACTIONS</th></tr></thead>
+                  <tbody>
+                    {requests.map((r: any) => (
+                      <tr key={r.id}>
+                        <td><b>{r.name}</b><small>{r.email}{r.phone ? ` · ${r.phone}` : ''}</small></td>
+                        <td>{new Date(r.created_at).toLocaleString()}<small>{r.locale.toUpperCase()} · {r.source}</small></td>
+                        <td><b>{r.problem_title || r.message.slice(0, 60)}</b><small>{r.message.slice(0, 100)}</small></td>
+                        <td>{r.problem_slug ? <small>problem: {r.problem_slug}</small> : <small>—</small>}{r.test_tool ? <small>test: {r.test_tool}{r.test_target ? ` · ${r.test_target}` : ''}</small> : null}</td>
+                        <td><select className="order-select" value={r.status} onChange={(e) => void updateMessage(r.id, { status: e.target.value })} disabled={busy}>{['new', 'read', 'answered', 'archived'].map((st) => <option key={st} value={st}>{st}</option>)}</select></td>
+                        <td><div className="admin-row-actions"><button className="admin-text-btn" onClick={() => openMessage(r)}><Mail size={14} /> Open</button><button className="admin-text-btn danger" onClick={() => void deleteMessage(r.id)}><Trash2 size={14} /></button></div></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                {!requests.length && <div className="admin-empty"><Inbox size={20} /><b>No contact requests yet</b><span>Requests sent from the diagnostic problems, the test results and the contact page will appear here.</span></div>}
+              </div>
+              {messageView && (
+                <div className="admin-card">
+                  <div className="admin-card-head"><div><h2>{messageView.name} · {messageView.email}</h2><p>{new Date(messageView.created_at).toLocaleString()} · {messageView.locale.toUpperCase()} · {messageView.source}</p></div><button className="admin-text-btn" onClick={() => setMessageView(null)}><X size={14} /> Close</button></div>
+                  {(messageView.problem_slug || messageView.test_tool) && (
+                    <p className="admin-muted">Reference: {messageView.problem_slug ? `problem ${messageView.problem_slug}` : ''} {messageView.test_tool ? `test ${messageView.test_tool}${messageView.test_target ? ` on ${messageView.test_target}` : ''}` : ''}</p>
+                  )}
+                  {messageView.website && <p className="admin-muted">Website: {messageView.website}</p>}
+                  <p className="admin-message-body">{messageView.message}</p>
+                  <div className="admin-row-actions">
+                    <a className="admin-secondary" href={`mailto:${messageView.email}?subject=${encodeURIComponent('Re: your Assavendo diagnostic request')}`}>Reply by email</a>
+                    <select className="order-select" value={messageView.status} onChange={(e) => void updateMessage(messageView.id, { status: e.target.value })}>{['new', 'read', 'answered', 'archived'].map((st) => <option key={st} value={st}>{st}</option>)}</select>
+                  </div>
+                  <label>Internal note (not visible to the visitor)<textarea rows={3} defaultValue={messageView.admin_note || ''} onBlur={(e) => { if (e.target.value !== (messageView.admin_note || '')) void updateMessage(messageView.id, { adminNote: e.target.value }); }} /></label>
+                </div>
+              )}
             </>
           )}
 

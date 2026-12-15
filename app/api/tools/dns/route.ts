@@ -1,47 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { normalizeDomain } from '../../../../lib/services/http';
+import { dohAnswers, dohQuery, type DohResponse } from '../../../../lib/services/doh';
 import type { CheckItem, DnsReport } from '../../../../lib/services/types';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 30;
 
-const DOH = 'https://dns.google/resolve';
 const DKIM_SELECTORS = ['default', 'google', 'selector1', 'selector2', 'k1', 's1', 's2', 'dkim', 'mail', 'smtp'];
 
-interface DohAnswer {
-  name: string;
-  type: number;
-  TTL: number;
-  data: string;
-}
-interface DohResponse {
-  Status: number;
-  AD?: boolean;
-  Answer?: DohAnswer[];
-}
-
-async function doh(name: string, type: string, timeoutMs = 6000): Promise<DohResponse | null> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const res = await fetch(`${DOH}?name=${encodeURIComponent(name)}&type=${type}`, {
-      headers: { accept: 'application/dns-json' },
-      signal: controller.signal,
-      cache: 'no-store',
-    });
-    if (!res.ok) return null;
-    return (await res.json()) as DohResponse;
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
 function answers(res: DohResponse | null, type: number | string): string[] {
-  if (!res || !Array.isArray(res.Answer)) return [];
-  const wanted = typeof type === 'number' ? type : type === 'A' ? 1 : type === 'NS' ? 2 : type === 'CNAME' ? 5 : type === 'MX' ? 15 : type === 'TXT' ? 16 : type === 'AAAA' ? 28 : type === 'CAA' ? 257 : -1;
-  return res.Answer.filter((a) => a.type === wanted).map((a) => a.data);
+  return dohAnswers(res, type as never);
 }
 
 function cleanTxt(value: string): string {
@@ -60,14 +28,16 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ ok: false, error: locale === 'fr' ? 'Nom de domaine invalide. Exemple : monsite.com' : 'Invalid domain name. Example: mysite.com' }, { status: 400 });
   }
   try {
-    const [aRes, aaaaRes, mxRes, nsRes, txtRes, caaRes, dmarcRes] = await Promise.all([
-      doh(domain, 'A'),
-      doh(domain, 'AAAA'),
-      doh(domain, 'MX'),
-      doh(domain, 'NS'),
-      doh(domain, 'TXT'),
-      doh(domain, 'CAA'),
-      doh(`_dmarc.${domain}`, 'TXT'),
+    const [aRes, aaaaRes, mxRes, nsRes, txtRes, caaRes, dmarcRes, mtaRes, tlsRptRes] = await Promise.all([
+      dohQuery(domain, 'A'),
+      dohQuery(domain, 'AAAA'),
+      dohQuery(domain, 'MX'),
+      dohQuery(domain, 'NS'),
+      dohQuery(domain, 'TXT'),
+      dohQuery(domain, 'CAA'),
+      dohQuery(`_dmarc.${domain}`, 'TXT'),
+      dohQuery(`_mta-sts.${domain}`, 'TXT'),
+      dohQuery(`_smtp._tls.${domain}`, 'TXT'),
     ]);
     if (!aRes && !nsRes && !mxRes) {
       return NextResponse.json({ ok: false, error: locale === 'fr' ? 'Le service DNS n’a pas répondu. Réessayez dans un instant.' : 'The DNS service did not respond. Try again shortly.' }, { status: 502 });
@@ -90,10 +60,19 @@ export async function GET(request: NextRequest) {
     const CAA = answers(caaRes, 257).map(cleanTxt);
     const SPF = TXT.filter((t) => /^v=spf1/i.test(t));
     const DMARC = answers(dmarcRes, 16).map(cleanTxt).filter((t) => /^v=DMARC1/i.test(t));
+    const MTA_STS = answers(mtaRes, 16).map(cleanTxt).filter((t) => /^v=STSv1/i.test(t));
+    const TLS_RPT = answers(tlsRptRes, 16).map(cleanTxt).filter((t) => /^v=TLSRPTv1/i.test(t));
 
+    // Extra selectors can be supplied by the visitor: comma separated, valid DNS labels only (max 5).
+    const extraSelectors = (request.nextUrl.searchParams.get('selectors') ?? '')
+      .split(',')
+      .map((x) => x.trim().toLowerCase())
+      .filter((x) => /^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/.test(x) && !DKIM_SELECTORS.includes(x))
+      .slice(0, 5);
+    const selectorsToCheck = [...DKIM_SELECTORS, ...extraSelectors];
     const dkimResults = await Promise.all(
-      DKIM_SELECTORS.map(async (selector) => {
-        const res = await doh(`${selector}._domainkey.${domain}`, 'TXT', 4500);
+      selectorsToCheck.map(async (selector) => {
+        const res = await dohQuery(`${selector}._domainkey.${domain}`, 'TXT', 4500);
         // Only a real public key counts: "v=DKIM1; p=" with an empty key means no usable key.
         // Some providers publish a selector without the v= tag, so accept any record carrying a long key.
         const values = answers(res, 16)
@@ -137,10 +116,13 @@ export async function GET(request: NextRequest) {
     checks.push({ id: 'dnssec', label: 'DNSSEC', status: dnssec ? 'pass' : 'info', detail: dnssec ? (fr ? 'Signé et validé.' : 'Signed and validated.') : fr ? 'Non activé (optionnel).' : 'Not enabled (optional).' });
     checks.push({ id: 'aaaa', label: 'IPv6 (AAAA)', status: AAAA.length ? 'pass' : 'info', detail: AAAA.length ? AAAA.join(', ') : fr ? 'Aucun AAAA (optionnel).' : 'No AAAA (optional).' });
 
+    checks.push({ id: 'mta_sts', label: 'MTA-STS', status: MTA_STS.length ? 'pass' : 'info', detail: MTA_STS.length ? MTA_STS.join(' | ') : fr ? 'Non configuré (optionnel) : renforce le chiffrement des e-mails entrants.' : 'Not configured (optional): strengthens incoming email encryption.' });
+    checks.push({ id: 'tls_rpt', label: 'TLS-RPT', status: TLS_RPT.length ? 'pass' : 'info', detail: TLS_RPT.length ? TLS_RPT.join(' | ') : fr ? 'Non configuré (optionnel) : rapports d’échec TLS.' : 'Not configured (optional): TLS failure reports.' });
+
     const report: DnsReport = {
       domain,
       checks,
-      records: { A, AAAA, MX, NS, TXT, CAA, SPF, DMARC, DKIM },
+      records: { A, AAAA, MX, NS, TXT, CAA, SPF, DMARC, DKIM, MTA_STS, TLS_RPT },
       dnssec,
     };
     return NextResponse.json({ ok: true, report }, { headers: { 'cache-control': 'no-store' } });

@@ -6,7 +6,7 @@ import { Probe, type ProbeContext, type Translate } from './diagnostic-kit';
 
 const PUBLIC_CTX: ProbeContext = {
   slug: 'public-quick',
-  tools: ['site-check', 'links', 'dns', 'domain', 'pagespeed'],
+  tools: ['site-check', 'links', 'dns', 'domain', 'schema', 'images', 'assets', 'hosting', 'blacklist', 'archive', 'pagespeed'],
 };
 
 /** Quick diagnostic widget displayed on the public services page (no problem selected yet). */

@@ -7,6 +7,8 @@ import { CONTENT_PROBLEMS } from './content';
 import { SHOP_PROBLEMS } from './shop';
 import { TOOLS_PROBLEMS } from './tools';
 import { DATA_PROBLEMS } from './data';
+import { DELIVERABILITY_PROBLEMS } from './deliverability';
+import { TECHNICAL_PROBLEMS } from './technical';
 
 export const PROBLEMS: ProblemEntry[] = [
   ...WEB_PROBLEMS,
@@ -17,6 +19,8 @@ export const PROBLEMS: ProblemEntry[] = [
   ...SHOP_PROBLEMS,
   ...TOOLS_PROBLEMS,
   ...DATA_PROBLEMS,
+  ...DELIVERABILITY_PROBLEMS,
+  ...TECHNICAL_PROBLEMS,
 ];
 
 export function problemBySlug(slug: string): ProblemEntry | undefined {

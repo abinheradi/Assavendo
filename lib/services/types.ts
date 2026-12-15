@@ -5,7 +5,19 @@
 
 export type DomainId = 'web' | 'security' | 'seo' | 'email' | 'content' | 'shop' | 'tools' | 'data';
 
-export type InternalToolId = 'site-check' | 'links' | 'dns' | 'domain' | 'password' | 'pagespeed';
+export type InternalToolId =
+  | 'site-check'
+  | 'links'
+  | 'dns'
+  | 'domain'
+  | 'password'
+  | 'pagespeed'
+  | 'blacklist'
+  | 'archive'
+  | 'schema'
+  | 'images'
+  | 'assets'
+  | 'hosting';
 
 export interface LText {
   fr: string;
@@ -138,8 +150,94 @@ export interface DnsReport {
     SPF: string[];
     DMARC: string[];
     DKIM: Array<{ selector: string; value: string }>;
+    MTA_STS: string[];
+    TLS_RPT: string[];
   };
   dnssec: boolean;
+}
+
+export interface BlacklistListing {
+  zone: string;
+  target: string;
+  kind: 'ip' | 'domain';
+  listed: boolean;
+  code: string | null;
+}
+
+export interface BlacklistReport {
+  domain: string;
+  ips: string[];
+  checks: CheckItem[];
+  listings: BlacklistListing[];
+  checkedAt: string;
+}
+
+export interface ArchiveSnapshot {
+  timestamp: string;
+  url: string;
+  status: number | null;
+}
+
+export interface ArchiveReport {
+  domain: string;
+  archived: boolean;
+  first: ArchiveSnapshot | null;
+  last: ArchiveSnapshot | null;
+  pages: number | null;
+  checks: CheckItem[];
+}
+
+export interface SchemaReport {
+  url: string;
+  finalUrl: string;
+  checks: CheckItem[];
+  types: string[];
+  jsonLdBlocks: number;
+  invalidBlocks: number;
+  microdata: number;
+  openGraph: { title: string | null; image: string | null; description: string | null; type: string | null };
+  twitterCard: string | null;
+  canonical: string | null;
+  hreflang: Array<{ lang: string; href: string }>;
+}
+
+export interface ImagesReport {
+  url: string;
+  finalUrl: string;
+  total: number;
+  missingAlt: number;
+  missingDimensions: number;
+  lazy: number;
+  modernFormat: number;
+  legacyFormat: number;
+  withSrcset: number;
+  items: Array<{ src: string; hasAlt: boolean; hasDimensions: boolean; lazy: boolean; format: string }>;
+  checks: CheckItem[];
+}
+
+export interface AssetsReport {
+  url: string;
+  finalUrl: string;
+  htmlBytes: number;
+  totalBytes: number;
+  requests: number;
+  byType: { script: number; style: number; image: number; font: number; other: number };
+  items: Array<{ url: string; type: string; bytes: number | null; ok: boolean }>;
+  checks: CheckItem[];
+}
+
+export interface HostingReport {
+  url: string;
+  finalUrl: string;
+  host: string;
+  ip: string | null;
+  ipv6: string[];
+  nameservers: string[];
+  server: string | null;
+  cdn: string | null;
+  ttfbMs: number | null;
+  geo: { country: string | null; city: string | null; isp: string | null; org: string | null; asn: string | null } | null;
+  checks: CheckItem[];
 }
 
 export interface DomainReport {
@@ -181,7 +279,19 @@ export interface PagespeedReport {
   note: string | null;
 }
 
-export type ToolReport = SiteReport | DnsReport | DomainReport | LinksReport | PasswordReport | PagespeedReport;
+export type ToolReport =
+  | SiteReport
+  | DnsReport
+  | DomainReport
+  | LinksReport
+  | PasswordReport
+  | PagespeedReport
+  | BlacklistReport
+  | ArchiveReport
+  | SchemaReport
+  | ImagesReport
+  | AssetsReport
+  | HostingReport;
 
 export interface ToolEnvelope<T> {
   ok: boolean;
