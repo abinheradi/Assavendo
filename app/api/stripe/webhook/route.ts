@@ -20,8 +20,13 @@ export async function POST(request:NextRequest){
    if(!found.ok)throw new Error('Could not query order');
    let rows=await found.json() as {id:string}[];
    if(!rows.length){
-     const currency=(session.currency||'usd').toUpperCase();
-     const orderRes=await fetch(`${url}/rest/v1/orders`,{method:'POST',headers,body:JSON.stringify({customer_id:null,status:'paid',base_currency:currency,subtotal_minor:session.amount_subtotal??session.amount_total??0,tax_minor:session.total_details?.amount_tax??0,total_minor:session.amount_total??0,display_currency:currency,stripe_session_id:session.id,stripe_payment_intent_id:typeof session.payment_intent==='string'?session.payment_intent:null,shipping_address:session.customer_details?.address??null})});
+     const meta=session.metadata??{};
+     const currency=(meta.base_currency||session.currency||'usd').toUpperCase();
+     const baseSubtotal=Number(meta.base_subtotal_minor);
+     const fxRate=Number(meta.fx_rate);
+     const displayCurrency=(meta.display_currency||session.currency||currency).toUpperCase();
+     if(!Number.isSafeInteger(baseSubtotal)||baseSubtotal<0||!Number.isFinite(fxRate)||fxRate<=0)return NextResponse.json({error:'Invalid server-generated order metadata.'},{status:400});
+     const orderRes=await fetch(`${url}/rest/v1/orders`,{method:'POST',headers,body:JSON.stringify({customer_id:null,status:'paid',base_currency:currency,subtotal_minor:baseSubtotal,tax_minor:0,total_minor:baseSubtotal,display_currency:displayCurrency,display_total_minor:session.amount_total??0,fx_rate:fxRate,fx_rate_at:meta.fx_rate_date?new Date(meta.fx_rate_date).toISOString():new Date().toISOString(),stripe_session_id:session.id,stripe_payment_intent_id:typeof session.payment_intent==='string'?session.payment_intent:null,shipping_address:session.customer_details?.address??null})});
      if(!orderRes.ok)throw new Error('Could not save paid order');
      rows=await orderRes.json() as {id:string}[];
    }
@@ -30,8 +35,9 @@ export async function POST(request:NextRequest){
    const lineItems=full.line_items?.data??[];
    const items=lineItems.map(line=>{
      const product=line.price?.product;
-     const productId=product&&typeof product!=='string'&&!product.deleted?product.metadata?.product_id:null;
-     return productId?{order_id:rows[0].id,product_id:productId,title_snapshot:line.description??'Store item',unit_price_minor:line.price?.unit_amount??0,quantity:line.quantity??1}:null;
+     const safeProduct=product&&typeof product!=='string'&&!product.deleted?product:null;
+     const productId=safeProduct?.metadata?.product_id;
+     return productId?{order_id:rows[0].id,product_id:productId,title_snapshot:line.description??'Store item',unit_price_minor:Number(safeProduct?.metadata?.base_unit_minor??line.price?.unit_amount??0),quantity:line.quantity??1}:null;
    }).filter(Boolean);
    if(items.length){const itemResponse=await fetch(`${url}/rest/v1/order_items`,{method:'POST',headers,body:JSON.stringify(items)});if(!itemResponse.ok)throw new Error('Could not save order items');}
    const eventRecord=await fetch(`${url}/rest/v1/stripe_events`,{method:'POST',headers,body:JSON.stringify({id:event.id,event_type:event.type,order_id:rows[0].id})});
