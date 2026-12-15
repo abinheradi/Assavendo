@@ -246,3 +246,64 @@
   .svc-list { grid-template-columns: 1fr; }
   .svc-ring-val { font-size: 1.35rem; }
 }
+
+/* Contact block under every problem and test result */
+.svc-contact { margin-top: 16px; border: 1px solid var(--line-strong); border-radius: var(--radius-lg); background: var(--bg-elevated); overflow: hidden; }
+.svc-contact-toggle { width: 100%; display: flex; align-items: center; gap: 14px; padding: 16px 18px; background: linear-gradient(120deg, var(--brand-soft), transparent 70%); border: 0; cursor: pointer; text-align: left; color: inherit; }
+.svc-contact-toggle-ic { flex: none; width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; background: var(--brand); color: #fff; }
+.svc-contact-toggle-copy { display: grid; gap: 3px; flex: 1; min-width: 0; }
+.svc-contact-toggle-copy b { font-size: 0.98rem; font-weight: 700; }
+.svc-contact-toggle-copy span { font-size: 0.82rem; color: var(--text-muted); line-height: 1.45; }
+.svc-contact-chev { flex: none; color: var(--text-muted); transition: transform 0.2s var(--ease); }
+.svc-contact-chev.open { transform: rotate(180deg); }
+.svc-contact-body { padding: 6px 18px 18px; border-top: 1px solid var(--line); display: grid; gap: 12px; }
+.svc-contact-context { display: inline-flex; align-items: center; gap: 7px; font-size: 0.8rem; color: var(--text-muted); margin: 8px 0 0; }
+.svc-contact-context svg { color: var(--success); flex: none; }
+.svc-contact-flat { margin-top: 0; border: 0; background: transparent; }
+.svc-contact-flat .svc-contact-body { border-top: 0; padding: 0; }
+.svc-contact-form { display: grid; gap: 12px; }
+.svc-contact-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; }
+.svc-contact-field { display: grid; gap: 5px; font-size: 0.78rem; font-weight: 600; color: var(--text-muted); }
+.svc-contact-field input, .svc-contact-field textarea { font-weight: 400; }
+.svc-contact-hp { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; opacity: 0; }
+.svc-contact-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+.svc-contact-note { font-size: 0.76rem; color: var(--text-muted); flex: 1; min-width: 180px; }
+.svc-contact-alt { font-size: 0.8rem; color: var(--text-muted); margin: 0; }
+.svc-contact-alt a { color: var(--brand); font-weight: 600; }
+.svc-contact-footnote { display: inline-flex; align-items: center; gap: 6px; font-size: 0.74rem; color: var(--text-muted); margin: 0; }
+.svc-contact-done { display: flex; gap: 12px; align-items: flex-start; padding: 16px; border-radius: var(--radius-md); background: var(--success-soft, rgba(76, 141, 74, 0.12)); color: var(--text); }
+.svc-contact-done svg { color: var(--success); flex: none; margin-top: 2px; }
+.svc-contact-done b { display: block; margin-bottom: 4px; }
+.svc-contact-done span { display: block; font-size: 0.86rem; color: var(--text-muted); line-height: 1.5; }
+.svc-contact-mailto { display: inline-flex; align-items: center; gap: 6px; margin-top: 8px; font-size: 0.82rem; color: var(--brand); font-weight: 600; }
+
+/* Scan summary above a test result */
+.svc-scan-summary { margin-top: 16px; padding: 14px 16px; border-radius: var(--radius-md); border: 1px solid var(--line-strong); background: var(--bg-subtle); }
+.svc-scan-summary h4 { display: flex; align-items: center; gap: 7px; font-size: 0.82rem; font-weight: 700; margin: 0 0 10px; }
+.svc-scan-summary h4 svg { color: var(--warning, #b07b2c); }
+.svc-scan-summary ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.svc-scan-item { display: flex; gap: 8px; align-items: flex-start; font-size: 0.84rem; }
+.svc-scan-item div { display: grid; gap: 2px; }
+.svc-scan-item b { font-weight: 650; }
+.svc-scan-item span { color: var(--text-muted); font-size: 0.8rem; }
+
+/* Contact page */
+.svc-contact-page { padding-top: clamp(24px, 4vw, 48px); }
+.svc-contact-hero { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); gap: clamp(24px, 4vw, 56px); align-items: start; }
+.svc-contact-hero h1 { margin: 10px 0 12px; }
+.svc-contact-points { list-style: none; padding: 0; margin: 20px 0; display: grid; gap: 10px; }
+.svc-contact-points li { display: flex; align-items: center; gap: 9px; font-size: 0.92rem; }
+.svc-contact-points svg { color: var(--brand); flex: none; }
+.svc-contact-why { margin: 22px 0; }
+.svc-contact-why h2 { font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-muted); margin: 0 0 10px; }
+.svc-contact-why ul { margin: 0; padding-left: 18px; display: grid; gap: 8px; font-size: 0.92rem; line-height: 1.55; }
+.svc-contact-card { padding: clamp(18px, 2.6vw, 28px); border-radius: var(--radius-lg); border: 1px solid var(--line); background: var(--bg-elevated); box-shadow: var(--shadow-md); }
+
+/* Back to top */
+.svc-to-top { position: fixed; right: 18px; bottom: 22px; z-index: 40; width: 42px; height: 42px; border-radius: 50%; border: 1px solid var(--line-strong); background: var(--bg-elevated); color: var(--text); display: grid; place-items: center; box-shadow: var(--shadow-md); cursor: pointer; }
+.svc-to-top:hover { border-color: var(--brand); color: var(--brand); }
+
+@media (max-width: 860px) {
+  .svc-contact-hero { grid-template-columns: 1fr; }
+  .svc-contact-grid { grid-template-columns: 1fr; }
+}

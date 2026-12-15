@@ -1,21 +1,35 @@
 'use client';
 
 import './services.css';
-import { useEffect, useMemo, useState } from 'react';
-import { ArrowRight, Search } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowRight, ChevronUp, Search } from 'lucide-react';
 import { DOMAINS, domainById } from '../../lib/services/domains';
 import type { ProblemEntry, ProblemIndexItem } from '../../lib/services/types';
 import { createTranslator, type Locale } from '../../lib/i18n';
 import { ProblemCard, Probe, type ProbeContext, type Translate } from './diagnostic-kit';
 
+/** Scrolls to a position instantly, even with `html { scroll-behavior: smooth }`. */
+function scrollToTop(anchor?: HTMLElement | null) {
+  const behavior = 'instant' as ScrollBehavior;
+  if (anchor) {
+    const header = 72;
+    const top = anchor.getBoundingClientRect().top + window.scrollY - header;
+    window.scrollTo({ top: Math.max(0, top), behavior });
+    return;
+  }
+  window.scrollTo({ top: 0, behavior });
+}
+
 export function ServicesExplorer({
   index,
   focusSlug,
   locale,
+  contactEmail,
 }: {
   index: ProblemIndexItem[];
   focusSlug?: string;
   locale: Locale;
+  contactEmail?: string;
 }) {
   const t: Translate = createTranslator(locale);
   const [domain, setDomain] = useState<string>('');
@@ -25,6 +39,8 @@ export function ServicesExplorer({
   const [probe, setProbe] = useState<ProbeContext | null>(null);
   const [detail, setDetail] = useState<ProblemEntry | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const probeRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (!selectedSlug) {
@@ -63,33 +79,51 @@ export function ServicesExplorer({
 
   const visible = expanded ? filtered : filtered.slice(0, 12);
 
+  /** Opens a problem: resets any running test and jumps to the TOP of the problem. */
   const open = (slug: string) => {
     setSelectedSlug(slug);
     setProbe(null);
     setExpanded(false);
+    setDetail(null);
+    // Wait for the detail panel to render, then land on its heading (explanation first).
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => scrollToTop(rootRef.current));
+    });
+  };
+
+  /** Runs a test for the open problem: jumps to the test panel so its result is visible. */
+  const startProbe = useCallback((ctx: ProbeContext) => {
+    setProbe(ctx);
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        if (probeRef.current) scrollToTop(probeRef.current);
+      });
+    });
+  }, []);
+
+  /** Back to the list of problems: restore the top of the explorer. */
+  const back = () => {
+    setSelectedSlug(null);
+    setDetail(null);
+    setProbe(null);
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => scrollToTop(rootRef.current));
+    });
   };
 
   if (selectedSlug) {
     return (
-      <div className="svc-focus">
-        <button
-          type="button"
-          className="btn btn-ghost btn-sm svc-back"
-          onClick={() => {
-            setSelectedSlug(null);
-            setDetail(null);
-            setProbe(null);
-          }}
-        >
+      <div className="svc-focus" ref={rootRef}>
+        <button type="button" className="btn btn-ghost btn-sm svc-back" onClick={back}>
           ← {t('svcBack')}
         </button>
         {detailLoading && !detail && <div className="svc-skeleton" aria-busy="true" aria-label={t('loading')} />}
         {detail && (
           <>
-            <ProblemCard problem={detail} locale={locale} t={t} onProbe={(ctx) => setProbe(ctx)} />
+            <ProblemCard problem={detail} locale={locale} t={t} onProbe={startProbe} onClose={back} contactEmail={contactEmail} />
             {probe && (
-              <div className="svc-focus-probe">
-                <Probe ctx={probe} locale={locale} t={t} onClose={() => setProbe(null)} />
+              <div className="svc-focus-probe" ref={probeRef}>
+                <Probe key={`${probe.slug}-${probe.tools.join('-')}`} ctx={probe} locale={locale} t={t} onClose={() => setProbe(null)} />
               </div>
             )}
           </>
@@ -100,7 +134,7 @@ export function ServicesExplorer({
   }
 
   return (
-    <div className="svc-explorer">
+    <div className="svc-explorer" ref={rootRef}>
       <div className="svc-domain-grid" role="group" aria-label={t('svcDomainsLabel')}>
         {DOMAINS.map((d) => (
           <button
@@ -110,6 +144,7 @@ export function ServicesExplorer({
             onClick={() => {
               setDomain(domain === d.id ? '' : d.id);
               setExpanded(false);
+              requestAnimationFrame(() => scrollToTop(rootRef.current));
             }}
             aria-pressed={domain === d.id}
           >
@@ -168,6 +203,10 @@ export function ServicesExplorer({
           )}
         </>
       )}
+
+      <button type="button" className="svc-to-top" onClick={() => scrollToTop(null)} aria-label={locale === 'fr' ? 'Revenir en haut' : 'Back to top'}>
+        <ChevronUp size={17} aria-hidden="true" />
+      </button>
     </div>
   );
 }

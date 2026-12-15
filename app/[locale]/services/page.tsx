@@ -6,6 +6,7 @@ import { createTranslator, isLocale } from '../../../lib/i18n';
 import { problemIndex } from '../../../lib/services/problems';
 import { ServicesExplorer } from '../../../components/services/services-explorer';
 import { FeaturedProbe } from '../../../components/services/featured-probe';
+import { getPublicSettings } from '../../../lib/commerce/store';
 
 export async function generateMetadata({ params }: { params: Promise<{ locale: string }> }): Promise<Metadata> {
   const { locale } = await params;
@@ -35,6 +36,8 @@ export default async function ServicesPage({
   const fr = locale === 'fr';
   const index = problemIndex(locale);
   const focusSlug = typeof sp.focus === 'string' ? sp.focus : undefined;
+  const settings = await getPublicSettings().catch(() => null);
+  const contactEmail = settings?.contact_email || undefined;
 
   return (
     <>
@@ -61,7 +64,7 @@ export default async function ServicesPage({
           </div>
         </div>
         <Suspense fallback={<div className="svc-skeleton" aria-busy="true" />}>
-          <ServicesExplorer index={index} focusSlug={focusSlug} locale={locale} />
+          <ServicesExplorer index={index} focusSlug={focusSlug} locale={locale} contactEmail={contactEmail} />
         </Suspense>
       </div>
 

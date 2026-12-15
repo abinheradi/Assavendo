@@ -64,6 +64,72 @@ export const INTERNAL_TOOLS: InternalTool[] = [
     placeholder: { fr: 'ex. monsite.com', en: 'e.g. mysite.com' },
   },
   {
+    id: 'blacklist',
+    name: { fr: 'Listes noires e-mail', en: 'Email blocklists' },
+    description: {
+      fr: 'Interroge les listes noires publiques (Spamcop, UCEPROTECT, S5H, SURBL…) pour l’adresse IP du site et le domaine : savoir si vos e-mails risquent d’être rejetés.',
+      en: 'Queries public blocklists (Spamcop, UCEPROTECT, S5H, SURBL…) for the site IP and the domain: find out whether your emails risk being rejected.',
+    },
+    input: 'domain',
+    endpoint: '/api/tools/blacklist',
+    placeholder: { fr: 'ex. monsite.com', en: 'e.g. mysite.com' },
+  },
+  {
+    id: 'archive',
+    name: { fr: 'Archives Wayback', en: 'Wayback archive' },
+    description: {
+      fr: 'Cherche les captures publiques du site dans la Wayback Machine : première et dernière capture, utile pour retrouver un ancien contenu ou prouver une modification.',
+      en: 'Looks up public captures of the site in the Wayback Machine: first and last capture, useful to recover old content or prove a change.',
+    },
+    input: 'url',
+    endpoint: '/api/tools/archive',
+    placeholder: { fr: 'ex. monsite.com', en: 'e.g. mysite.com' },
+  },
+  {
+    id: 'schema',
+    name: { fr: 'Données structurées & partage', en: 'Structured data & sharing' },
+    description: {
+      fr: 'Lit les blocs JSON-LD (schema.org), Open Graph, hreflang et canonical réellement présents dans la page : la base des résultats enrichis Google.',
+      en: 'Reads the JSON-LD (schema.org), Open Graph, hreflang and canonical actually present on the page: the basis of Google rich results.',
+    },
+    input: 'url',
+    endpoint: '/api/tools/schema',
+    placeholder: { fr: 'ex. monsite.com/produit', en: 'e.g. mysite.com/product' },
+  },
+  {
+    id: 'images',
+    name: { fr: 'Images & poids visuel', en: 'Images & visual weight' },
+    description: {
+      fr: 'Contrôle chaque image de la page : texte alternatif, dimensions, format moderne (WebP, AVIF), chargement différé et variantes srcset.',
+      en: 'Checks every image on the page: alt text, dimensions, modern format (WebP, AVIF), lazy loading and srcset variants.',
+    },
+    input: 'url',
+    endpoint: '/api/tools/images',
+    placeholder: { fr: 'ex. monsite.com', en: 'e.g. mysite.com' },
+  },
+  {
+    id: 'assets',
+    name: { fr: 'Poids réel de la page', en: 'Real page weight' },
+    description: {
+      fr: 'Télécharge la page et ses scripts, styles et images pour mesurer le poids réel en Ko et désigner les ressources les plus lourdes.',
+      en: 'Downloads the page and its scripts, styles and images to measure the real weight in KB and point out the heaviest resources.',
+    },
+    input: 'url',
+    endpoint: '/api/tools/assets',
+    placeholder: { fr: 'ex. monsite.com', en: 'e.g. mysite.com' },
+  },
+  {
+    id: 'hosting',
+    name: { fr: 'Hébergement & serveur', en: 'Hosting & server' },
+    description: {
+      fr: 'Serveur, CDN, adresse IP, pays et hébergeur, serveurs de noms, temps de réponse et certificat : comprendre où est hébergé le site.',
+      en: 'Server, CDN, IP address, country and hosting provider, name servers, response time and certificate: understand where the site is hosted.',
+    },
+    input: 'url',
+    endpoint: '/api/tools/hosting',
+    placeholder: { fr: 'ex. monsite.com', en: 'e.g. mysite.com' },
+  },
+  {
     id: 'password',
     name: { fr: 'Fuite de mot de passe', en: 'Password breach check' },
     description: {

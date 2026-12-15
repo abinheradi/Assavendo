@@ -9,7 +9,7 @@ export async function GET() {
   if (!isAdmin) return NextResponse.json({ error: 'This account is not assigned the store administrator role.' }, { status: 403 });
   if (!aal2) return NextResponse.json({ error: 'Complete a verified authenticator step before accessing administration.', mfaRequired: true }, { status: 403 });
 
-  const [products, suppliers, shippingZones, fulfillments, settings, orders, categories, coupons, quotes, productCount, orderCount, customerCount, paidOrders] = await Promise.all([
+  const [products, suppliers, shippingZones, fulfillments, settings, orders, categories, coupons, quotes, contactRequests, productCount, orderCount, customerCount, paidOrders] = await Promise.all([
     supabase.from('products').select('id,slug,sku,title_en,title_fr,short_description_en,short_description_fr,product_type,kind,status,visible,b2b_only,base_price_minor,base_currency,compare_at_price_minor,min_order_quantity,order_multiple,pack_size,unit_label,inventory_count,track_inventory,supplier_id,category_id,image_url,created_at').order('created_at', { ascending: false }).limit(200),
     supabase.from('suppliers').select('id,name,status,contact_email,shipping_regions,sla_days,created_at').order('created_at', { ascending: false }).limit(100),
     supabase.from('shipping_zones').select('id,supplier_id,name,country_codes,amount_minor,base_currency,min_delivery_days,max_delivery_days,free_shipping_threshold_minor,active,created_at').order('name').limit(500),
@@ -19,6 +19,7 @@ export async function GET() {
     supabase.from('categories').select('id,slug,name_en,name_fr,active,sort_order').order('sort_order'),
     supabase.from('coupons').select('id,code,description_en,description_fr,kind,value,currency,applies_to,min_subtotal_minor,max_redemptions,max_per_customer,starts_at,ends_at,active').order('created_at', { ascending: false }).limit(100),
     supabase.from('price_quotes').select('id,status,display_currency,total_minor,display_total_minor,country_code,expires_at,created_at').order('created_at', { ascending: false }).limit(20),
+    supabase.from('contact_requests').select('id,created_at,locale,name,email,phone,website,problem_slug,problem_title,test_tool,test_target,message,source,status').order('created_at', { ascending: false }).limit(200),
     supabase.from('products').select('id', { count: 'exact', head: true }),
     supabase.from('orders').select('id', { count: 'exact', head: true }),
     supabase.from('profiles').select('id', { count: 'exact', head: true }),
@@ -48,6 +49,7 @@ export async function GET() {
     categories: categories.data,
     coupons: coupons.data,
     quotes: quotes.data,
+    contactRequests: contactRequests.error ? [] : (contactRequests.data ?? []),
     stats: {
       products: productCount.count ?? 0,
       orders: orderCount.count ?? 0,
