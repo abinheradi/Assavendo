@@ -21,11 +21,17 @@ export default async function LocaleLayout({
   const [headerList, store, settings] = await Promise.all([headers(), cookies(), getPublicSettings()]);
   const headerCountry = headerList.get('x-vercel-ip-country') || null;
   const cookieCountry = store.get('av_country')?.value || null;
-  const initialCountry = /^[A-Z]{2}$/.test(cookieCountry ?? '') ? cookieCountry : /^[A-Z]{2}$/.test(headerCountry ?? '') ? headerCountry : null;
+  const initialCountry = /^[A-Z]{2}$/.test(cookieCountry ?? '')
+    ? cookieCountry
+    : /^[A-Z]{2}$/.test(headerCountry ?? '')
+      ? headerCountry
+      : /^[A-Z]{2}$/.test(settings.quote_country_hint ?? '')
+        ? settings.quote_country_hint
+        : null;
   const t = createTranslator(locale);
 
   return (
-    <StoreProvider locale={locale} initialCurrency={settings.base_currency} initialCountry={initialCountry}>
+    <StoreProvider locale={locale} initialCurrency={settings.base_currency} initialCountry={initialCountry} initialSettings={settings}>
       <a className="skip-link" href="#main">{t('skipToContent')}</a>
       <Header />
       <TrustStrip />

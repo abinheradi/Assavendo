@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { Locale } from '../../lib/i18n';
 import { formatMinor } from '../../lib/format';
+import { DEFAULT_PUBLIC_SETTINGS, type PublicSettings } from '../../lib/commerce/types';
 
 export interface CartLineClient {
   key: string;
@@ -101,6 +102,7 @@ interface StoreContextValue {
   refreshCart: () => Promise<void>;
   formatPrice: (baseMinor: number | null | undefined, currency?: string) => string;
   onCurrencyChange?: (currency: string) => void;
+  settings: PublicSettings;
 }
 
 const StoreContext = createContext<StoreContextValue | null>(null);
@@ -127,14 +129,17 @@ export function StoreProvider({
   locale,
   initialCurrency,
   initialCountry,
+  initialSettings,
   children,
 }: {
   locale: Locale;
   initialCurrency?: string;
   initialCountry?: string | null;
+  initialSettings?: PublicSettings;
   children: React.ReactNode;
 }) {
-  const [currency, setCurrencyState] = useState(initialCurrency || 'USD');
+  const [settings, setSettings] = useState<PublicSettings>(initialSettings ?? DEFAULT_PUBLIC_SETTINGS);
+  const [currency, setCurrencyState] = useState(initialCurrency || initialSettings?.base_currency || 'USD');
   const [baseCurrency, setBaseCurrency] = useState(initialCurrency || 'USD');
   const [country, setCountryState] = useState<string | null>(initialCountry ?? null);
   const [rate, setRate] = useState(1);
@@ -268,6 +273,7 @@ export function StoreProvider({
 
   const value = useMemo<StoreContextValue>(() => ({
     locale,
+    settings,
     currency,
     baseCurrency,
     country,
@@ -299,7 +305,7 @@ export function StoreProvider({
       return formatMinor(converted, currency, locale);
     },
   }), [
-    locale, currency, baseCurrency, country, rate, appliedRate, rateAt, fxAvailable, theme, pricing,
+    locale, settings, currency, baseCurrency, country, rate, appliedRate, rateAt, fxAvailable, theme, pricing,
     cartBusy, cartOpen, searchOpen, setTheme, setCurrency, setCountry, addToCart, cartAction, refreshCart,
   ]);
 

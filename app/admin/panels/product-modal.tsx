@@ -1,0 +1,426 @@
+'use client';
+
+import { useMemo, useState } from 'react';
+import { Image as ImageIcon, Save, Trash2 } from 'lucide-react';
+import { formatMoney, majorToMinor, minorToMajor } from '../../../lib/money';
+import {
+  PRODUCT_STATUSES, PRODUCT_TYPES, TAX_CLASSES, type ProductRow, type Row,
+} from '../types';
+import { Alert, Btn, Modal, Switch, toLocalInput } from '../ui';
+
+export interface ProductForm {
+  id: string;
+  slug: string;
+  sku: string;
+  title_en: string;
+  title_fr: string;
+  short_description_en: string;
+  short_description_fr: string;
+  description_en: string;
+  description_fr: string;
+  product_type: string;
+  kind: string;
+  status: string;
+  visible: boolean;
+  b2b_only: boolean;
+  category_id: string;
+  supplier_id: string;
+  base_price: string;
+  compare_at_price: string;
+  base_currency: string;
+  unit_label: string;
+  min_order_quantity: string;
+  order_multiple: string;
+  max_order_quantity: string;
+  pack_size: string;
+  inventory_count: string;
+  track_inventory: boolean;
+  backorder_allowed: boolean;
+  allow_fractional: boolean;
+  weight_grams: string;
+  tax_class: string;
+  tags: string;
+  gallery: string;
+  image_url: string;
+  publish_at: string;
+  unpublish_at: string;
+  cost_price: string;
+  pricing_mode: string;
+  margin_percent: string;
+  tier_mode: string;
+  created_at?: string;
+}
+
+export function blankProduct(currency: string): ProductForm {
+  return {
+    id: '', slug: '', sku: '', title_en: '', title_fr: '', short_description_en: '', short_description_fr: '',
+    description_en: '', description_fr: '', product_type: 'digital_download', kind: 'digital', status: 'draft',
+    visible: true, b2b_only: false, category_id: '', supplier_id: '', base_price: '', compare_at_price: '',
+    base_currency: currency || 'USD', unit_label: 'unit', min_order_quantity: '1', order_multiple: '1',
+    max_order_quantity: '', pack_size: '1', inventory_count: '', track_inventory: false, backorder_allowed: false,
+    allow_fractional: false, weight_grams: '', tax_class: 'standard', tags: '', gallery: '', image_url: '',
+    publish_at: '', unpublish_at: '', cost_price: '', pricing_mode: 'manual', margin_percent: '', tier_mode: 'all_units',
+  };
+}
+
+export function productToForm(p: ProductRow | Row): ProductForm {
+  const currency = String(p.base_currency || 'USD').toUpperCase();
+  const exp = currency === 'JPY' ? 0 : 2;
+  return {
+    id: p.id || '',
+    slug: p.slug || '',
+    sku: p.sku || '',
+    title_en: p.title_en || '',
+    title_fr: p.title_fr || '',
+    short_description_en: p.short_description_en || '',
+    short_description_fr: p.short_description_fr || '',
+    description_en: p.description_en || '',
+    description_fr: p.description_fr || '',
+    product_type: p.product_type || p.kind || 'digital_download',
+    kind: p.kind || 'digital',
+    status: p.status || 'draft',
+    visible: p.visible !== false,
+    b2b_only: p.b2b_only === true,
+    category_id: p.category_id || '',
+    supplier_id: p.supplier_id || '',
+    base_price: p.id ? minorToMajor(p.base_price_minor ?? 0, currency).toFixed(exp) : '',
+    compare_at_price: p.compare_at_price_minor ? minorToMajor(p.compare_at_price_minor, currency).toFixed(exp) : '',
+    base_currency: currency,
+    unit_label: p.unit_label || 'unit',
+    min_order_quantity: String(p.min_order_quantity ?? 1),
+    order_multiple: String(p.order_multiple ?? 1),
+    max_order_quantity: p.max_order_quantity != null ? String(p.max_order_quantity) : '',
+    pack_size: String(p.pack_size ?? 1),
+    inventory_count: p.inventory_count != null ? String(p.inventory_count) : '',
+    track_inventory: p.track_inventory === true,
+    backorder_allowed: p.backorder_allowed === true,
+    allow_fractional: (p as Row).allow_fractional === true,
+    weight_grams: p.weight_grams != null ? String(p.weight_grams) : '',
+    tax_class: p.tax_class || 'standard',
+    tags: Array.isArray(p.tags) ? p.tags.join(', ') : '',
+    gallery: Array.isArray(p.gallery) ? p.gallery.join('\n') : '',
+    image_url: p.image_url || '',
+    publish_at: toLocalInput(p.publish_at || ''),
+    unpublish_at: toLocalInput(p.unpublish_at || ''),
+    cost_price: p.cost_price_minor != null ? minorToMajor(p.cost_price_minor, currency).toFixed(exp) : '',
+    pricing_mode: (p as Row).pricing_mode || 'manual',
+    margin_percent: p.margin_percent != null ? String(p.margin_percent) : '',
+    tier_mode: (p as Row).tier_mode || 'all_units',
+    created_at: p.created_at,
+  };
+}
+
+type TabKey = 'basics' | 'pricing' | 'logistics' | 'advanced';
+
+export function ProductModal({
+  form,
+  setForm,
+  suppliers,
+  categories,
+  baseCurrency,
+  busy,
+  onClose,
+  onSave,
+  onDelete,
+  onOpenCatalog,
+}: {
+  form: ProductForm;
+  setForm: (f: ProductForm) => void;
+  suppliers: Row[];
+  categories: Row[];
+  baseCurrency: string;
+  busy: boolean;
+  onClose: () => void;
+  onSave: (e: React.FormEvent) => void;
+  onDelete: () => void;
+  onOpenCatalog: () => void;
+}) {
+  const [tab, setTab] = useState<TabKey>('basics');
+  const set = (patch: Partial<ProductForm>) => setForm({ ...form, ...patch });
+
+  const currency = form.base_currency || baseCurrency;
+  const priceMinor = useMemo(() => majorToMinor(form.base_price === '' ? 0 : form.base_price, currency), [form.base_price, currency]);
+  const costMinor = useMemo(() => (form.cost_price === '' ? null : majorToMinor(form.cost_price, currency)), [form.cost_price, currency]);
+
+  const margin = useMemo(() => {
+    if (costMinor === null || !Number.isFinite(priceMinor) || priceMinor <= 0) return null;
+    return ((priceMinor - costMinor) / priceMinor) * 100;
+  }, [priceMinor, costMinor]);
+
+  const priceFromMargin = (pct: number) => {
+    if (costMinor === null || costMinor <= 0 || !Number.isFinite(pct) || pct <= 0 || pct >= 100) return '';
+    const target = Math.round(costMinor / (1 - pct / 100));
+    return minorToMajor(target, currency).toFixed(currency === 'JPY' ? 0 : 2);
+  };
+
+  const isPhysical = form.product_type === 'physical_dropship';
+  const isDigital = form.product_type.startsWith('digital') || form.product_type === 'bundle';
+  const activeSuppliers = suppliers.filter((s) => s.status === 'active');
+
+  return (
+    <Modal
+      eyebrow={form.id ? 'Edit listing' : 'New listing'}
+      title={form.id ? form.title_en || 'Product details' : 'Add a product'}
+      desc={form.id ? `${form.title_fr || '—'} · /${form.slug}` : 'Bilingual listing, pricing, stock rules and publication.'}
+      onClose={onClose}
+      size="lg"
+      footer={
+        <>
+          <div className="left">
+            {form.id && (
+              <Btn variant="ghost" size="sm" icon={<Trash2 size={14} aria-hidden="true" />} onClick={onDelete} disabled={busy}>
+                Delete
+              </Btn>
+            )}
+            {form.id && (
+              <Btn variant="secondary" size="sm" onClick={onOpenCatalog} disabled={busy}>Variants, tiers & files</Btn>
+            )}
+          </div>
+          <Btn variant="secondary" onClick={onClose}>Close</Btn>
+          <Btn variant="primary" icon={<Save size={15} aria-hidden="true" />} loading={busy} onClick={(e) => onSave(e as unknown as React.FormEvent)}>
+            {busy ? 'Saving…' : 'Save listing'}
+          </Btn>
+        </>
+      }
+    >
+      <form onSubmit={onSave}>
+        <div className="adm-tabs" role="tablist" aria-label="Product sections">
+          {([
+            ['basics', 'Basics'],
+            ['pricing', 'Pricing'],
+            ['logistics', isPhysical ? 'Shipping & stock' : 'Quantity & stock'],
+            ['advanced', 'Media & SEO'],
+          ] as Array<[TabKey, string]>).map(([key, label]) => (
+            <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => setTab(key)}>{label}</button>
+          ))}
+        </div>
+
+        {tab === 'basics' && (
+          <>
+            <div className="adm-form-grid">
+              <div className="field">
+                <label htmlFor="pm-title-en">Product name — English</label>
+                <input id="pm-title-en" className="input" required maxLength={180} value={form.title_en} onChange={(e) => set({ title_en: e.target.value })} />
+              </div>
+              <div className="field">
+                <label htmlFor="pm-title-fr">Nom du produit — Français</label>
+                <input id="pm-title-fr" className="input" required maxLength={180} value={form.title_fr} onChange={(e) => set({ title_fr: e.target.value })} />
+              </div>
+              <div className="field">
+                <label htmlFor="pm-slug">URL slug</label>
+                <input id="pm-slug" className="input" required pattern="[a-z0-9]+(-[a-z0-9]+)*" value={form.slug} onChange={(e) => set({ slug: e.target.value.toLowerCase().replace(/\s+/g, '-') })} />
+                <span className="hint">Lowercase, words separated by hyphens.</span>
+              </div>
+              <div className="field">
+                <label htmlFor="pm-sku">SKU</label>
+                <input id="pm-sku" className="input" maxLength={60} value={form.sku} onChange={(e) => set({ sku: e.target.value })} />
+              </div>
+              <div className="field">
+                <label htmlFor="pm-type">Product type</label>
+                <select id="pm-type" className="select" value={form.product_type} onChange={(e) => set({ product_type: e.target.value, kind: e.target.value.startsWith('digital') || e.target.value === 'bundle' ? 'digital' : e.target.value === 'web_service' ? 'service' : 'physical' })}>
+                  {PRODUCT_TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                </select>
+              </div>
+              <div className="field">
+                <label htmlFor="pm-status">Status</label>
+                <select id="pm-status" className="select" value={form.status} onChange={(e) => set({ status: e.target.value })}>
+                  {PRODUCT_STATUSES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                </select>
+              </div>
+              <div className="field">
+                <label htmlFor="pm-category">Category</label>
+                <select id="pm-category" className="select" value={form.category_id} onChange={(e) => set({ category_id: e.target.value })}>
+                  <option value="">Uncategorised</option>
+                  {categories.map((c) => <option key={c.id} value={c.id}>{c.name_en}</option>)}
+                </select>
+              </div>
+              <div className="field">
+                <label htmlFor="pm-supplier">Fulfilment supplier</label>
+                <select id="pm-supplier" className="select" value={form.supplier_id} onChange={(e) => set({ supplier_id: e.target.value })}>
+                  <option value="">No supplier</option>
+                  {activeSuppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                </select>
+                {isPhysical && !form.supplier_id && <span className="hint">Required before a physical product can be published.</span>}
+              </div>
+              <div className="field span-2">
+                <label htmlFor="pm-short-en">Short description — English</label>
+                <input id="pm-short-en" className="input" maxLength={300} value={form.short_description_en} onChange={(e) => set({ short_description_en: e.target.value })} />
+              </div>
+              <div className="field span-2">
+                <label htmlFor="pm-short-fr">Description courte — Français</label>
+                <input id="pm-short-fr" className="input" maxLength={300} value={form.short_description_fr} onChange={(e) => set({ short_description_fr: e.target.value })} />
+              </div>
+              <div className="field span-2">
+                <label htmlFor="pm-desc-en">Description — English</label>
+                <textarea id="pm-desc-en" className="textarea" rows={4} value={form.description_en} onChange={(e) => set({ description_en: e.target.value })} />
+              </div>
+              <div className="field span-2">
+                <label htmlFor="pm-desc-fr">Description — Français</label>
+                <textarea id="pm-desc-fr" className="textarea" rows={4} value={form.description_fr} onChange={(e) => set({ description_fr: e.target.value })} />
+              </div>
+            </div>
+            <div className="adm-section-title"><h3>Visibility</h3></div>
+            <div style={{ display: 'grid', gap: 12 }}>
+              <Switch checked={form.visible} onChange={(v) => set({ visible: v })} label="Visible in the storefront" />
+              <Switch checked={form.b2b_only} onChange={(v) => set({ b2b_only: v })} label="B2B only (reserved for professional accounts)" />
+            </div>
+          </>
+        )}
+
+        {tab === 'pricing' && (
+          <>
+            <div className="adm-form-grid-3">
+              <div className="field">
+                <label htmlFor="pm-price">Price in {currency}</label>
+                <input id="pm-price" className="input" required type="number" min="0" step="0.01" value={form.base_price} onChange={(e) => set({ base_price: e.target.value })} />
+              </div>
+              <div className="field">
+                <label htmlFor="pm-compare">Compare-at price (optional)</label>
+                <input id="pm-compare" className="input" type="number" min="0" step="0.01" value={form.compare_at_price} onChange={(e) => set({ compare_at_price: e.target.value })} />
+              </div>
+              <div className="field">
+                <label htmlFor="pm-currency">ISO currency</label>
+                <input id="pm-currency" className="input" required maxLength={3} value={form.base_currency} onChange={(e) => set({ base_currency: e.target.value.toUpperCase() })} />
+              </div>
+              <div className="field">
+                <label htmlFor="pm-unit">Unit label</label>
+                <input id="pm-unit" className="input" maxLength={40} placeholder="unit, seat, licence…" value={form.unit_label} onChange={(e) => set({ unit_label: e.target.value })} />
+              </div>
+              <div className="field">
+                <label htmlFor="pm-tax">Tax class</label>
+                <select id="pm-tax" className="select" value={form.tax_class} onChange={(e) => set({ tax_class: e.target.value })}>
+                  {TAX_CLASSES.map((t) => <option key={t} value={t}>{t.charAt(0).toUpperCase() + t.slice(1)}</option>)}
+                </select>
+              </div>
+              <div className="field">
+                <label htmlFor="pm-tier-mode">Volume tier mode</label>
+                <select id="pm-tier-mode" className="select" value={form.tier_mode} onChange={(e) => set({ tier_mode: e.target.value })}>
+                  <option value="all_units">All units at tier price</option>
+                  <option value="progressive">Progressive (per unit band)</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="adm-section-title"><h3>Cost & margin</h3></div>
+            <div className="adm-form-grid-3">
+              <div className="field">
+                <label htmlFor="pm-cost">Unit cost ({currency})</label>
+                <input id="pm-cost" className="input" type="number" min="0" step="0.01" value={form.cost_price} onChange={(e) => set({ cost_price: e.target.value })} />
+              </div>
+              <div className="field">
+                <label htmlFor="pm-margin">Target margin (%)</label>
+                <input id="pm-margin" className="input" type="number" min="0" max="90" step="0.1" value={form.margin_percent} onChange={(e) => set({ margin_percent: e.target.value })} />
+              </div>
+              <div className="field">
+                <label htmlFor="pm-pricing-mode">Pricing mode</label>
+                <select id="pm-pricing-mode" className="select" value={form.pricing_mode} onChange={(e) => set({ pricing_mode: e.target.value })}>
+                  <option value="manual">Manual price</option>
+                  <option value="cost_plus_margin">Cost + margin</option>
+                </select>
+              </div>
+            </div>
+            <div className="adm-kpi-line" style={{ marginTop: 12 }}>
+              <span>Price <b>{formatMoney(Number.isFinite(priceMinor) ? priceMinor : 0, currency)}</b></span>
+              {costMinor !== null && <span>Cost <b>{formatMoney(costMinor, currency)}</b></span>}
+              {margin !== null && (
+                <span>Live margin <b className={margin < 0 ? 'warn' : margin < 15 ? 'warn' : 'ok'}>{margin.toFixed(1)}%</b></span>
+              )}
+              {costMinor !== null && Number(form.margin_percent) > 0 && Number(form.margin_percent) < 100 && (
+                <button
+                  type="button"
+                  className="adm-link-btn"
+                  onClick={() => { const p = priceFromMargin(Number(form.margin_percent)); if (p) set({ base_price: p }); }}
+                >
+                  Apply {form.margin_percent}% margin → {priceFromMargin(Number(form.margin_percent)) || '—'} {currency}
+                </button>
+              )}
+              {form.pricing_mode === 'cost_plus_margin' && costMinor === null && <span className="warn">Cost price required for cost-plus mode</span>}
+            </div>
+            <p className="modal-note">
+              Cost and margin are internal fields used for planning. Volume price tiers are managed from “Variants, tiers & files”.
+            </p>
+          </>
+        )}
+
+        {tab === 'logistics' && (
+          <>
+            <div className="adm-form-grid">
+              <div className="field">
+                <label htmlFor="pm-min">Minimum order quantity</label>
+                <input id="pm-min" className="input" type="number" min="0.001" step="any" value={form.min_order_quantity} onChange={(e) => set({ min_order_quantity: e.target.value })} />
+              </div>
+              <div className="field">
+                <label htmlFor="pm-multiple">Order multiple</label>
+                <input id="pm-multiple" className="input" type="number" min="0.001" step="any" value={form.order_multiple} onChange={(e) => set({ order_multiple: e.target.value })} />
+              </div>
+              <div className="field">
+                <label htmlFor="pm-max">Maximum order quantity (optional)</label>
+                <input id="pm-max" className="input" type="number" min="0" step="any" value={form.max_order_quantity} onChange={(e) => set({ max_order_quantity: e.target.value })} placeholder="No limit" />
+              </div>
+              <div className="field">
+                <label htmlFor="pm-pack">Pack size</label>
+                <input id="pm-pack" className="input" type="number" min="1" step="1" value={form.pack_size} onChange={(e) => set({ pack_size: e.target.value })} />
+              </div>
+              {isPhysical && (
+                <div className="field">
+                  <label htmlFor="pm-weight">Weight (grams)</label>
+                  <input id="pm-weight" className="input" type="number" min="0" step="1" value={form.weight_grams} onChange={(e) => set({ weight_grams: e.target.value })} />
+                </div>
+              )}
+              <div className="field">
+                <label htmlFor="pm-inventory">Inventory (physical items)</label>
+                <input id="pm-inventory" className="input" type="number" min="0" step="1" value={form.inventory_count} disabled={!form.track_inventory} onChange={(e) => set({ inventory_count: e.target.value })} />
+              </div>
+            </div>
+            <div className="adm-section-title"><h3>Stock rules</h3></div>
+            <div style={{ display: 'grid', gap: 12 }}>
+              <Switch checked={form.track_inventory} onChange={(v) => set({ track_inventory: v })} label={<span>Track inventory<span style={{ display: 'block', fontSize: 12, color: 'var(--adm-ink-3)', fontWeight: 400 }}>Decrement stock on paid orders and enforce availability at reservation.</span></span>} />
+              <Switch checked={form.backorder_allowed} onChange={(v) => set({ backorder_allowed: v })} label={<span>Allow backorders<span style={{ display: 'block', fontSize: 12, color: 'var(--adm-ink-3)', fontWeight: 400 }}>Customers can still order when stock reaches zero.</span></span>} />
+              <Switch checked={form.allow_fractional} onChange={(v) => set({ allow_fractional: v })} label={<span>Allow fractional quantities<span style={{ display: 'block', fontSize: 12, color: 'var(--adm-ink-3)', fontWeight: 400 }}>For services sold by hours, days or partial units.</span></span>} />
+            </div>
+            {isDigital && <p className="modal-note">Digital goods do not require shipping zones. Attach their download files from “Variants, tiers & files”.</p>}
+            {isPhysical && !form.supplier_id && (
+              <div style={{ marginTop: 12 }}><Alert kind="warn">Assign an active fulfilment supplier on the Basics tab before publishing this physical product.</Alert></div>
+            )}
+          </>
+        )}
+
+        {tab === 'advanced' && (
+          <>
+            <div className="adm-form-grid">
+              <div className="field span-2">
+                <label htmlFor="pm-image">Main image URL</label>
+                <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
+                  <div style={{ flex: 1 }}>
+                    <input id="pm-image" className="input" type="url" placeholder="https://…" value={form.image_url} onChange={(e) => set({ image_url: e.target.value })} />
+                  </div>
+                  <div className="adm-thumb-preview" style={{ width: 96, flex: 'none' }}>
+                    {form.image_url ? <img src={form.image_url} alt="" onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }} /> : <ImageIcon size={20} aria-hidden="true" />}
+                  </div>
+                </div>
+              </div>
+              <div className="field span-2">
+                <label htmlFor="pm-gallery">Gallery image URLs (one per line)</label>
+                <textarea id="pm-gallery" className="textarea" rows={3} placeholder={'https://…\nhttps://…'} value={form.gallery} onChange={(e) => set({ gallery: e.target.value })} />
+                <span className="hint">Up to 8 images. Shown in the product gallery.</span>
+              </div>
+              <div className="field span-2">
+                <label htmlFor="pm-tags">Tags (comma-separated)</label>
+                <input id="pm-tags" className="input" placeholder="dropshipping, kit, template" value={form.tags} onChange={(e) => set({ tags: e.target.value })} />
+              </div>
+              <div className="field">
+                <label htmlFor="pm-publish-at">Publish at (optional)</label>
+                <input id="pm-publish-at" className="input" type="datetime-local" value={form.publish_at} onChange={(e) => set({ publish_at: e.target.value })} />
+              </div>
+              <div className="field">
+                <label htmlFor="pm-unpublish-at">Unpublish at (optional)</label>
+                <input id="pm-unpublish-at" className="input" type="datetime-local" value={form.unpublish_at} onChange={(e) => set({ unpublish_at: e.target.value })} />
+              </div>
+            </div>
+            <p className="modal-note">Scheduling fields are stored with the product; publication still depends on the status being set to Published.</p>
+          </>
+        )}
+      </form>
+    </Modal>
+  );
+}

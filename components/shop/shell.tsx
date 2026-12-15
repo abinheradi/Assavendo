@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { usePathname } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight, Globe2, Heart, Menu, Moon, Package, Search, ShoppingBag, Sparkles, Sun, X, Download,
@@ -22,6 +23,7 @@ export function Header() {
   const store = useStore();
   const { locale } = store;
   const t = createTranslator(locale);
+  const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
   const count = store.pricing?.itemCount ?? 0;
 
@@ -37,11 +39,32 @@ export function Header() {
     return () => window.removeEventListener('keydown', onKey);
   }, [store]);
 
+  // Close the mobile menu when navigating to another page (back/forward, redirects).
+  useEffect(() => {
+    setMobileOpen(false);
+  }, [pathname]);
+
+  // Lock background scrolling while the mobile drawer is open.
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => { document.body.style.overflow = previous; };
+  }, [mobileOpen]);
+
   return (
+    <>
     <header className="site-header">
       <div className="header-bar">
-        <button className="icon-btn mobile-toggle" aria-label={t('menu')} onClick={() => setMobileOpen((v) => !v)}>
-          {mobileOpen ? <X size={20} /> : <Menu size={20} />}
+        <button
+          type="button"
+          className="icon-btn mobile-toggle"
+          aria-label={mobileOpen ? t('close') : t('menu')}
+          aria-expanded={mobileOpen}
+          aria-controls="mobile-nav"
+          onClick={() => setMobileOpen((v) => !v)}
+        >
+          {mobileOpen ? <X size={20} aria-hidden="true" /> : <Menu size={20} aria-hidden="true" />}
         </button>
         <Wordmark locale={locale} />
         <nav className="nav-main" aria-label={locale === 'fr' ? 'Navigation principale' : 'Main navigation'}>
@@ -70,8 +93,17 @@ export function Header() {
           </button>
         </div>
       </div>
-      {mobileOpen && (
-        <div className="mobile-nav open">
+    </header>
+    {mobileOpen && (
+      <div className="mobile-nav-layer">
+        <div className="mobile-nav-backdrop" onClick={() => setMobileOpen(false)} aria-hidden="true" />
+        <div className="mobile-nav open" id="mobile-nav" role="dialog" aria-modal="true" aria-label={t('menu')}>
+          <div className="mobile-nav-head">
+            <Wordmark locale={locale} />
+            <button type="button" className="icon-btn" onClick={() => setMobileOpen(false)} aria-label={t('close')}>
+              <X size={20} aria-hidden="true" />
+            </button>
+          </div>
           <Link href={`/${locale}/shop`} onClick={() => setMobileOpen(false)}>{t('navShop')}</Link>
           <Link href={`/${locale}/shop?family=digital`} onClick={() => setMobileOpen(false)}>{t('navDigital')}</Link>
           <Link href={`/${locale}/shop?family=services`} onClick={() => setMobileOpen(false)}>{t('navServices')}</Link>
@@ -102,10 +134,12 @@ export function Header() {
             </select>
           </div>
         </div>
-      )}
-    </header>
+      </div>
+    )}
+    </>
   );
 }
+
 
 export function TrustStrip() {
   const { locale } = useStore();

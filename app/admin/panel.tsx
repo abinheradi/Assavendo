@@ -1,78 +1,145 @@
 'use client';
 import './admin.css';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createBrowserClient } from '@supabase/ssr';
 import { formatMoney, majorToMinor, minorToMajor } from '../../lib/money';
-import { ArrowLeft, ArrowRight, Check, ClipboardList, Globe2, Inbox, LayoutDashboard, LockKeyhole, LogOut, Mail, Package, PackageCheck, Plus, RefreshCw, Save, Search, Settings, ShieldCheck, Ticket, Trash2, Truck, Users, X } from 'lucide-react';
+import {
+  ArrowLeft, ArrowRight, Check, ChevronRight, ClipboardList, Globe2, Inbox, LayoutDashboard, LockKeyhole, LogOut, Mail,
+  Menu, Package, PackageCheck, Plus, RefreshCw, Save, Search, Settings, ShieldCheck, Ticket, TrendingUp, Truck,
+  Users, X,
+} from 'lucide-react';
+import {
+  DEFAULT_SETTINGS, FULFILLMENT_STATUSES, MESSAGE_STATUSES, ORDER_STATUSES,
+  PAYMENT_STATUSES, PRODUCT_STATUSES, PRODUCT_TYPES, TAX_CLASSES, canonicalSettings, changedSettingKeys,
+  lastSettingsUpdate, parseSettings, settingsPayload, statusChipClass, titleCase, validateSettings,
+  type AdminCtx, type AuditRow, type ConfirmOptions, type CustomerRow, type DashboardData, type MessageRow, type OrderRow,
+  type ProductRow, type SettingRow, type SettingsState, type TabId,
+} from './types';
+import { AdminContext } from './context';
+import { Alert, Btn, CheckDot, Chip, ConfirmDialog, Empty, Modal, Switch, Toasts, fmtDate, fromLocalInput, toLocalInput, type ToastItem } from './ui';
+import { AuditPanel } from './panels/audit';
+import { ProductModal, type ProductForm, blankProduct, productToForm } from './panels/product-modal';
+import { OrderDetailModal } from './panels/order-detail';
+import { CatalogPanel } from './panels/catalog';
+import { CategoriesPanel } from './panels/categories';
+import { CouponModal, blankCoupon, couponToForm, type CouponForm } from './panels/coupon-modal';
+import { ZoneModal, blankZone, type ZoneForm } from './panels/zone-modal';
+import { SupplierModal, blankSupplier, type SupplierForm } from './panels/supplier-modal';
+import { FulfillmentModal, type FulfillmentForm } from './panels/fulfillment-modal';
+import { SettingsPanel } from './panels/settings';
+import { MessagesPanel } from './panels/messages';
+import { CustomersPanel } from './panels/customers';
 
-type Data = {
-  products: any[]; suppliers: any[]; shippingZones: any[]; fulfillments: any[]; settings: any[];
-  orders: any[]; categories: any[]; coupons: any[]; contactRequests: any[];
-  stats: { products: number; orders: number; customers: number; paidOrders: number; revenue30BaseMinor: number; revenueTotalBaseMinor: number };
-  admin: { email: string };
-};
-
-const PRODUCT_TYPES = [
-  ['digital_download', 'Digital download'],
-  ['digital_license', 'Digital license'],
-  ['digital_subscription', 'Digital subscription'],
-  ['web_service', 'Web service'],
-  ['physical_dropship', 'Physical dropship'],
-  ['bundle', 'Bundle'],
-] as const;
-
-const STATUSES: Array<[string, string]> = [
-  ['draft', 'Draft'], ['pending_review', 'Pending review'], ['published', 'Published'], ['suspended', 'Suspended'], ['archived', 'Archived'],
+const NAV_GROUPS: Array<{ label: string; items: Array<[TabId, string, typeof LayoutDashboard]> }> = [
+  {
+    label: 'Store',
+    items: [
+      ['overview', 'Overview', LayoutDashboard],
+      ['orders', 'Orders', ClipboardList],
+      ['products', 'Products', Package],
+      ['messages', 'Messages', Inbox],
+    ],
+  },
+  {
+    label: 'Growth',
+    items: [
+      ['coupons', 'Coupons', Ticket],
+      ['customers', 'Customers', Users],
+    ],
+  },
+  {
+    label: 'Operations',
+    items: [
+      ['suppliers', 'Suppliers', Truck],
+      ['shipping', 'Shipping zones', PackageCheck],
+      ['fulfillment', 'Fulfilment', Truck],
+    ],
+  },
+  {
+    label: 'Configuration',
+    items: [
+      ['settings', 'Store settings', Settings],
+      ['security', 'Security', ShieldCheck],
+    ],
+  },
 ];
 
-const ORDER_STATUSES = ['pending', 'paid', 'processing', 'shipped', 'delivered', 'cancelled', 'refunded'];
-const PAYMENT_STATUSES = ['pending', 'paid', 'failed', 'refunded', 'partial_refund', 'disputed'];
-const FULFILLMENT_STATUSES = ['unfulfilled', 'partial', 'fulfilled', 'cancelled'];
-
-const initialProduct = {
-  id: '', slug: '', sku: '', title_en: '', title_fr: '', short_description_en: '', short_description_fr: '',
-  description_en: '', description_fr: '', product_type: 'digital_download', status: 'draft', visible: true, b2b_only: false,
-  base_price: '', compare_at_price: '', base_currency: 'USD', category_id: '', supplier_id: '', image_url: '',
-  inventory_count: '', track_inventory: false, min_order_quantity: '1', order_multiple: '1', pack_size: '1', unit_label: 'unit',
-};
-
-const emptyCoupon = {
-  id: '', code: '', description_en: '', description_fr: '', kind: 'percentage', value: '', currency: '',
-  applies_to: 'all', min_subtotal: '', max_discount: '', stackable_with_tiers: false, first_order_only: false,
-  max_redemptions: '', max_per_customer: '', starts_at: '', ends_at: '', active: true,
+const TAB_META: Record<TabId, { eyebrow: string; title: string; lede: string }> = {
+  overview: { eyebrow: 'Store overview', title: 'Your store, at a glance.', lede: 'Live figures from verified orders and the catalogue.' },
+  products: { eyebrow: 'Catalogue management', title: 'Products', lede: 'Create and manage bilingual products, services and digital goods.' },
+  orders: { eyebrow: 'Orders & customer care', title: 'Orders', lede: 'Payment, fulfilment and order statuses are tracked separately. Paid orders come from verified Stripe webhooks.' },
+  messages: { eyebrow: 'Diagnostic contact requests', title: 'Messages', lede: 'Requests sent from the problem pages, the test results and the contact page. Each one carries the problem or the tool that triggered it.' },
+  coupons: { eyebrow: 'Promotions', title: 'Coupons', lede: 'Percentage or fixed-amount discounts, scoped to products, categories or product types.' },
+  customers: { eyebrow: 'Customer directory', title: 'Customers', lede: 'Registered profiles and guest buyers, with order counts and confirmed revenue.' },
+  suppliers: { eyebrow: 'Partner network', title: 'Suppliers', lede: 'Record suppliers and the regions they can fulfil to.' },
+  fulfillment: { eyebrow: 'Drop-ship operations', title: 'Supplier fulfilment', lede: 'Paid physical order items are grouped into supplier jobs; update references and tracking as they progress.' },
+  shipping: { eyebrow: 'Fulfilment policies', title: 'Shipping zones', lede: 'Set a supplier-specific price and delivery window for each destination zone.' },
+  settings: { eyebrow: 'Business rules', title: 'Store settings', lede: 'Foundational defaults for pricing, display, checkout, tax and fulfilment.' },
+  security: { eyebrow: 'Account protection', title: 'Security check', lede: 'Administrator access requires a verified time-based authenticator (TOTP).' },
 };
 
 export default function AdminConsole() {
   const supabase = useMemo(() => {
-    const u = process.env.NEXT_PUBLIC_SUPABASE_URL, k = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    const u = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const k = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
     return u && k ? createBrowserClient(u, k) : null;
   }, []);
-  const [email, setEmail] = useState(''), [password, setPassword] = useState('');
-  const [data, setData] = useState<Data | null>(null);
-  const [busy, setBusy] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState('');
-  const [tab, setTab] = useState('overview'), [query, setQuery] = useState('');
-  const [product, setProduct] = useState<any | null>(null);
-  const [catalog, setCatalog] = useState<{ variants: any[]; tiers: any[]; files: any[] } | null>(null);
-  const [catalogBusy, setCatalogBusy] = useState(false);
-  const [newTier, setNewTier] = useState({ min_quantity: '', max_quantity: '', unit_price: '', variant_id: '' });
-  const [newVariant, setNewVariant] = useState({ name_en: '', name_fr: '', sku: '', price_override: '' });
-  const [newFile, setNewFile] = useState({ title: '', storage_path: '', variant_id: '', access_days: '', max_downloads: '', version: 'v1' });
-  const [supplierOpen, setSupplierOpen] = useState(false), [supplier, setSupplier] = useState({ name: '', contact_email: '', shipping_regions: '', sla_days: '', api_secret_ref: '' });
-  const [zoneOpen, setZoneOpen] = useState(false), [zone, setZone] = useState<any | null>(null);
-  const [fulfillmentEdit, setFulfillmentEdit] = useState<any | null>(null);
-  const [couponOpen, setCouponOpen] = useState<any | null>(null);
-  const [requests, setRequests] = useState<any[]>([]);
-  const [messageView, setMessageView] = useState<any | null>(null);
-  const [totp, setTotp] = useState<any>(null), [factorId, setFactorId] = useState(''), [challengeId, setChallengeId] = useState(''), [otp, setOtp] = useState('');
+
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [data, setData] = useState<DashboardData | null>(null);
+  const [requests, setRequests] = useState<MessageRow[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [tab, setTab] = useState<TabId>('overview');
+  const [query, setQuery] = useState('');
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const [confirmState, setConfirmState] = useState<(ConfirmOptions & { resolve: (v: boolean) => void }) | null>(null);
+  const toastSeq = useRef(0);
+
+  const [totp, setTotp] = useState<{ qr: string; secret: string } | null>(null);
+  const [factorId, setFactorId] = useState('');
+  const [challengeId, setChallengeId] = useState('');
+  const [otp, setOtp] = useState('');
   const [userEmail, setUserEmail] = useState('');
-  const [settings, setSettings] = useState({
-    base_currency: 'USD', default_locale: 'fr', fx_margin_percent: '0', display_rounding: 'none',
-    quote_ttl_minutes: '15', dropshipping_enabled: false, coupons_stack_with_tiers: false, tax_mode: 'manual_review_required',
-    store_country: 'GB', store_legal_name: '', store_company_number: '', store_registered_address: '', store_vat_number: '', store_contact_email: '',
-  });
+
+  /* Settings editing state */
+  const [settings, setSettings] = useState<SettingsState>(DEFAULT_SETTINGS);
+  const [settingsBaseline, setSettingsBaseline] = useState<SettingsState>(DEFAULT_SETTINGS);
+  const [settingsBusy, setSettingsBusy] = useState(false);
+  const [converting, setConverting] = useState(false);
+
+  /* Modal state */
+  const [product, setProduct] = useState<ProductForm | null>(null);
+  const [catalogFor, setCatalogFor] = useState<ProductRow | null>(null);
+  const [orderDetail, setOrderDetail] = useState<OrderRow | null>(null);
+  const [couponOpen, setCouponOpen] = useState<CouponForm | null>(null);
+  const [supplierOpen, setSupplierOpen] = useState<SupplierForm | null>(null);
+  const [zoneOpen, setZoneOpen] = useState<ZoneForm | null>(null);
+  const [fulfillmentEdit, setFulfillmentEdit] = useState<FulfillmentForm | null>(null);
+  const [categoryOpen, setCategoryOpen] = useState(false);
+  const [auditOpen, setAuditOpen] = useState(false);
+
+  const toast = useCallback((kind: ToastItem['kind'], message: string) => {
+    const id = ++toastSeq.current;
+    setToasts((list) => [...list.slice(-4), { id, kind, message }]);
+  }, []);
+  const dismissToast = useCallback((id: number) => setToasts((list) => list.filter((t) => t.id !== id)), []);
+
+  const confirm = useCallback((opts: ConfirmOptions) => new Promise<boolean>((resolve) => {
+    setConfirmState({ ...opts, resolve });
+  }), []);
+
+  const applySettingsFromRows = useCallback((rows: SettingRow[] | undefined) => {
+    const parsed = parseSettings(rows);
+    setSettings(parsed);
+    setSettingsBaseline(parsed);
+  }, []);
 
   const load = useCallback(async () => {
-    setBusy(true); setError('');
+    setError('');
     try {
       const r = await fetch('/api/admin/dashboard', { cache: 'no-store' });
       const b = await r.json();
@@ -81,43 +148,45 @@ export default function AdminConsole() {
         if (b.mfaRequired) setTab('security');
         return;
       }
-      setData(b);
-      const list = Array.isArray(b.contactRequests) ? b.contactRequests : [];
+      setData(b as DashboardData);
+      const list = Array.isArray(b.contactRequests) ? (b.contactRequests as MessageRow[]) : [];
       setRequests(list);
-      setMessageView((v: any) => (v ? list.find((r: any) => r.id === v.id) ?? v : v));
-      setUserEmail(b.admin.email || '');
-      const read = (key: string, fallback: any) => b.settings.find((x: any) => x.key === key)?.value ?? fallback;
-      const str = (v: any) => String(typeof v === 'string' ? v : JSON.stringify(v)).replaceAll('"', '');
-      setSettings({
-        base_currency: str(read('base_currency', 'USD')),
-        default_locale: str(read('default_locale', 'fr')),
-        fx_margin_percent: str(read('fx_margin_percent', 0)),
-        display_rounding: str(read('display_rounding', 'none')),
-        quote_ttl_minutes: str(read('quote_ttl_minutes', 15)),
-        dropshipping_enabled: read('dropshipping_enabled', false) === true || read('dropshipping_enabled', false) === 'true',
-        coupons_stack_with_tiers: read('coupons_stack_with_tiers', false) === true || read('coupons_stack_with_tiers', false) === 'true',
-        tax_mode: str(read('tax_mode', 'manual_review_required')),
-        store_country: str(read('store_country', 'GB')),
-        store_legal_name: str(read('store_legal_name', '')),
-        store_company_number: str(read('store_company_number', '')),
-        store_registered_address: str(read('store_registered_address', '')),
-        store_vat_number: str(read('store_vat_number', '')),
-        store_contact_email: str(read('store_contact_email', '')),
-      });
+      setUserEmail(b.admin?.email || '');
+      applySettingsFromRows(b.settings);
     } catch {
       setError('Connection error. Please try again.');
-    } finally { setBusy(false); }
-  }, []);
+    }
+  }, [applySettingsFromRows]);
+
+  const reload = useCallback(async () => {
+    setLoading(true);
+    await load();
+    setLoading(false);
+  }, [load]);
+
+  const reloadSettings = useCallback(async () => {
+    try {
+      const r = await fetch('/api/admin/dashboard', { cache: 'no-store' });
+      if (!r.ok) return;
+      const b = await r.json();
+      if (Array.isArray(b.settings)) applySettingsFromRows(b.settings);
+    } catch { /* ignore */ }
+  }, [applySettingsFromRows]);
 
   const startMfa = useCallback(async () => {
-    if (!supabase) return; setError('');
+    if (!supabase) return;
+    setError('');
     try {
       const { data: assurance, error: aErr } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
       if (aErr) throw aErr;
-      if (assurance?.currentLevel === 'aal2') { setTotp(null); await load(); return; }
+      if (assurance?.currentLevel === 'aal2') {
+        setTotp(null);
+        await load();
+        return;
+      }
       const { data: factorData, error: fErr } = await supabase.auth.mfa.listFactors();
       if (fErr) throw fErr;
-      let requiredFactorId = factorData.totp.find((x: any) => x.status === 'verified')?.id;
+      let requiredFactorId: string | undefined = factorData.totp.find((x: any) => x.status === 'verified')?.id;
       if (!requiredFactorId) {
         const { data: enrolled, error: eErr } = await supabase.auth.mfa.enroll({ factorType: 'totp', friendlyName: 'Assavendo admin authenticator' });
         if (eErr) throw eErr;
@@ -126,926 +195,1428 @@ export default function AdminConsole() {
       }
       const { data: challenge, error: cErr } = await supabase.auth.mfa.challenge({ factorId: requiredFactorId });
       if (cErr) throw cErr;
-      setFactorId(requiredFactorId); setChallengeId(challenge.id); setTab('security');
-    } catch (e) { setError(e instanceof Error ? e.message : 'Could not start MFA verification.'); }
+      setFactorId(requiredFactorId);
+      setChallengeId(challenge.id);
+      setTab('security');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not start MFA verification.');
+    }
   }, [supabase, load]);
 
   useEffect(() => {
-    if (!supabase) { setError('Supabase is not configured for this deployment.'); return; }
+    if (!supabase) {
+      setError('Supabase is not configured for this deployment.');
+      return;
+    }
     supabase.auth.getSession().then(({ data: s }) => {
-      if (s.session) { setUserEmail(s.session.user.email || ''); void startMfa(); }
+      if (s.session) {
+        setUserEmail(s.session.user.email || '');
+        void startMfa();
+      }
     });
   }, [supabase, startMfa]);
+
+  /* Close the mobile drawer on Escape and lock background scrolling while it is open. */
+  useEffect(() => {
+    if (!drawerOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setDrawerOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      document.body.style.overflow = prev;
+    };
+  }, [drawerOpen]);
 
   async function signIn(e: React.FormEvent) {
     e.preventDefault();
     if (!supabase) return;
-    setBusy(true); setError('');
+    setBusy(true);
+    setError('');
     const { data: result, error: e2 } = await supabase.auth.signInWithPassword({ email, password });
     setBusy(false);
-    if (e2) { setError('Sign-in failed. Check your email and password.'); return; }
+    if (e2) {
+      setError('Sign-in failed. Check your email and password.');
+      return;
+    }
     setUserEmail(result.user.email || '');
     await startMfa();
   }
+
   async function verifyMfa(e: React.FormEvent) {
     e.preventDefault();
     if (!supabase) return;
-    setBusy(true); setError('');
+    setBusy(true);
+    setError('');
     const { error: e2 } = await supabase.auth.mfa.verify({ factorId, challengeId, code: otp.replace(/\s/g, '') });
     setBusy(false);
-    if (e2) { setError('That verification code was not accepted. Try the current six-digit code.'); return; }
-    setTotp(null); setOtp(''); await load();
-  }
-  async function signOut() {
-    await supabase?.auth.signOut();
-    setData(null); setPassword(''); setTab('overview'); setError('');
-  }
-  async function api(path: string, method: string, body: any) {
-    setError(''); setNotice('');
-    const r = await fetch(path, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    const result = await r.json();
-    if (!r.ok) throw new Error(result.error || 'Request failed');
-    return result;
+    if (e2) {
+      setError('That verification code was not accepted. Try the current six-digit code.');
+      return;
+    }
+    setTotp(null);
+    setOtp('');
+    await load();
   }
 
-  const loadCatalog = useCallback(async (productId: string) => {
-    setCatalogBusy(true);
-    try {
-      const r = await fetch(`/api/admin/catalog?productId=${productId}`, { cache: 'no-store' });
-      const b = await r.json();
-      if (r.ok) setCatalog({ variants: b.variants || [], tiers: b.tiers || [], files: b.files || [] });
-    } catch { /* ignore */ } finally { setCatalogBusy(false); }
+  const signOut = useCallback(async () => {
+    await supabase?.auth.signOut();
+    setData(null);
+    setPassword('');
+    setTab('overview');
+    setError('');
+    setSettings(DEFAULT_SETTINGS);
+    setSettingsBaseline(DEFAULT_SETTINGS);
+  }, [supabase]);
+
+  const api = useCallback(async (path: string, method: string, body?: unknown) => {
+    const r = await fetch(path, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body ?? {}) });
+    const result = await r.json();
+    if (!r.ok) throw new Error(result.error || 'Request failed.');
+    return result;
   }, []);
 
-  function openProduct(p: any) {
-    setProduct({
-      ...p,
-      base_price: p.id ? minorToMajor(p.base_price_minor, p.base_currency).toFixed(p.base_currency === 'JPY' ? 0 : 2) : '',
-      compare_at_price: p.compare_at_price_minor ? minorToMajor(p.compare_at_price_minor, p.base_currency).toFixed(2) : '',
-      inventory_count: p.inventory_count ?? '', sku: p.sku || '', short_description_en: p.short_description_en || '',
-      short_description_fr: p.short_description_fr || '', min_order_quantity: String(p.min_order_quantity ?? 1),
-      order_multiple: String(p.order_multiple ?? 1), pack_size: String(p.pack_size ?? 1), unit_label: p.unit_label || 'unit',
-      visible: p.visible !== false, b2b_only: p.b2b_only === true, track_inventory: p.track_inventory === true,
+  const uploadFile = useCallback(async (file: File, productId: string) => {
+    const form = new FormData();
+    form.append('file', file);
+    form.append('productId', productId);
+    const r = await fetch('/api/admin/upload', { method: 'POST', body: form });
+    const result = await r.json();
+    if (!r.ok) throw new Error(result.error || 'Upload failed.');
+    return result.file as { bucket: string; path: string; size: number; mime: string };
+  }, []);
+
+  const selectTab = useCallback((next: TabId) => {
+    setTab(next);
+    setDrawerOpen(false);
+    setQuery('');
+  }, []);
+
+  /* ------------------------------------------------------------------ */
+  /* Actions                                                            */
+  /* ------------------------------------------------------------------ */
+
+  async function saveProduct(form: ProductForm) {
+    const currency = form.base_currency.trim().toUpperCase();
+    const payload: Record<string, unknown> = {
+      slug: form.slug.trim(),
+      sku: form.sku.trim() || null,
+      title_en: form.title_en.trim(),
+      title_fr: form.title_fr.trim(),
+      short_description_en: form.short_description_en,
+      short_description_fr: form.short_description_fr,
+      description_en: form.description_en,
+      description_fr: form.description_fr,
+      base_price_minor: majorToMinor(form.base_price === '' ? 0 : form.base_price, currency),
+      compare_at_price_minor: form.compare_at_price === '' ? null : majorToMinor(form.compare_at_price, currency),
+      base_currency: currency,
+      product_type: form.product_type,
+      status: form.status,
+      visible: form.visible,
+      b2b_only: form.b2b_only,
+      category_id: form.category_id || null,
+      supplier_id: form.supplier_id || null,
+      image_url: form.image_url.trim() || null,
+      unit_label: form.unit_label.trim() || 'unit',
+      min_order_quantity: Number(form.min_order_quantity) || 1,
+      order_multiple: Number(form.order_multiple) || 1,
+      max_order_quantity: form.max_order_quantity === '' ? null : Number(form.max_order_quantity),
+      pack_size: Number(form.pack_size) || 1,
+      inventory_count: form.inventory_count === '' ? null : Number(form.inventory_count),
+      track_inventory: form.track_inventory,
+      backorder_allowed: form.backorder_allowed,
+      allow_fractional: form.allow_fractional,
+      weight_grams: form.weight_grams === '' ? null : Number(form.weight_grams),
+      tax_class: form.tax_class.trim().toLowerCase() || 'standard',
+      tags: form.tags.split(',').map((t) => t.trim()).filter(Boolean),
+      gallery: form.gallery.split('\n').map((t) => t.trim()).filter(Boolean),
+      publish_at: fromLocalInput(form.publish_at),
+      unpublish_at: fromLocalInput(form.unpublish_at),
+      cost_price_minor: form.cost_price === '' ? null : majorToMinor(form.cost_price, currency),
+      pricing_mode: form.pricing_mode,
+      margin_percent: form.margin_percent === '' ? null : Number(form.margin_percent),
+      tier_mode: form.tier_mode,
+    };
+    setBusy(true);
+    try {
+      if (form.id) {
+        const res = await api('/api/admin/products', 'PATCH', { id: form.id, changes: payload });
+        toast('success', 'Product updated.');
+        await load();
+        if (res.product) setProduct(productToForm({ ...res.product, base_currency: currency }));
+      } else {
+        const res = await api('/api/admin/products', 'POST', payload);
+        toast('success', 'Product created.');
+        await load();
+        if (res.product) setProduct(productToForm(res.product));
+      }
+    } catch (e) {
+      toast('error', e instanceof Error ? e.message : 'Could not save product.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function deleteProduct(form: ProductForm) {
+    if (!form.id) return;
+    const ok = await confirm({
+      title: 'Delete this product?',
+      message: `“${form.title_en || form.slug}” will be permanently removed unless it appears in past orders — in that case it is archived instead.`,
+      confirmLabel: 'Delete product',
+      danger: true,
     });
-    setCatalog(null); setNewTier({ min_quantity: '', max_quantity: '', unit_price: '', variant_id: '' });
-    setNewVariant({ name_en: '', name_fr: '', sku: '', price_override: '' });
-    setNewFile({ title: '', storage_path: '', variant_id: '', access_days: '', max_downloads: '', version: 'v1' });
-  }
-
-  async function saveProduct(e: React.FormEvent) {
-    e.preventDefault();
-    if (!product) return;
+    if (!ok) return;
     setBusy(true);
     try {
-      const payload: any = {
-        slug: product.slug, sku: product.sku || null, title_en: product.title_en, title_fr: product.title_fr,
-        short_description_en: product.short_description_en, short_description_fr: product.short_description_fr,
-        description_en: product.description_en, description_fr: product.description_fr,
-        base_price_minor: majorToMinor(product.base_price, product.base_currency),
-        compare_at_price_minor: product.compare_at_price ? majorToMinor(product.compare_at_price, product.base_currency) : null,
-        base_currency: product.base_currency, product_type: product.product_type, status: product.status,
-        visible: product.visible, b2b_only: product.b2b_only, category_id: product.category_id || null,
-        supplier_id: product.supplier_id || null, image_url: product.image_url || null,
-        inventory_count: product.inventory_count === '' ? null : Number(product.inventory_count),
-        track_inventory: product.track_inventory, min_order_quantity: Number(product.min_order_quantity) || 1,
-        order_multiple: Number(product.order_multiple) || 1, pack_size: Number(product.pack_size) || 1, unit_label: product.unit_label || 'unit',
-      };
-      if (product.id) await api('/api/admin/products', 'PATCH', { id: product.id, changes: payload });
-      else await api('/api/admin/products', 'POST', payload);
-      setNotice(product.id ? 'Product updated.' : 'Product created.');
+      const res = await api('/api/admin/products', 'DELETE', { id: form.id });
+      toast('success', res.archived ? 'Product archived (it is referenced by orders).' : 'Product deleted.');
+      setProduct(null);
       await load();
-      if (product.id) {
-        setProduct({ ...product, ...payload, base_price_minor: payload.base_price_minor });
-        if (catalog) await loadCatalog(product.id);
-      } else {
-        setProduct(null);
-      }
-    } catch (e) { setError(e instanceof Error ? e.message : 'Could not save product.'); } finally { setBusy(false); }
+    } catch (e) {
+      toast('error', e instanceof Error ? e.message : 'Could not delete product.');
+    } finally {
+      setBusy(false);
+    }
   }
 
-  async function addCatalogItem(entity: 'variant' | 'tier' | 'file') {
-    if (!product?.id) return;
-    setBusy(true);
+  async function quickUpdateProduct(row: ProductRow, changes: Record<string, unknown>, successMessage: string) {
     try {
-      if (entity === 'tier') {
-        await api('/api/admin/catalog', 'POST', { entity, product_id: product.id, data: {
-          variant_id: newTier.variant_id || null, min_quantity: Number(newTier.min_quantity),
-          max_quantity: newTier.max_quantity === '' ? null : Number(newTier.max_quantity),
-          unit_price_minor: majorToMinor(newTier.unit_price, product.base_currency),
-        } });
-        setNewTier({ min_quantity: '', max_quantity: '', unit_price: '', variant_id: '' });
-        setNotice('Volume tier added.');
-      } else if (entity === 'variant') {
-        await api('/api/admin/catalog', 'POST', { entity, product_id: product.id, data: {
-          name_en: newVariant.name_en, name_fr: newVariant.name_fr, sku: newVariant.sku || null,
-          price_override_minor: newVariant.price_override === '' ? null : majorToMinor(newVariant.price_override, product.base_currency),
-        } });
-        setNewVariant({ name_en: '', name_fr: '', sku: '', price_override: '' });
-        setNotice('Variant added.');
-      } else {
-        await api('/api/admin/catalog', 'POST', { entity, product_id: product.id, data: {
-          title: newFile.title, storage_path: newFile.storage_path, variant_id: newFile.variant_id || null,
-          version: newFile.version || 'v1', access_days: newFile.access_days === '' ? null : Number(newFile.access_days),
-          max_downloads: newFile.max_downloads === '' ? null : Number(newFile.max_downloads),
-        } });
-        setNewFile({ title: '', storage_path: '', variant_id: '', access_days: '', max_downloads: '', version: 'v1' });
-        setNotice('Digital file attached.');
-      }
-      await loadCatalog(product.id);
-    } catch (e) { setError(e instanceof Error ? e.message : 'Could not add item.'); } finally { setBusy(false); }
-  }
-
-  async function removeCatalogItem(entity: 'variant' | 'tier' | 'file', id: string) {
-    if (!product?.id) return;
-    setBusy(true);
-    try { await api('/api/admin/catalog', 'DELETE', { entity, id }); await loadCatalog(product.id); }
-    catch (e) { setError(e instanceof Error ? e.message : 'Could not remove item.'); } finally { setBusy(false); }
+      await api('/api/admin/products', 'PATCH', { id: row.id, changes });
+      toast('success', successMessage);
+      await load();
+    } catch (e) {
+      toast('error', e instanceof Error ? e.message : 'Could not update product.');
+    }
   }
 
   async function updateOrder(id: string, changes: Record<string, unknown>) {
     setBusy(true);
-    try { await api('/api/admin/orders', 'PATCH', { id, ...changes }); setNotice('Order updated.'); await load(); }
-    catch (e) { setError(e instanceof Error ? e.message : 'Could not update order.'); } finally { setBusy(false); }
+    try {
+      await api('/api/admin/orders', 'PATCH', { id, ...changes });
+      toast('success', 'Order updated.');
+      await load();
+    } catch (e) {
+      toast('error', e instanceof Error ? e.message : 'Could not update order.');
+    } finally {
+      setBusy(false);
+    }
   }
 
-  async function saveCoupon(e: React.FormEvent) {
-    e.preventDefault();
-    if (!couponOpen) return;
+  async function saveSettings(keys: Array<keyof SettingsState>) {
+    const errs = validateSettings(settings);
+    if (Object.keys(errs).length) {
+      const first = keys.find((k) => errs[k]);
+      toast('error', errs[first || Object.keys(errs)[0]] || 'Check the highlighted settings.');
+      return;
+    }
+    setSettingsBusy(true);
+    try {
+      const payload = settingsPayload(settings, keys);
+      await api('/api/admin/settings', 'PUT', { settings: payload });
+      toast('success', 'Store settings saved.');
+      await load();
+    } catch (e) {
+      toast('error', e instanceof Error ? e.message : 'Could not save settings.');
+    } finally {
+      setSettingsBusy(false);
+    }
+  }
+
+  async function convertBaseCurrency(nextCurrency: string) {
+    const next = nextCurrency.trim().toUpperCase();
+    if (!/^[A-Z]{3}$/.test(next)) {
+      toast('error', 'Currency must be a three-letter ISO code (e.g. EUR).');
+      return;
+    }
+    if (next === settings.base_currency) return;
+    const ok = await confirm({
+      title: `Convert accounting currency to ${next}?`,
+      message: `Every product price, cost, shipping fee, free-shipping threshold and fixed-amount coupon will be converted from ${settings.base_currency} to ${next} at the current market rate, in one atomic operation. This cannot be undone automatically.`,
+      confirmLabel: `Convert to ${next}`,
+      danger: true,
+    });
+    if (!ok) return;
+    setConverting(true);
+    try {
+      const res = await api('/api/admin/settings', 'POST', { base_currency: next });
+      toast('success', `Accounting currency converted from ${res.previous_currency} to ${res.base_currency} at rate ${Number(res.rate).toFixed(4)}.`);
+      await load();
+    } catch (e) {
+      toast('error', e instanceof Error ? e.message : 'Could not convert the accounting currency.');
+    } finally {
+      setConverting(false);
+    }
+  }
+
+  async function saveCoupon(form: CouponForm) {
+    const baseCurrency = settings.base_currency;
+    const payload: Record<string, unknown> = {
+      description_en: form.description_en || '',
+      description_fr: form.description_fr || '',
+      kind: form.kind,
+      value: form.kind === 'percentage' ? Number(form.value) : majorToMinor(form.value, form.currency || baseCurrency),
+      currency: form.kind === 'fixed_amount' ? (form.currency || baseCurrency).toUpperCase() : null,
+      applies_to: form.applies_to,
+      product_types: form.product_types,
+      category_ids: form.category_ids,
+      product_ids: form.product_ids,
+      min_subtotal_minor: form.min_subtotal ? majorToMinor(form.min_subtotal, baseCurrency) : 0,
+      max_discount_minor: form.max_discount ? majorToMinor(form.max_discount, baseCurrency) : null,
+      stackable_with_tiers: form.stackable_with_tiers,
+      first_order_only: form.first_order_only,
+      max_redemptions: form.max_redemptions === '' ? null : Number(form.max_redemptions),
+      max_per_customer: form.max_per_customer === '' ? null : Number(form.max_per_customer),
+      starts_at: fromLocalInput(form.starts_at),
+      ends_at: fromLocalInput(form.ends_at),
+      active: form.active,
+    };
     setBusy(true);
     try {
-      const payload: any = {
-        description_en: couponOpen.description_en || '', description_fr: couponOpen.description_fr || '',
-        kind: couponOpen.kind, value: couponOpen.kind === 'percentage' ? Number(couponOpen.value) : majorToMinor(couponOpen.value, couponOpen.currency || settings.base_currency),
-        currency: couponOpen.kind === 'fixed_amount' ? (couponOpen.currency || settings.base_currency) : null,
-        applies_to: couponOpen.applies_to,
-        min_subtotal_minor: couponOpen.min_subtotal ? majorToMinor(couponOpen.min_subtotal, settings.base_currency) : 0,
-        max_discount_minor: couponOpen.max_discount ? majorToMinor(couponOpen.max_discount, settings.base_currency) : null,
-        stackable_with_tiers: couponOpen.stackable_with_tiers, first_order_only: couponOpen.first_order_only,
-        max_redemptions: couponOpen.max_redemptions === '' ? null : Number(couponOpen.max_redemptions),
-        max_per_customer: couponOpen.max_per_customer === '' ? null : Number(couponOpen.max_per_customer),
-        starts_at: couponOpen.starts_at || null, ends_at: couponOpen.ends_at || null, active: couponOpen.active,
-      };
-      if (couponOpen.id) {
-        await api('/api/admin/coupons', 'PATCH', { id: couponOpen.id, changes: payload });
-        setNotice('Coupon updated.');
+      if (form.id) {
+        await api('/api/admin/coupons', 'PATCH', { id: form.id, changes: payload });
+        toast('success', 'Coupon updated.');
       } else {
-        await api('/api/admin/coupons', 'POST', { ...payload, code: couponOpen.code });
-        setNotice('Coupon created.');
+        await api('/api/admin/coupons', 'POST', { ...payload, code: form.code.trim().toUpperCase() });
+        toast('success', 'Coupon created.');
       }
-      setCouponOpen(null); await load();
-    } catch (e) { setError(e instanceof Error ? e.message : 'Could not save coupon.'); } finally { setBusy(false); }
-  }
-
-  async function deleteCoupon(id: string) {
-    if (typeof window !== 'undefined' && !window.confirm('Delete this coupon?')) return;
-    setBusy(true);
-    try { await api('/api/admin/coupons', 'DELETE', { id }); setNotice('Coupon deleted.'); await load(); }
-    catch (e) { setError(e instanceof Error ? e.message : 'Could not delete coupon.'); } finally { setBusy(false); }
-  }
-
-  async function saveSettings(e: React.FormEvent) {
-    e.preventDefault();
-    const email = settings.store_contact_email.trim();
-    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
-      setError(`Public contact email “${email}” is not a valid address (expected name@domain.tld, no spaces).`);
-      return;
+      setCouponOpen(null);
+      await load();
+    } catch (e) {
+      toast('error', e instanceof Error ? e.message : 'Could not save coupon.');
+    } finally {
+      setBusy(false);
     }
-    if (!/^[A-Z]{2}$/.test(settings.store_country.trim().toUpperCase())) {
-      setError('Store country must be a two-letter ISO code (e.g. GB).');
-      return;
+  }
+
+  async function deleteCoupon(row: { id: string; code: string }) {
+    const ok = await confirm({ title: 'Delete this coupon?', message: `Coupon ${row.code} will be removed. Existing redemptions stay recorded.`, confirmLabel: 'Delete coupon', danger: true });
+    if (!ok) return;
+    setBusy(true);
+    try {
+      await api('/api/admin/coupons', 'DELETE', { id: row.id });
+      toast('success', 'Coupon deleted.');
+      await load();
+    } catch (e) {
+      toast('error', e instanceof Error ? e.message : 'Could not delete coupon.');
+    } finally {
+      setBusy(false);
     }
+  }
+
+  async function saveSupplier(form: SupplierForm) {
+    const regions = form.shipping_regions.split(/[\s,]+/).map((x) => x.trim().toUpperCase()).filter(Boolean);
+    const payload = {
+      name: form.name.trim(),
+      contact_email: form.contact_email.trim(),
+      shipping_regions: regions,
+      sla_days: form.sla_days === '' ? null : Number(form.sla_days),
+      api_secret_ref: form.api_secret_ref.trim(),
+      status: form.status,
+    };
     setBusy(true);
     try {
-      await api('/api/admin/settings', 'PUT', { settings: [
-        { key: 'base_currency', value: settings.base_currency.toUpperCase() },
-        { key: 'default_locale', value: settings.default_locale },
-        { key: 'fx_margin_percent', value: Number(settings.fx_margin_percent) },
-        { key: 'display_rounding', value: settings.display_rounding },
-        { key: 'quote_ttl_minutes', value: Number(settings.quote_ttl_minutes) },
-        { key: 'dropshipping_enabled', value: settings.dropshipping_enabled },
-        { key: 'coupons_stack_with_tiers', value: settings.coupons_stack_with_tiers },
-        { key: 'tax_mode', value: settings.tax_mode },
-        { key: 'store_country', value: settings.store_country.toUpperCase() },
-        { key: 'store_legal_name', value: settings.store_legal_name.trim() },
-        { key: 'store_company_number', value: settings.store_company_number.trim() },
-        { key: 'store_registered_address', value: settings.store_registered_address.trim() },
-        { key: 'store_vat_number', value: settings.store_vat_number.trim() },
-        { key: 'store_contact_email', value: settings.store_contact_email.trim() },
-      ] });
-      setNotice('Store settings saved.'); await load();
-    } catch (e) { setError(e instanceof Error ? e.message : 'Could not save settings.'); } finally { setBusy(false); }
+      if (form.id) {
+        await api('/api/admin/suppliers', 'PATCH', { id: form.id, ...payload });
+        toast('success', 'Supplier updated.');
+      } else {
+        await api('/api/admin/suppliers', 'POST', payload);
+        toast('success', 'Supplier added.');
+      }
+      setSupplierOpen(null);
+      await load();
+    } catch (e) {
+      toast('error', e instanceof Error ? e.message : 'Could not save supplier.');
+    } finally {
+      setBusy(false);
+    }
   }
 
-  async function addSupplier(e: React.FormEvent) {
-    e.preventDefault();
+  async function toggleSupplier(row: { id: string; name: string; status: string }) {
+    const next = row.status === 'active' ? 'paused' : 'active';
+    if (next === 'paused') {
+      const ok = await confirm({
+        title: `Pause ${row.name}?`,
+        message: 'Physical products and shipping zones that depend on this supplier will be deactivated so customers cannot order what cannot be fulfilled.',
+        confirmLabel: 'Pause supplier',
+      });
+      if (!ok) return;
+    }
+    try {
+      await api('/api/admin/suppliers', 'PATCH', { id: row.id, status: next });
+      toast('success', `Supplier ${next === 'active' ? 'activated' : 'paused'}.`);
+      await load();
+    } catch (e) {
+      toast('error', e instanceof Error ? e.message : 'Could not update supplier.');
+    }
+  }
+
+  async function saveShippingZone(form: ZoneForm) {
+    const baseCurrency = settings.base_currency;
+    const payload = {
+      supplier_id: form.supplier_id,
+      name: form.name.trim(),
+      country_codes: form.country_codes.split(/[\s,]+/).map((x) => x.trim().toUpperCase()).filter(Boolean),
+      amount_minor: majorToMinor(form.amount === '' ? 0 : form.amount, baseCurrency),
+      base_currency: baseCurrency,
+      free_shipping_threshold_minor: form.free_shipping_threshold === '' ? null : majorToMinor(form.free_shipping_threshold, baseCurrency),
+      min_delivery_days: Number(form.min_delivery_days),
+      max_delivery_days: Number(form.max_delivery_days),
+      active: form.active,
+      ...(form.id ? { id: form.id } : {}),
+    };
     setBusy(true);
     try {
-      await api('/api/admin/suppliers', 'POST', { ...supplier, shipping_regions: supplier.shipping_regions.split(',').map((x) => x.trim().toUpperCase()).filter(Boolean), sla_days: supplier.sla_days || null, status: 'active' });
-      setSupplier({ name: '', contact_email: '', shipping_regions: '', sla_days: '', api_secret_ref: '' });
-      setSupplierOpen(false); setNotice('Supplier saved.'); await load();
-    } catch (e) { setError(e instanceof Error ? e.message : 'Could not add supplier.'); } finally { setBusy(false); }
+      if (form.id) {
+        await api('/api/admin/shipping', 'PATCH', payload);
+        toast('success', 'Shipping rule updated.');
+      } else {
+        await api('/api/admin/shipping', 'POST', payload);
+        toast('success', 'Shipping rule created.');
+      }
+      setZoneOpen(null);
+      await load();
+    } catch (e) {
+      toast('error', e instanceof Error ? e.message : 'Could not save shipping rule.');
+    } finally {
+      setBusy(false);
+    }
   }
 
-  async function saveShippingZone(e: React.FormEvent) {
-    e.preventDefault();
-    if (!zone) return;
+  async function removeShippingZone(row: { id: string; name: string }) {
+    const ok = await confirm({ title: `Remove “${row.name}”?`, message: 'Customers shipping to these countries will need another active rule at checkout.', confirmLabel: 'Remove rule', danger: true });
+    if (!ok) return;
     setBusy(true);
     try {
-      const payload = {
-        ...zone,
-        country_codes: String(zone.country_codes).split(',').map((x: string) => x.trim().toUpperCase()).filter(Boolean),
-        amount_minor: majorToMinor(zone.amount, settings.base_currency),
-        base_currency: settings.base_currency,
-        free_shipping_threshold_minor: zone.free_shipping_threshold ? majorToMinor(zone.free_shipping_threshold, settings.base_currency) : null,
-      };
-      delete payload.amount; delete payload.free_shipping_threshold;
-      if (zone.id) await api('/api/admin/shipping', 'PATCH', payload);
-      else await api('/api/admin/shipping', 'POST', payload);
-      setZone(null); setZoneOpen(false); setNotice(zone.id ? 'Shipping rule updated.' : 'Shipping rule created.'); await load();
-    } catch (e) { setError(e instanceof Error ? e.message : 'Could not save shipping rule.'); } finally { setBusy(false); }
+      await api('/api/admin/shipping', 'DELETE', { id: row.id });
+      toast('success', 'Shipping rule removed.');
+      await load();
+    } catch (e) {
+      toast('error', e instanceof Error ? e.message : 'Could not remove shipping rule.');
+    } finally {
+      setBusy(false);
+    }
   }
 
-  async function removeShippingZone(id: string) {
-    try { await api('/api/admin/shipping', 'DELETE', { id }); setNotice('Shipping rule removed.'); await load(); }
-    catch (e) { setError(e instanceof Error ? e.message : 'Could not remove shipping rule.'); }
-  }
-
-  async function saveFulfillment(e: React.FormEvent) {
-    e.preventDefault();
-    if (!fulfillmentEdit) return;
+  async function saveFulfillment(form: FulfillmentForm) {
     setBusy(true);
-    try { await api('/api/admin/fulfillment', 'PATCH', fulfillmentEdit); setFulfillmentEdit(null); setNotice('Supplier fulfilment updated.'); await load(); }
-    catch (e) { setError(e instanceof Error ? e.message : 'Could not update fulfilment.'); } finally { setBusy(false); }
+    try {
+      await api('/api/admin/fulfillment', 'PATCH', {
+        id: form.id,
+        status: form.status,
+        supplier_order_ref: form.supplier_order_ref,
+        tracking_number: form.tracking_number,
+        tracking_url: form.tracking_url,
+        last_error: form.last_error,
+      });
+      setFulfillmentEdit(null);
+      toast('success', 'Supplier fulfilment updated.');
+      await load();
+    } catch (e) {
+      toast('error', e instanceof Error ? e.message : 'Could not update fulfilment.');
+    } finally {
+      setBusy(false);
+    }
   }
-
-  async function toggleSupplier(id: string, status: string) {
-    try { await api('/api/admin/suppliers', 'PATCH', { id, status: status === 'active' ? 'paused' : 'active' }); setNotice('Supplier status updated.'); await load(); }
-    catch (e) { setError(e instanceof Error ? e.message : 'Could not update supplier.'); }
-  }
-
-  const filtered = useMemo(
-    () => data?.products.filter((p: any) => `${p.title_en} ${p.title_fr} ${p.slug} ${p.sku || ''}`.toLowerCase().includes(query.toLowerCase())) ?? [],
-    [data, query],
-  );
-  const nav = [
-    ['overview', 'Overview', LayoutDashboard], ['products', 'Products', Package], ['orders', 'Orders', ClipboardList], ['messages', 'Messages', Inbox],
-    ['coupons', 'Coupons', Ticket], ['suppliers', 'Suppliers', Truck], ['shipping', 'Shipping', PackageCheck],
-    ['fulfillment', 'Fulfilment', Truck], ['settings', 'Store settings', Settings], ['security', 'Security', ShieldCheck],
-  ] as const;
 
   async function updateMessage(id: string, patch: { status?: string; adminNote?: string }) {
     try {
       const res = await api('/api/admin/contact-requests', 'PATCH', { id, ...patch });
-      setRequests((list) => list.map((r: any) => (r.id === id ? { ...r, ...res.request } : r)));
-      setMessageView((v: any) => (v && v.id === id ? { ...v, ...res.request } : v));
-      setNotice('Message updated.');
+      setRequests((list) => list.map((r) => (r.id === id ? { ...r, ...res.request } : r)));
       void load();
-    } catch (e: any) { setError(e.message || 'Could not update message.'); }
+    } catch (e) {
+      toast('error', e instanceof Error ? e.message : 'Could not update message.');
+    }
   }
+  async function updateMessageAndReload(id: string, patch: { status?: string; adminNote?: string }) {
+    await updateMessage(id, patch);
+    if (patch.status || patch.adminNote !== undefined) toast('success', 'Message updated.');
+  }
+
   async function deleteMessage(id: string) {
-    if (!window.confirm('Delete this message permanently?')) return;
+    const ok = await confirm({ title: 'Delete this message?', message: 'The contact request will be permanently removed.', confirmLabel: 'Delete message', danger: true });
+    if (!ok) return;
     try {
       await api('/api/admin/contact-requests', 'DELETE', { id });
-      setRequests((list) => list.filter((r: any) => r.id !== id));
-      setMessageView((v: any) => (v && v.id === id ? null : v));
-      setNotice('Message deleted.');
+      setRequests((list) => list.filter((r) => r.id !== id));
+      toast('success', 'Message deleted.');
       void load();
-    } catch (e: any) { setError(e.message || 'Could not delete message.'); }
+    } catch (e) {
+      toast('error', e instanceof Error ? e.message : 'Could not delete message.');
+    }
   }
-  function openMessage(r: any) {
-    setMessageView(r);
-    if (r.status === 'new') void updateMessage(r.id, { status: 'read' });
+
+  async function saveCategory(payload: { slug: string; name_en: string; name_fr: string; sort_order: number; active: boolean }, id?: string) {
+    try {
+      if (id) await api('/api/admin/categories', 'PATCH', { id, changes: payload });
+      else await api('/api/admin/categories', 'POST', payload);
+      toast('success', id ? 'Category updated.' : 'Category created.');
+      await load();
+    } catch (e) {
+      toast('error', e instanceof Error ? e.message : 'Could not save category.');
+      throw e;
+    }
   }
+
+  async function deleteCategory(row: { id: string; name_en: string }) {
+    const ok = await confirm({ title: `Delete “${row.name_en}”?`, message: 'Categories still used by products cannot be deleted.', confirmLabel: 'Delete category', danger: true });
+    if (!ok) return;
+    try {
+      await api('/api/admin/categories', 'DELETE', { id: row.id });
+      toast('success', 'Category deleted.');
+      await load();
+    } catch (e) {
+      toast('error', e instanceof Error ? e.message : 'Could not delete category.');
+    }
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Derived values                                                     */
+  /* ------------------------------------------------------------------ */
+
+  const dirtyKeys = useMemo(() => changedSettingKeys(settings, settingsBaseline), [settings, settingsBaseline]);
+  const dirty = dirtyKeys.length > 0;
+
+  const filteredProducts = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const list = data?.products ?? [];
+    if (!q) return list;
+    return list.filter((p) => `${p.title_en} ${p.title_fr} ${p.slug} ${p.sku || ''} ${(p.tags || []).join(' ')}`.toLowerCase().includes(q));
+  }, [data, query]);
+
+  const ctx: AdminCtx | null = useMemo(() => {
+    if (!data) return null;
+    return {
+      data,
+      settings,
+      api,
+      toast,
+      confirm,
+      reload,
+      reloadSettings,
+      go: selectTab,
+      uploadFile,
+      signOut,
+    };
+  }, [data, settings, api, toast, confirm, reload, reloadSettings, selectTab, uploadFile, signOut]);
+
+  /* ------------------------------------------------------------------ */
+  /* Login / MFA                                                        */
+  /* ------------------------------------------------------------------ */
 
   if (!data) {
     return (
-      <main className="admin-shell">
-        <section className="admin-login">
-          <a className="wordmark" href="/">assa<span>vendo</span><i>®</i></a>
-          {totp ? (
-            <>
-              <div className="admin-lock"><ShieldCheck size={22} /></div>
-              <p className="eyebrow">MULTI-FACTOR VERIFICATION</p>
-              <h1>Secure your admin access.</h1>
-              <p className="admin-lede">{totp.qr ? 'Scan this QR code in your authenticator app, then confirm with the current six-digit code.' : 'Enter the current code from your authenticator to continue.'}</p>
-              {totp.qr && <><div className="mfa-qr"><img src={totp.qr} alt="Authenticator enrollment QR code" /></div><div className="secret-box"><span>Manual setup key</span><code>{totp.secret}</code></div></>}
-              <form onSubmit={verifyMfa}>
-                <input className="otp-input" inputMode="numeric" autoComplete="one-time-code" maxLength={8} required placeholder="000 000" value={otp} onChange={(e) => setOtp(e.target.value)} style={{ width: '100%' }} />
-                <button className="admin-primary" disabled={busy}>{busy ? 'Verifying…' : 'Verify and continue'}<ArrowRight size={15} /></button>
-              </form>
-            </>
-          ) : (
-            <>
-              <div className="admin-lock"><LockKeyhole size={22} /></div>
-              <p className="eyebrow">STORE ADMINISTRATION</p>
-              <h1>Welcome back.</h1>
-              <p className="admin-lede">Sign in with your administrator account. A verified authenticator step is required.</p>
-              <form onSubmit={signIn}>
-                <label>Email<input type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} /></label>
-                <label>Password<input type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} /></label>
-                <button className="admin-primary" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}<ArrowRight size={15} /></button>
-              </form>
-            </>
-          )}
-          {error && <p className="admin-error" role="alert">{error}</p>}
-          <a className="back-store" href="/"><ArrowLeft size={13} style={{ display: 'inline', verticalAlign: '-2px' }} /> Back to storefront</a>
-        </section>
-      </main>
+      <div className="adm">
+        <main className="adm-login-shell">
+          <section className="adm-login-art">
+            <div>
+              <a className="adm-wordmark" href="/">assa<span>vendo</span>®</a>
+              <h2>Run the store from one calm, complete workspace.</h2>
+              <p>Catalogue, orders, supplier hand-offs, promotions and business rules — bilingual, auditable and built for the way you actually operate.</p>
+              <ul className="adm-login-points">
+                <li><Check size={16} aria-hidden="true" /> Order, payment and fulfilment statuses tracked independently</li>
+                <li><Check size={16} aria-hidden="true" /> Dual-language listings with volume tiers and digital files</li>
+                <li><Check size={16} aria-hidden="true" /> Two-step verification required for every administrator</li>
+              </ul>
+            </div>
+            <div className="adm-login-art-foot">Assavendo store administration · protected access</div>
+          </section>
+          <section className="adm-login-card-wrap">
+            <div className="adm-login-card">
+              <a className="adm-wordmark" href="/">assa<span>vendo</span>®</a>
+              {totp ? (
+                <>
+                  <div className="adm-login-lock"><ShieldCheck size={22} /></div>
+                  <div className="eyebrow">Multi-factor verification</div>
+                  <h1>Confirm it’s you.</h1>
+                  <p className="adm-lede">
+                    {totp.qr
+                      ? 'Scan this QR code in your authenticator app, then confirm with the current six-digit code.'
+                      : 'Enter the current six-digit code from your authenticator to continue.'}
+                  </p>
+                  {totp.qr && (
+                    <>
+                      <div className="adm-mfa-qr"><img src={totp.qr} alt="Authenticator enrollment QR code" /></div>
+                      <div className="adm-secret"><span>Manual setup key</span><code>{totp.secret}</code></div>
+                    </>
+                  )}
+                  <form className="adm-login-form" onSubmit={verifyMfa}>
+                    <div className="field"><label htmlFor="adm-otp">Six-digit code</label></div>
+                    <input id="adm-otp" className="adm-otp" inputMode="numeric" autoComplete="one-time-code" maxLength={8} required placeholder="000 000" value={otp} onChange={(e) => setOtp(e.target.value)} />
+                    <Btn type="submit" variant="primary" loading={busy} icon={<ArrowRight size={15} />}>{busy ? 'Verifying…' : 'Verify and continue'}</Btn>
+                  </form>
+                </>
+              ) : (
+                <>
+                  <div className="adm-login-lock"><LockKeyhole size={22} /></div>
+                  <div className="eyebrow">Store administration</div>
+                  <h1>Welcome back.</h1>
+                  <p className="adm-lede">Sign in with your administrator account. A verified authenticator step is required.</p>
+                  <form className="adm-login-form" onSubmit={signIn}>
+                    <div className="field">
+                      <label htmlFor="adm-email">Email</label>
+                      <input id="adm-email" className="input" type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} />
+                    </div>
+                    <div className="field">
+                      <label htmlFor="adm-password">Password</label>
+                      <input id="adm-password" className="input" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
+                    </div>
+                    <Btn type="submit" variant="primary" loading={busy} icon={!busy ? <ArrowRight size={15} /> : undefined}>{busy ? 'Signing in…' : 'Sign in'}</Btn>
+                  </form>
+                </>
+              )}
+              {error && <div style={{ marginTop: 12 }}><Alert kind="error">{error}</Alert></div>}
+              <a className="adm-back-store" href="/"><ArrowLeft size={13} aria-hidden="true" /> Back to storefront</a>
+              <div className="adm-login-foot">
+                <ShieldCheck size={14} aria-hidden="true" />
+                <span>Only accounts granted the administrator role can access this workspace. Sessions expire automatically.</span>
+              </div>
+            </div>
+          </section>
+        </main>
+      </div>
     );
   }
 
-  const paidRate = data.stats.revenueTotalBaseMinor;
+  const meta = TAB_META[tab];
+  const paidOrders = (data.orders ?? []) as OrderRow[];
+  const pendingFulfilment = paidOrders.filter((o) => o.payment_status === 'paid' && (o.fulfillment_status === 'unfulfilled' || o.fulfillment_status === 'partial')).length;
+  const newMessages = requests.filter((r) => r.status === 'new').length;
+
   return (
-    <main className="admin-app">
-      <aside className="admin-sidebar">
-        <a className="wordmark" href="/">assa<span>vendo</span><i>®</i></a>
-        <p className="admin-side-caption">STORE WORKSPACE</p>
-        <nav>
-          {nav.map(([id, label, Icon]) => (
-            <button key={id} className={'admin-nav' + (tab === id ? ' active' : '')} onClick={() => setTab(id)}>
-              <Icon size={16} /> {label}
-              {id === 'orders' && data.orders.filter((o: any) => o.payment_status === 'paid' && o.fulfillment_status === 'unfulfilled').length > 0 && (
-                <span className="nav-count">{data.orders.filter((o: any) => o.payment_status === 'paid' && o.fulfillment_status === 'unfulfilled').length}</span>
-              )}
-              {id === 'messages' && requests.filter((r: any) => r.status === 'new').length > 0 && (
-                <span className="nav-count">{requests.filter((r: any) => r.status === 'new').length}</span>
-              )}
-            </button>
-          ))}
-        </nav>
-        <div className="admin-sidebar-bottom">
-          <div className="admin-user">
-            <div className="admin-avatar">{(userEmail || 'A').slice(0, 1).toUpperCase()}</div>
-            <div><b>{userEmail}</b><span>Administrator</span></div>
-          </div>
-          <button className="admin-nav" onClick={signOut}><LogOut size={17} /> Sign out</button>
-          <a href="/" className="store-link"><ArrowLeft size={14} /> View storefront</a>
-        </div>
-      </aside>
-      <section className="admin-main">
-        <header className="admin-topbar">
-          <div><span className="admin-mobile-mark">ASSAVENDO /</span><span className="admin-crumb">{nav.find((x) => x[0] === tab)?.[1]}</span></div>
-          <div className="admin-top-actions">
-            <span className="online-dot" /> Store workspace
-            <button onClick={() => void load()} aria-label="Refresh dashboard"><RefreshCw size={16} /></button>
-            <button className="admin-mobile-out" onClick={signOut}><LogOut size={16} /></button>
-          </div>
-        </header>
-        <div className="admin-content">
-          {error && <div className="admin-alert" role="alert">{error}<button onClick={() => setError('')}><X size={15} /></button></div>}
-          {notice && <div className="admin-success"><Check size={15} />{notice}<button onClick={() => setNotice('')}><X size={15} /></button></div>}
+    <AdminContext.Provider value={ctx}>
+      <div className="adm">
+        <div className="adm-app">
+          {drawerOpen && <div className="adm-sidebar-backdrop" onClick={() => setDrawerOpen(false)} aria-hidden="true" />}
+          <aside className={`adm-sidebar${drawerOpen ? ' open' : ''}`} id="adm-sidebar" aria-label="Administration navigation">
+            <div className="adm-side-head">
+              <a className="adm-wordmark" href="/">assa<span>vendo</span>®</a>
+              <button type="button" className="adm-side-close" onClick={() => setDrawerOpen(false)} aria-label="Close navigation">
+                <X size={20} />
+              </button>
+            </div>
+            {NAV_GROUPS.map((group) => (
+              <div key={group.label}>
+                <div className="adm-nav-group-title">{group.label}</div>
+                <nav className="adm-nav-group" aria-label={group.label}>
+                  {group.items.map(([id, label, Icon]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      className={`adm-nav-btn${tab === id ? ' active' : ''}`}
+                      onClick={() => selectTab(id)}
+                      aria-current={tab === id ? 'page' : undefined}
+                    >
+                      <Icon size={17} aria-hidden="true" />
+                      {label}
+                      {id === 'orders' && pendingFulfilment > 0 && <span className="adm-nav-count">{pendingFulfilment}</span>}
+                      {id === 'messages' && newMessages > 0 && <span className="adm-nav-count">{newMessages}</span>}
+                    </button>
+                  ))}
+                </nav>
+              </div>
+            ))}
+            <div className="adm-side-foot">
+              <div className="adm-side-user">
+                <div className="adm-avatar">{(userEmail || 'A').slice(0, 1).toUpperCase()}</div>
+                <div><b>{userEmail || 'Administrator'}</b><span>Administrator</span></div>
+              </div>
+              <button type="button" className="adm-side-link" onClick={() => void signOut()} style={{ width: '100%' }}>
+                <LogOut size={16} aria-hidden="true" /> Sign out
+              </button>
+              <a href="/" className="adm-side-link"><ArrowLeft size={15} aria-hidden="true" /> View storefront</a>
+            </div>
+          </aside>
 
-          {tab === 'overview' && (
-            <>
-              <div className="admin-heading">
-                <div><div className="eyebrow">STORE OVERVIEW</div><h1>Your store, at a glance.</h1><p>Live figures from verified orders and the catalogue.</p></div>
-                <button className="admin-secondary" onClick={() => void load()}><RefreshCw size={15} /> Refresh</button>
+          <section className="adm-main">
+            <header className="adm-topbar">
+              <button
+                type="button"
+                className="adm-top-btn adm-menu-btn"
+                onClick={() => setDrawerOpen((v) => !v)}
+                aria-label="Open navigation"
+                aria-expanded={drawerOpen}
+                aria-controls="adm-sidebar"
+              >
+                <Menu size={19} />
+              </button>
+              <div className="adm-topbar-title">
+                <b>{meta.title}</b>
+                <span>{meta.eyebrow}</span>
               </div>
-              <div className="stat-grid">
-                <div className="stat-card"><div className="stat-title">PAID REVENUE (30D) <Globe2 size={16} /></div><strong>{formatMoney(data.stats.revenue30BaseMinor, settings.base_currency)}</strong><span>confirmed payments, base currency</span></div>
-                <div className="stat-card"><div className="stat-title">PAID ORDERS <ClipboardList size={16} /></div><strong>{data.stats.paidOrders}</strong><span>of {data.stats.orders} orders total</span></div>
-                <div className="stat-card"><div className="stat-title">PRODUCTS <Package size={16} /></div><strong>{data.stats.products}</strong><span>{data.products.filter((p: any) => p.status === 'published').length} published</span></div>
-                <div className="stat-card"><div className="stat-title">CUSTOMERS <Users size={16} /></div><strong>{data.stats.customers}</strong><span>registered profiles</span></div>
+              <div className="adm-top-actions">
+                <span className="adm-live"><i aria-hidden="true" /> Store workspace</span>
+                <button type="button" className="adm-top-btn" onClick={() => void reload()} aria-label="Refresh dashboard" title="Refresh dashboard">
+                  <RefreshCw size={17} className={loading ? 'spin' : ''} />
+                </button>
+                <button type="button" className="adm-top-btn" onClick={() => void signOut()} aria-label="Sign out" title="Sign out">
+                  <LogOut size={17} />
+                </button>
               </div>
-              <div className="admin-two-col">
-                <section className="admin-card">
-                  <div className="admin-card-head"><div><h2>Recent orders</h2><p>The latest checkout activity.</p></div><button className="admin-text-btn" onClick={() => setTab('orders')}>All orders <ArrowRight size={14} /></button></div>
-                  {data.orders.slice(0, 6).length ? data.orders.slice(0, 6).map((o: any) => (
-                    <div className="recent-order" key={o.id}>
-                      <div><b>{o.order_number || '#' + o.id.slice(0, 8).toUpperCase()}</b><span>{new Date(o.created_at).toLocaleDateString()} {o.customer_email ? `· ${o.customer_email}` : ''}</span></div>
-                      <span className={'status-chip ' + o.payment_status}>{o.payment_status}</span>
-                      <strong>{formatMoney(o.display_total_minor ?? o.total_minor, o.display_currency || o.base_currency)}</strong>
-                    </div>
-                  )) : <div className="admin-empty"><ClipboardList size={20} /><b>No orders yet</b><span>Confirmed purchases will appear here.</span></div>}
-                </section>
-                <section className="admin-card setup-card">
-                  <div className="admin-card-head"><div><h2>Readiness checklist</h2><p>Key items before taking live orders.</p></div><ShieldCheck size={18} /></div>
-                  <div className="setup-check">
-                    <span className={data.stats.products ? 'check-ok' : 'check-pending'}>{data.stats.products ? <Check size={13} /> : <Globe2 size={13} />}</span>
-                    <div><b>{data.stats.products ? 'Catalogue populated' : 'Add your first product'}</b><span>{data.stats.products ? `${data.products.filter((p: any) => p.status === 'published').length} items published.` : 'The storefront stays empty until products are published.'}</span></div>
-                    {!data.stats.products && <button onClick={() => { openProduct({ ...initialProduct }); setTab('products'); }}>Add</button>}
-                  </div>
-                  <div className="setup-check">
-                    <span className={data.suppliers.some((s: any) => s.status === 'active') ? 'check-ok' : 'check-pending'}>{data.suppliers.some((s: any) => s.status === 'active') ? <Check size={13} /> : <Truck size={13} />}</span>
-                    <div><b>Active fulfilment supplier</b><span>{data.suppliers.some((s: any) => s.status === 'active') ? 'Physical orders can be routed.' : 'Required before publishing physical products.'}</span></div>
-                  </div>
-                  <div className="setup-check">
-                    <span className={data.orders.some((o: any) => o.payment_status === 'paid') ? 'check-ok' : 'check-pending'}>{data.orders.some((o: any) => o.payment_status === 'paid') ? <Check size={13} /> : <LockKeyhole size={13} />}</span>
-                    <div><b>Payments confirmed</b><span>{data.orders.some((o: any) => o.payment_status === 'paid') ? 'Stripe webhook is delivering paid orders.' : 'Configure Stripe keys and the signed webhook.'}</span></div>
-                  </div>
-                </section>
-              </div>
-            </>
-          )}
+            </header>
 
-          {tab === 'products' && (
-            <>
-              <div className="admin-heading">
-                <div><div className="eyebrow">CATALOG MANAGEMENT</div><h1>Products</h1><p>Create and manage bilingual products, services and digital goods.</p></div>
-                <button className="admin-primary compact" onClick={() => openProduct({ ...initialProduct })}><Plus size={16} /> Add product</button>
-              </div>
-              <div className="table-toolbar">
-                <div className="admin-search"><Search size={16} /><input placeholder="Search products…" value={query} onChange={(e) => setQuery(e.target.value)} /></div>
-                <span>{filtered.length} items</span>
-              </div>
-              <div className="admin-table-wrap">
-                <table className="admin-table">
-                  <thead><tr><th>PRODUCT</th><th>TYPE</th><th>BASE PRICE</th><th>STOCK</th><th>STATUS</th><th></th></tr></thead>
-                  <tbody>
-                    {filtered.map((p: any) => (
-                      <tr key={p.id}>
-                        <td><b>{p.title_en}</b><small>{p.title_fr} · /{p.slug}{p.sku ? ` · ${p.sku}` : ''}</small></td>
-                        <td><span className="type-pill">{String(p.product_type || p.kind).replaceAll('_', ' ')}</span>{p.b2b_only && <small>B2B only</small>}</td>
-                        <td>{formatMoney(p.base_price_minor, p.base_currency)}</td>
-                        <td>{p.track_inventory ? (p.inventory_count ?? 0) : '∞'}</td>
-                        <td><span className={'status-chip ' + p.status}>{p.status.replaceAll('_', ' ')}</span></td>
-                        <td><button className="row-action" onClick={() => openProduct(p)}>Edit</button></td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                {filtered.length === 0 && <div className="admin-empty"><Package size={20} /><b>Your catalogue is ready for its first listing.</b><span>Add a real product or service; no sample listings are preloaded.</span></div>}
-              </div>
-            </>
-          )}
-
-          {tab === 'orders' && (
-            <>
-              <div className="admin-heading"><div><div className="eyebrow">ORDERS & CUSTOMER CARE</div><h1>Orders</h1><p>Payment, fulfilment and order statuses are tracked separately. Paid orders come from verified Stripe webhooks.</p></div></div>
-              <div className="admin-table-wrap">
-                <table className="admin-table">
-                  <thead><tr><th>ORDER</th><th>DATE</th><th>AMOUNT</th><th>SHIP TO</th><th>PAYMENT</th><th>FULFILMENT</th><th>STATUS</th></tr></thead>
-                  <tbody>
-                    {data.orders.map((o: any) => (
-                      <tr key={o.id}>
-                        <td><b>{o.order_number || '#' + o.id.slice(0, 8).toUpperCase()}</b><small>{o.customer_email || '—'}{o.locale ? ` · ${o.locale}` : ''}</small></td>
-                        <td>{new Date(o.created_at).toLocaleString()}</td>
-                        <td>{formatMoney(o.display_total_minor ?? o.total_minor, o.display_currency || o.base_currency)}</td>
-                        <td>{o.shipping_country || '—'}{Number(o.shipping_total_minor) ? ` · ${formatMoney(o.shipping_total_minor, o.base_currency)}` : ''}</td>
-                        <td><span className={'status-chip ' + o.payment_status}>{o.payment_status}</span></td>
-                        <td><select className="order-select" value={o.fulfillment_status} onChange={(e) => void updateOrder(o.id, { fulfillmentStatus: e.target.value })} disabled={busy}>{FULFILLMENT_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}</select></td>
-                        <td><select className="order-select" value={o.status} onChange={(e) => void updateOrder(o.id, { status: e.target.value })} disabled={busy}>{ORDER_STATUSES.filter((s) => s !== 'paid' || o.payment_status === 'paid').map((s) => <option key={s} value={s}>{s}</option>)}</select></td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                {!data.orders.length && <div className="admin-empty"><ClipboardList size={20} /><b>No orders recorded</b><span>Orders will appear after the verified checkout webhook is configured.</span></div>}
-              </div>
-            </>
-          )}
-
-          {tab === 'messages' && (
-            <>
-              <div className="admin-heading"><div><div className="eyebrow">DIAGNOSTIC CONTACT REQUESTS</div><h1>Messages</h1><p>Requests sent from the problem pages, the test results and the contact page. Each one carries the problem or the tool that triggered it.</p></div></div>
-              <div className="admin-table-wrap">
-                <table className="admin-table">
-                  <thead><tr><th>FROM</th><th>DATE</th><th>TOPIC</th><th>REFERENCE</th><th>STATUS</th><th>ACTIONS</th></tr></thead>
-                  <tbody>
-                    {requests.map((r: any) => (
-                      <tr key={r.id}>
-                        <td><b>{r.name}</b><small>{r.email}{r.phone ? ` · ${r.phone}` : ''}</small></td>
-                        <td>{new Date(r.created_at).toLocaleString()}<small>{r.locale.toUpperCase()} · {r.source}</small></td>
-                        <td><b>{r.problem_title || r.message.slice(0, 60)}</b><small>{r.message.slice(0, 100)}</small></td>
-                        <td>{r.problem_slug ? <small>problem: {r.problem_slug}</small> : <small>—</small>}{r.test_tool ? <small>test: {r.test_tool}{r.test_target ? ` · ${r.test_target}` : ''}</small> : null}</td>
-                        <td><select className="order-select" value={r.status} onChange={(e) => void updateMessage(r.id, { status: e.target.value })} disabled={busy}>{['new', 'read', 'answered', 'archived'].map((st) => <option key={st} value={st}>{st}</option>)}</select></td>
-                        <td><div className="admin-row-actions"><button className="admin-text-btn" onClick={() => openMessage(r)}><Mail size={14} /> Open</button><button className="admin-text-btn danger" onClick={() => void deleteMessage(r.id)}><Trash2 size={14} /></button></div></td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                {!requests.length && <div className="admin-empty"><Inbox size={20} /><b>No contact requests yet</b><span>Requests sent from the diagnostic problems, the test results and the contact page will appear here.</span></div>}
-              </div>
-              {messageView && (
-                <div className="admin-card">
-                  <div className="admin-card-head"><div><h2>{messageView.name} · {messageView.email}</h2><p>{new Date(messageView.created_at).toLocaleString()} · {messageView.locale.toUpperCase()} · {messageView.source}</p></div><button className="admin-text-btn" onClick={() => setMessageView(null)}><X size={14} /> Close</button></div>
-                  {(messageView.problem_slug || messageView.test_tool) && (
-                    <p className="admin-muted">Reference: {messageView.problem_slug ? `problem ${messageView.problem_slug}` : ''} {messageView.test_tool ? `test ${messageView.test_tool}${messageView.test_target ? ` on ${messageView.test_target}` : ''}` : ''}</p>
-                  )}
-                  {messageView.website && <p className="admin-muted">Website: {messageView.website}</p>}
-                  <p className="admin-message-body">{messageView.message}</p>
-                  <div className="admin-row-actions">
-                    <a className="admin-secondary" href={`mailto:${messageView.email}?subject=${encodeURIComponent('Re: your Assavendo diagnostic request')}`}>Reply by email</a>
-                    <select className="order-select" value={messageView.status} onChange={(e) => void updateMessage(messageView.id, { status: e.target.value })}>{['new', 'read', 'answered', 'archived'].map((st) => <option key={st} value={st}>{st}</option>)}</select>
-                  </div>
-                  <label>Internal note (not visible to the visitor)<textarea rows={3} defaultValue={messageView.admin_note || ''} onBlur={(e) => { if (e.target.value !== (messageView.admin_note || '')) void updateMessage(messageView.id, { adminNote: e.target.value }); }} /></label>
+            <div className="adm-content">
+              {loading && !data && <Alert kind="info">Loading store data…</Alert>}
+              {error && (
+                <div style={{ marginBottom: 14 }}>
+                  <Alert kind="error">
+                    {error}
+                    <button type="button" onClick={() => setError('')} style={{ marginLeft: 8, textDecoration: 'underline' }}>Dismiss</button>
+                  </Alert>
                 </div>
               )}
-            </>
-          )}
 
-          {tab === 'coupons' && (
-            <>
-              <div className="admin-heading">
-                <div><div className="eyebrow">PROMOTIONS</div><h1>Coupons</h1><p>Percentage or fixed-amount discounts, scoped to products, categories or product types.</p></div>
-                <button className="admin-primary compact" onClick={() => setCouponOpen({ ...emptyCoupon })}><Plus size={16} /> Add coupon</button>
-              </div>
-              <div className="admin-table-wrap">
-                <table className="admin-table">
-                  <thead><tr><th>CODE</th><th>DISCOUNT</th><th>SCOPE</th><th>LIMITS</th><th>PERIOD</th><th>STATUS</th><th></th></tr></thead>
-                  <tbody>
-                    {data.coupons.map((c: any) => (
-                      <tr key={c.id}>
-                        <td><b>{c.code}</b><small>{c.description_fr || c.description_en || '—'}</small></td>
-                        <td>{c.kind === 'percentage' ? `${Number(c.value)}%` : formatMoney(c.value, c.currency || settings.base_currency)}</td>
-                        <td>{c.applies_to === 'all' ? 'All products' : c.applies_to.replaceAll('_', ' ')}</td>
-                        <td>{c.max_redemptions ? `${c.max_redemptions} max` : '—'}{c.first_order_only ? ' · first order' : ''}</td>
-                        <td>{c.starts_at ? new Date(c.starts_at).toLocaleDateString() : '…'} → {c.ends_at ? new Date(c.ends_at).toLocaleDateString() : '∞'}</td>
-                        <td><span className={'status-chip ' + (c.active ? 'active' : 'draft')}>{c.active ? 'Active' : 'Disabled'}</span></td>
-                        <td>
-                          <button className="row-action" onClick={() => setCouponOpen({
-                            id: c.id, code: c.code, description_en: c.description_en || '', description_fr: c.description_fr || '',
-                            kind: c.kind, value: String(c.kind === 'percentage' ? c.value : minorToMajor(c.value, c.currency || settings.base_currency)),
-                            currency: c.currency || '', applies_to: c.applies_to,
-                            min_subtotal: c.min_subtotal_minor ? String(minorToMajor(c.min_subtotal_minor, settings.base_currency)) : '',
-                            max_discount: c.max_discount_minor ? String(minorToMajor(c.max_discount_minor, settings.base_currency)) : '',
-                            stackable_with_tiers: c.stackable_with_tiers === true, first_order_only: c.first_order_only === true,
-                            max_redemptions: c.max_redemptions ?? '', max_per_customer: c.max_per_customer ?? '',
-                            starts_at: c.starts_at ? c.starts_at.slice(0, 16) : '', ends_at: c.ends_at ? c.ends_at.slice(0, 16) : '', active: c.active,
-                          })}>Edit</button>
-                          <button className="row-action" onClick={() => void deleteCoupon(c.id)}>Delete</button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                {!data.coupons.length && <div className="admin-empty"><Ticket size={20} /><b>No coupons yet</b><span>Create a promo code to offer a discount at checkout.</span></div>}
-              </div>
-            </>
-          )}
-
-          {tab === 'suppliers' && (
-            <>
-              <div className="admin-heading">
-                <div><div className="eyebrow">PARTNER NETWORK</div><h1>Suppliers</h1><p>Record suppliers and the regions they can fulfil to.</p></div>
-                <button className="admin-primary compact" onClick={() => setSupplierOpen(true)}><Plus size={16} /> Add supplier</button>
-              </div>
-              <div className="admin-table-wrap">
-                <table className="admin-table">
-                  <thead><tr><th>SUPPLIER</th><th>CONTACT</th><th>REGIONS</th><th>SLA</th><th>STATUS</th><th></th></tr></thead>
-                  <tbody>
-                    {data.suppliers.map((s: any) => (
-                      <tr key={s.id}>
-                        <td><b>{s.name}</b><small>Secret reference: configured server-side only</small></td>
-                        <td>{s.contact_email || '—'}</td>
-                        <td>{Array.isArray(s.shipping_regions) ? s.shipping_regions.join(', ') || '—' : '—'}</td>
-                        <td>{s.sla_days ? `${s.sla_days} days` : '—'}</td>
-                        <td><span className={'status-chip ' + s.status}>{s.status}</span></td>
-                        <td><button className="row-action" onClick={() => void toggleSupplier(s.id, s.status)}>{s.status === 'active' ? 'Pause' : 'Activate'}</button></td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                {!data.suppliers.length && <div className="admin-empty"><Truck size={20} /><b>No suppliers added</b><span>Add a vetted supplier; integration secrets stay outside the database.</span></div>}
-              </div>
-            </>
-          )}
-
-          {tab === 'fulfillment' && (
-            <>
-              <div className="admin-heading">
-                <div><div className="eyebrow">DROP-SHIP OPERATIONS</div><h1>Supplier fulfilment</h1><p>Paid physical order items are grouped into supplier jobs; update references and tracking as they progress.</p></div>
-                <button className="admin-secondary" onClick={() => void load()}><RefreshCw size={15} /> Refresh</button>
-              </div>
-              <div className="settings-warning"><Truck size={16} /> This queue creates an auditable hand-off. Automatic submission to supplier APIs is not enabled until a supplier adapter and credentials are verified.</div>
-              <div className="admin-table-wrap">
-                <table className="admin-table">
-                  <thead><tr><th>ORDER / DESTINATION</th><th>SUPPLIER</th><th>ITEMS</th><th>STATUS</th><th>TRACKING</th><th></th></tr></thead>
-                  <tbody>
-                    {data.fulfillments.map((f: any) => (
-                      <tr key={f.id}>
-                        <td><b>{f.orders?.order_number || '#' + f.order_id.slice(0, 8).toUpperCase()}</b><small>{f.orders?.shipping_country || '—'} · {new Date(f.created_at).toLocaleDateString()}</small></td>
-                        <td>{f.suppliers?.name || 'Supplier'}</td>
-                        <td>{(f.items_snapshot || []).map((x: any) => `${x.title} ×${x.quantity}`).join(', ')}</td>
-                        <td><span className={'status-chip ' + f.status}>{f.status}</span></td>
-                        <td>{f.tracking_url ? <a href={f.tracking_url} target="_blank" rel="noreferrer">{f.tracking_number || 'Track shipment'}</a> : f.tracking_number || '—'}</td>
-                        <td><button className="row-action" onClick={() => setFulfillmentEdit({ ...f, last_error: f.last_error || '' })}>Update</button></td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                {!data.fulfillments.length && <div className="admin-empty"><Truck size={20} /><b>No supplier jobs yet</b><span>Verified paid physical orders will be queued here.</span></div>}
-              </div>
-            </>
-          )}
-
-          {tab === 'shipping' && (
-            <>
-              <div className="admin-heading">
-                <div><div className="eyebrow">FULFILMENT POLICIES</div><h1>Shipping zones</h1><p>Set a supplier-specific price and delivery window for each destination zone.</p></div>
-                <button className="admin-primary compact" disabled={!data.suppliers.some((s: any) => s.status === 'active')} onClick={() => { setZone({ name: '', supplier_id: data.suppliers.find((s: any) => s.status === 'active')?.id || '', country_codes: 'FR, BE', amount: '', free_shipping_threshold: '', min_delivery_days: 3, max_delivery_days: 10, active: true }); setZoneOpen(true); }}><Plus size={16} /> Add zone</button>
-              </div>
-              <div className="settings-warning"><Truck size={16} /> Rules are stored in the accounting currency. Countries without an active matching rule are rejected at physical checkout.</div>
-              <div className="admin-table-wrap">
-                <table className="admin-table">
-                  <thead><tr><th>ZONE</th><th>SUPPLIER</th><th>COUNTRIES</th><th>RATE</th><th>DELIVERY</th><th>STATUS</th><th></th></tr></thead>
-                  <tbody>
-                    {data.shippingZones.map((z: any) => (
-                      <tr key={z.id}>
-                        <td><b>{z.name}</b></td>
-                        <td>{data.suppliers.find((s: any) => s.id === z.supplier_id)?.name || 'Unknown supplier'}</td>
-                        <td>{(z.country_codes || []).join(', ')}</td>
-                        <td>{formatMoney(z.amount_minor, z.base_currency)}{z.free_shipping_threshold_minor ? <small>Free from {formatMoney(z.free_shipping_threshold_minor, z.base_currency)}</small> : null}</td>
-                        <td>{z.min_delivery_days}–{z.max_delivery_days} days</td>
-                        <td><span className={'status-chip ' + (z.active ? 'active' : 'draft')}>{z.active ? 'Active' : 'Draft'}</span></td>
-                        <td>
-                          <button className="row-action" onClick={() => { setZone({ ...z, country_codes: (z.country_codes || []).join(', '), amount: minorToMajor(z.amount_minor, z.base_currency).toFixed(2), free_shipping_threshold: z.free_shipping_threshold_minor ? minorToMajor(z.free_shipping_threshold_minor, z.base_currency).toFixed(2) : '' }); setZoneOpen(true); }}>Edit</button>
-                          <button className="row-action" onClick={() => void removeShippingZone(z.id)}>Delete</button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                {!data.shippingZones.length && <div className="admin-empty"><Truck size={20} /><b>No shipping zones configured</b><span>Add a supplier and destination zone before accepting physical orders.</span></div>}
-              </div>
-            </>
-          )}
-
-          {tab === 'settings' && (
-            <>
-              <div className="admin-heading"><div><div className="eyebrow">BUSINESS RULES</div><h1>Store settings</h1><p>Foundational defaults for pricing, display and fulfilment.</p></div></div>
-              <form className="settings-form admin-card" onSubmit={saveSettings}>
-                <div className="settings-row"><div><b>Accounting base currency</b><span>All catalog prices are stored as minor units in this currency. Changes require care: existing products keep their own currency.</span></div><label><input value={settings.base_currency} maxLength={3} onChange={(e) => setSettings({ ...settings, base_currency: e.target.value.toUpperCase() })} /><small>ISO 4217</small></label></div>
-                <div className="settings-row"><div><b>Default locale</b><span>Used when no language preference is detected.</span></div><label><select value={settings.default_locale} onChange={(e) => setSettings({ ...settings, default_locale: e.target.value })} style={{ height: 34 }}><option value="fr">Français</option><option value="en">English</option></select></label></div>
-                <div className="settings-row"><div><b>FX margin (%)</b><span>Applied on top of the market rate for display conversion. Accounting stays in base currency.</span></div><label><input type="number" min="0" max="50" step="0.1" value={settings.fx_margin_percent} onChange={(e) => setSettings({ ...settings, fx_margin_percent: e.target.value })} /><small>%</small></label></div>
-                <div className="settings-row"><div><b>Display rounding</b><span>Cosmetic rounding of converted display prices only; charged amounts remain traceable.</span></div><label><select value={settings.display_rounding} onChange={(e) => setSettings({ ...settings, display_rounding: e.target.value })} style={{ height: 34 }}><option value="none">None</option><option value="nearest_unit">Nearest unit</option><option value="ending_99">Ending .99</option></select></label></div>
-                <div className="settings-row"><div><b>Quote validity (minutes)</b><span>How long a price quote is locked during checkout.</span></div><label><input type="number" min="1" max="120" step="1" value={settings.quote_ttl_minutes} onChange={(e) => setSettings({ ...settings, quote_ttl_minutes: e.target.value })} /><small>min</small></label></div>
-                <div className="settings-row"><div><b>Coupons stack with volume tiers</b><span>When disabled, coupons are refused on lines that already received a tier discount.</span></div><label className="switch-label"><input type="checkbox" checked={settings.coupons_stack_with_tiers} onChange={(e) => setSettings({ ...settings, coupons_stack_with_tiers: e.target.checked })} /><span>{settings.coupons_stack_with_tiers ? 'Enabled' : 'Disabled'}</span></label></div>
-                <div className="settings-row"><div><b>Allow dropshipping</b><span>Keep disabled until a supplier integration, shipping rules and returns process are tested.</span></div><label className="switch-label"><input type="checkbox" checked={settings.dropshipping_enabled} onChange={(e) => setSettings({ ...settings, dropshipping_enabled: e.target.checked })} /><span>{settings.dropshipping_enabled ? 'Enabled' : 'Disabled'}</span></label></div>
-                <div className="settings-row"><div><b>Store operator (legal identity)</b><span>Published on the legal pages and invoices. Required before opening sales: UK company name, Companies House number, registered office and VAT number if applicable.</span></div></div>
-                <div className="settings-row"><div><b>Legal name</b><span>Registered company or sole trader name.</span></div><label><input style={{ width: 240 }} maxLength={200} value={settings.store_legal_name} onChange={(e) => setSettings({ ...settings, store_legal_name: e.target.value })} /></label></div>
-                <div className="settings-row"><div><b>Company number</b><span>Companies House registration number.</span></div><label><input style={{ width: 240 }} maxLength={40} value={settings.store_company_number} onChange={(e) => setSettings({ ...settings, store_company_number: e.target.value })} /></label></div>
-                <div className="settings-row"><div><b>Registered address</b><span>Registered office address shown in legal notices.</span></div><label><input style={{ width: 240 }} maxLength={400} value={settings.store_registered_address} onChange={(e) => setSettings({ ...settings, store_registered_address: e.target.value })} /></label></div>
-                <div className="settings-row"><div><b>VAT number</b><span>Optional; displayed when provided.</span></div><label><input style={{ width: 240 }} maxLength={40} value={settings.store_vat_number} onChange={(e) => setSettings({ ...settings, store_vat_number: e.target.value })} /></label></div>
-                <div className="settings-row"><div><b>Public contact email</b><span>Shown on legal pages and used for customer requests.</span></div><label><input type="email" style={{ width: 240 }} maxLength={254} placeholder="contact@exemple.com" value={settings.store_contact_email} onChange={(e) => setSettings({ ...settings, store_contact_email: e.target.value })} /></label></div>
-                <div className="settings-row"><div><b>Store country</b><span>Country of establishment for legal and tax purposes.</span></div><label><input style={{ width: 70 }} maxLength={2} value={settings.store_country} onChange={(e) => setSettings({ ...settings, store_country: e.target.value.toUpperCase() })} /><small>ISO 3166</small></label></div>
-                <div className="settings-warning"><ShieldCheck size={16} /> A setting switch does not activate a payment, tax, FX or supplier provider. Those connectors must be configured and tested separately.</div>
-                <button className="admin-primary compact" disabled={busy}><Save size={16} />{busy ? 'Saving…' : 'Save settings'}</button>
-              </form>
-            </>
-          )}
-
-          {tab === 'security' && (
-            <>
-              <div className="admin-heading"><div><div className="eyebrow">ACCOUNT PROTECTION</div><h1>Security check</h1><p>Administrator access requires a verified time-based authenticator (TOTP).</p></div></div>
-              <div className="security-card admin-card">
-                {totp?.qr && <><div className="mfa-qr"><img src={totp.qr} alt="Authenticator enrollment QR code" /></div><b>Scan this QR code</b><p>Add it to an authenticator app, then enter the six-digit code below.</p><div className="secret-box"><span>Manual setup key</span><code>{totp.secret}</code></div></>}
-                {!totp?.qr && <><div className="value-icon lilac"><ShieldCheck size={22} /></div><b>Authenticator verified</b><p>Your session is protected with multi-factor verification.</p></>}
-                {totp?.qr && (
-                  <form onSubmit={verifyMfa}>
-                    <input className="otp-input" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9 ]{6,8}" maxLength={8} required placeholder="000 000" value={otp} onChange={(e) => setOtp(e.target.value)} />
-                    <button className="admin-primary compact" disabled={busy}>{busy ? 'Verifying…' : 'Verify and continue'}<ArrowRight size={15} /></button>
-                  </form>
-                )}
-                {error && <p className="admin-error">{error}</p>}
-              </div>
-            </>
-          )}
-        </div>
-      </section>
-
-      {product && (
-        <div className="admin-modal-back" onClick={() => setProduct(null)}>
-          <form className="admin-modal" onClick={(e) => e.stopPropagation()} onSubmit={saveProduct} style={{ width: 'min(100%, 900px)' }}>
-            <div className="modal-head">
-              <div><span className="eyebrow">{product.id ? 'EDIT LISTING' : 'NEW LISTING'}</span><h2>{product.id ? product.title_en || 'Product details' : 'Add a product'}</h2></div>
-              <button type="button" onClick={() => setProduct(null)}><X size={19} /></button>
-            </div>
-            <div className="modal-grid">
-              <label>Product name — English<input required maxLength={180} value={product.title_en} onChange={(e) => setProduct({ ...product, title_en: e.target.value })} /></label>
-              <label>Nom du produit — Français<input required maxLength={180} value={product.title_fr} onChange={(e) => setProduct({ ...product, title_fr: e.target.value })} /></label>
-              <label>URL slug<input required pattern="[a-z0-9]+(-[a-z0-9]+)*" value={product.slug} onChange={(e) => setProduct({ ...product, slug: e.target.value })} /></label>
-              <label>SKU<input maxLength={60} value={product.sku} onChange={(e) => setProduct({ ...product, sku: e.target.value })} /></label>
-              <label>Product type
-                <select value={product.product_type} onChange={(e) => setProduct({ ...product, product_type: e.target.value })}>
-                  {PRODUCT_TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-                </select>
-              </label>
-              <label>Status
-                <select value={product.status} onChange={(e) => setProduct({ ...product, status: e.target.value })}>
-                  {STATUSES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-                </select>
-              </label>
-              <label>Price in base currency<input required type="number" min="0" step="0.01" value={product.base_price} onChange={(e) => setProduct({ ...product, base_price: e.target.value })} /></label>
-              <label>Compare-at price (optional)<input type="number" min="0" step="0.01" value={product.compare_at_price || ''} onChange={(e) => setProduct({ ...product, compare_at_price: e.target.value })} /></label>
-              <label>ISO currency<input required maxLength={3} value={product.base_currency} onChange={(e) => setProduct({ ...product, base_currency: e.target.value.toUpperCase() })} /></label>
-              <label>Unit label<input maxLength={40} value={product.unit_label} onChange={(e) => setProduct({ ...product, unit_label: e.target.value })} placeholder="unit, seat, license…" /></label>
-              <label>Fulfilment supplier<select value={product.supplier_id || ''} onChange={(e) => setProduct({ ...product, supplier_id: e.target.value })}><option value="">No supplier</option>{data.suppliers.filter((s: any) => s.status === 'active').map((s: any) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
-              <label>Category<select value={product.category_id || ''} onChange={(e) => setProduct({ ...product, category_id: e.target.value })}><option value="">Uncategorised</option>{data.categories.map((c: any) => <option key={c.id} value={c.id}>{c.name_en}</option>)}</select></label>
-              <label>Min order quantity<input type="number" min="0.001" step="any" value={product.min_order_quantity} onChange={(e) => setProduct({ ...product, min_order_quantity: e.target.value })} /></label>
-              <label>Order multiple<input type="number" min="0.001" step="any" value={product.order_multiple} onChange={(e) => setProduct({ ...product, order_multiple: e.target.value })} /></label>
-              <label>Pack size<input type="number" min="1" step="1" value={product.pack_size} onChange={(e) => setProduct({ ...product, pack_size: e.target.value })} /></label>
-              <label>Inventory (physical items)<input type="number" min="0" step="1" value={product.inventory_count} onChange={(e) => setProduct({ ...product, inventory_count: e.target.value })} disabled={!product.track_inventory} /></label>
-              <label className="modal-wide">Image URL<input type="url" value={product.image_url || ''} onChange={(e) => setProduct({ ...product, image_url: e.target.value })} /></label>
-              <label className="modal-wide">Short description — English<input maxLength={300} value={product.short_description_en} onChange={(e) => setProduct({ ...product, short_description_en: e.target.value })} /></label>
-              <label className="modal-wide">Description courte — Français<input maxLength={300} value={product.short_description_fr} onChange={(e) => setProduct({ ...product, short_description_fr: e.target.value })} /></label>
-              <label className="modal-wide">Description — English<textarea rows={3} value={product.description_en || ''} onChange={(e) => setProduct({ ...product, description_en: e.target.value })} /></label>
-              <label className="modal-wide">Description — Français<textarea rows={3} value={product.description_fr || ''} onChange={(e) => setProduct({ ...product, description_fr: e.target.value })} /></label>
-              <label className="publish-toggle"><input type="checkbox" checked={product.visible} onChange={(e) => setProduct({ ...product, visible: e.target.checked })} /> Visible in the storefront</label>
-              <label className="publish-toggle"><input type="checkbox" checked={product.b2b_only} onChange={(e) => setProduct({ ...product, b2b_only: e.target.checked })} /> B2B only (reserved for professional accounts)</label>
-              <label className="publish-toggle"><input type="checkbox" checked={product.track_inventory} onChange={(e) => setProduct({ ...product, track_inventory: e.target.checked })} /> Track inventory</label>
-            </div>
-            <div className="modal-actions">
-              {product.id && !catalog && (
-                <button type="button" className="admin-secondary" onClick={() => void loadCatalog(product.id)} disabled={catalogBusy}>
-                  {catalogBusy ? 'Loading…' : 'Variants, tiers & digital files'}
-                </button>
+              {tab === 'overview' && (
+                <OverviewTab
+                  data={data}
+                  requests={requests}
+                  baseCurrency={settings.base_currency}
+                  onRefresh={() => void reload()}
+                  onAddProduct={() => { setProduct(blankProduct(settings.base_currency)); selectTab('products'); }}
+                  onOpenOrder={(o) => setOrderDetail(o)}
+                  onGo={selectTab}
+                  onConvertCurrency={() => void convertBaseCurrency}
+                  dirty={dirty}
+                />
               )}
-              <button type="button" className="admin-secondary" onClick={() => setProduct(null)}>Close</button>
-              <button className="admin-primary compact" disabled={busy}><Save size={15} />{busy ? 'Saving…' : 'Save listing'}</button>
+
+              {tab === 'products' && (
+                <>
+                  <div className="adm-head">
+                    <div>
+                      <div className="adm-eyebrow">{meta.eyebrow}</div>
+                      <h1>{meta.title}</h1>
+                      <p>{meta.lede}</p>
+                    </div>
+                    <div className="adm-head-actions">
+                      <Btn variant="secondary" icon={<Settings size={15} aria-hidden="true" />} onClick={() => setCategoryOpen(true)}>Categories</Btn>
+                      <Btn variant="accent" icon={<Plus size={16} aria-hidden="true" />} onClick={() => setProduct(blankProduct(settings.base_currency))}>Add product</Btn>
+                    </div>
+                  </div>
+                  <div className="adm-toolbar">
+                    <label className="adm-search" style={{ display: 'flex', alignItems: 'center', gap: 8, border: '1px solid var(--adm-line-2)', background: '#fff', borderRadius: 9, padding: '0 11px', height: 38 }}>
+                      <Search size={16} aria-hidden="true" />
+                      <span className="sr-only">Search products</span>
+                      <input placeholder="Search products…" value={query} onChange={(e) => setQuery(e.target.value)} style={{ border: 0, outline: 'none', background: 'transparent', width: '100%', fontSize: 13.5 }} />
+                    </label>
+                    <span className="adm-count-label">{filteredProducts.length} item{filteredProducts.length === 1 ? '' : 's'}</span>
+                  </div>
+                  <div className="adm-table-wrap">
+                    <table className="adm-table">
+                      <thead>
+                        <tr><th>Product</th><th>Type</th><th className="cell-num">Base price</th><th className="cell-num">Stock</th><th>Status</th><th><span className="sr-only">Actions</span></th></tr>
+                      </thead>
+                      <tbody>
+                        {filteredProducts.map((p) => (
+                          <tr key={p.id}>
+                            <td>
+                              <span className="cell-main">{p.title_en}</span>
+                              <span className="cell-sub">{p.title_fr} · /{p.slug}{p.sku ? ` · ${p.sku}` : ''}</span>
+                            </td>
+                            <td>
+                              <Chip tone="info">{titleCase(p.product_type || p.kind)}</Chip>
+                              {p.b2b_only && <span className="cell-sub">B2B only</span>}
+                            </td>
+                            <td className="cell-num">{formatMoney(p.base_price_minor, p.base_currency)}</td>
+                            <td className="cell-num">{p.track_inventory ? (p.inventory_count ?? 0) : '∞'}</td>
+                            <td>
+                              <Chip tone={statusChipClass(p.status) as any}>{titleCase(p.status)}</Chip>
+                              {!p.visible && <span className="cell-sub">Hidden</span>}
+                            </td>
+                            <td>
+                              <div className="adm-row-actions">
+                                <button type="button" className="adm-link-btn" onClick={() => setProduct(productToForm(p))}>Edit</button>
+                                {p.id && <button type="button" className="adm-link-btn" onClick={() => setCatalogFor(p)}>Catalog</button>}
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                    {filteredProducts.length === 0 && (
+                      <Empty
+                        icon={<Package size={20} />}
+                        title={query ? 'No products match your search' : 'Your catalogue is ready for its first listing.'}
+                        text={query ? 'Try another title, slug or SKU.' : 'Add a real product or service; no sample listings are preloaded.'}
+                        action={!query ? <Btn variant="accent" size="sm" icon={<Plus size={14} aria-hidden="true" />} onClick={() => setProduct(blankProduct(settings.base_currency))}>Add product</Btn> : undefined}
+                      />
+                    )}
+                  </div>
+                </>
+              )}
+
+              {tab === 'orders' && (
+                <>
+                  <div className="adm-head">
+                    <div><div className="adm-eyebrow">{meta.eyebrow}</div><h1>{meta.title}</h1><p>{meta.lede}</p></div>
+                    <div className="adm-head-actions"><Btn variant="secondary" icon={<RefreshCw size={15} aria-hidden="true" />} onClick={() => void reload()} loading={loading}>Refresh</Btn></div>
+                  </div>
+                  <OrdersSection
+                    orders={paidOrders}
+                    busy={busy}
+                    onUpdate={updateOrder}
+                    onOpen={(o) => setOrderDetail(o)}
+                  />
+                </>
+              )}
+
+              {tab === 'messages' && (
+                <MessagesPanel
+                  requests={requests}
+                  onUpdate={updateMessageAndReload}
+                  onDelete={deleteMessage}
+                />
+              )}
+
+              {tab === 'coupons' && (
+                <>
+                  <div className="adm-head">
+                    <div><div className="adm-eyebrow">{meta.eyebrow}</div><h1>{meta.title}</h1><p>{meta.lede}</p></div>
+                    <div className="adm-head-actions"><Btn variant="accent" icon={<Plus size={16} aria-hidden="true" />} onClick={() => setCouponOpen(blankCoupon(settings.base_currency))}>Add coupon</Btn></div>
+                  </div>
+                  <div className="adm-table-wrap">
+                    <table className="adm-table">
+                      <thead><tr><th>Code</th><th>Discount</th><th>Scope</th><th>Limits</th><th>Period</th><th>Status</th><th><span className="sr-only">Actions</span></th></tr></thead>
+                      <tbody>
+                        {data.coupons.map((c: any) => (
+                          <tr key={c.id}>
+                            <td><span className="cell-main">{c.code}</span><span className="cell-sub">{c.description_fr || c.description_en || '—'}</span></td>
+                            <td>{c.kind === 'percentage' ? `${Number(c.value)}%` : formatMoney(c.value, c.currency || settings.base_currency)}</td>
+                            <td>{c.applies_to === 'all' ? 'All products' : titleCase(c.applies_to)}</td>
+                            <td>{c.max_redemptions ? `${c.max_redemptions} max` : '—'}{c.first_order_only ? ' · first order' : ''}</td>
+                            <td>{c.starts_at ? fmtDate(c.starts_at) : '…'} → {c.ends_at ? fmtDate(c.ends_at) : '∞'}</td>
+                            <td><Chip tone={c.active ? 'ok' : 'muted'}>{c.active ? 'Active' : 'Disabled'}</Chip></td>
+                            <td>
+                              <div className="adm-row-actions">
+                                <button type="button" className="adm-link-btn" onClick={() => setCouponOpen(couponToForm(c, settings.base_currency))}>Edit</button>
+                                <button type="button" className="adm-link-btn danger" onClick={() => void deleteCoupon(c)}>Delete</button>
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                    {!data.coupons.length && (
+                      <Empty icon={<Ticket size={20} />} title="No coupons yet" text="Create a promo code to offer a discount at checkout." action={<Btn variant="accent" size="sm" icon={<Plus size={14} aria-hidden="true" />} onClick={() => setCouponOpen(blankCoupon(settings.base_currency))}>Add coupon</Btn>} />
+                    )}
+                  </div>
+                </>
+              )}
+
+              {tab === 'customers' && (
+                <CustomersPanel customers={data.customers || []} baseCurrency={settings.base_currency} onOpenOrders={() => selectTab('orders')} />
+              )}
+
+              {tab === 'suppliers' && (
+                <>
+                  <div className="adm-head">
+                    <div><div className="adm-eyebrow">{meta.eyebrow}</div><h1>{meta.title}</h1><p>{meta.lede}</p></div>
+                    <div className="adm-head-actions"><Btn variant="accent" icon={<Plus size={16} aria-hidden="true" />} onClick={() => setSupplierOpen(blankSupplier())}>Add supplier</Btn></div>
+                  </div>
+                  <div className="adm-table-wrap">
+                    <table className="adm-table">
+                      <thead><tr><th>Supplier</th><th>Contact</th><th>Regions</th><th>SLA</th><th>Status</th><th><span className="sr-only">Actions</span></th></tr></thead>
+                      <tbody>
+                        {data.suppliers.map((s: any) => (
+                          <tr key={s.id}>
+                            <td><span className="cell-main">{s.name}</span><span className="cell-sub">Secret: {s.api_secret_ref ? 'configured server-side' : 'not configured'}</span></td>
+                            <td>{s.contact_email || '—'}</td>
+                            <td>{(Array.isArray(s.shipping_regions) ? s.shipping_regions : []).join(', ') || '—'}</td>
+                            <td>{s.sla_days != null ? `${s.sla_days} days` : '—'}</td>
+                            <td><Chip tone={statusChipClass(s.status) as any}>{titleCase(s.status)}</Chip></td>
+                            <td>
+                              <div className="adm-row-actions">
+                                <button type="button" className="adm-link-btn" onClick={() => setSupplierOpen({ id: s.id, name: s.name || '', contact_email: s.contact_email || '', shipping_regions: (Array.isArray(s.shipping_regions) ? s.shipping_regions : []).join(', '), sla_days: s.sla_days != null ? String(s.sla_days) : '', api_secret_ref: s.api_secret_ref || '', status: s.status || 'pending' })}>Edit</button>
+                                <button type="button" className="adm-link-btn" onClick={() => void toggleSupplier(s)}>{s.status === 'active' ? 'Pause' : 'Activate'}</button>
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                    {!data.suppliers.length && (
+                      <Empty icon={<Truck size={20} />} title="No suppliers added" text="Add a vetted supplier; integration secrets stay outside the database." action={<Btn variant="accent" size="sm" icon={<Plus size={14} aria-hidden="true" />} onClick={() => setSupplierOpen(blankSupplier())}>Add supplier</Btn>} />
+                    )}
+                  </div>
+                </>
+              )}
+
+              {tab === 'fulfillment' && (
+                <>
+                  <div className="adm-head">
+                    <div><div className="adm-eyebrow">{meta.eyebrow}</div><h1>{meta.title}</h1><p>{meta.lede}</p></div>
+                    <div className="adm-head-actions"><Btn variant="secondary" icon={<RefreshCw size={15} aria-hidden="true" />} onClick={() => void reload()} loading={loading}>Refresh</Btn></div>
+                  </div>
+                  <div style={{ marginBottom: 14 }}>
+                    <Alert kind="warn">This queue creates an auditable hand-off. Automatic submission to supplier APIs is not enabled until a supplier adapter and credentials are verified.</Alert>
+                  </div>
+                  <div className="adm-table-wrap">
+                    <table className="adm-table">
+                      <thead><tr><th>Order / destination</th><th>Supplier</th><th>Items</th><th>Status</th><th>Tracking</th><th><span className="sr-only">Actions</span></th></tr></thead>
+                      <tbody>
+                        {(data.fulfillments || []).map((f: any) => (
+                          <tr key={f.id}>
+                            <td><span className="cell-main">{f.orders?.order_number || '#' + String(f.order_id).slice(0, 8).toUpperCase()}</span><span className="cell-sub">{f.orders?.shipping_country || '—'} · {fmtDate(f.created_at)}</span></td>
+                            <td>{f.suppliers?.name || 'Supplier'}</td>
+                            <td style={{ maxWidth: 240 }}>{(f.items_snapshot || []).map((x: any) => `${x.title} ×${x.quantity}`).join(', ') || '—'}</td>
+                            <td><Chip tone={statusChipClass(f.status) as any}>{titleCase(f.status)}</Chip></td>
+                            <td>{f.tracking_url ? <a href={f.tracking_url} target="_blank" rel="noreferrer" className="adm-link-btn">{f.tracking_number || 'Track shipment'}</a> : f.tracking_number || '—'}</td>
+                            <td>
+                              <button type="button" className="adm-link-btn" onClick={() => setFulfillmentEdit({ id: f.id, status: f.status, supplier_order_ref: f.supplier_order_ref || '', tracking_number: f.tracking_number || '', tracking_url: f.tracking_url || '', last_error: f.last_error || '', orderNumber: f.orders?.order_number || '', supplierName: f.suppliers?.name || '' })}>Update</button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                    {!data.fulfillments?.length && (
+                      <Empty icon={<Truck size={20} />} title="No supplier jobs yet" text="Verified paid physical orders will be queued here." />
+                    )}
+                  </div>
+                </>
+              )}
+
+              {tab === 'shipping' && (
+                <>
+                  <div className="adm-head">
+                    <div><div className="adm-eyebrow">{meta.eyebrow}</div><h1>{meta.title}</h1><p>{meta.lede}</p></div>
+                    <div className="adm-head-actions">
+                      <Btn
+                        variant="accent"
+                        icon={<Plus size={16} aria-hidden="true" />}
+                        disabled={!data.suppliers.some((s: any) => s.status === 'active')}
+                        onClick={() => setZoneOpen(blankZone(data.suppliers.find((s: any) => s.status === 'active')?.id || ''))}
+                      >
+                        Add zone
+                      </Btn>
+                    </div>
+                  </div>
+                  <div style={{ marginBottom: 14 }}>
+                    <Alert kind="info">Rules are stored in the accounting currency ({settings.base_currency}). Countries without an active matching rule are rejected at physical checkout.</Alert>
+                  </div>
+                  <div className="adm-table-wrap">
+                    <table className="adm-table">
+                      <thead><tr><th>Zone</th><th>Supplier</th><th>Countries</th><th className="cell-num">Rate</th><th>Delivery</th><th>Status</th><th><span className="sr-only">Actions</span></th></tr></thead>
+                      <tbody>
+                        {data.shippingZones.map((z: any) => (
+                          <tr key={z.id}>
+                            <td><span className="cell-main">{z.name}</span></td>
+                            <td>{data.suppliers.find((s: any) => s.id === z.supplier_id)?.name || 'Unknown supplier'}</td>
+                            <td>{(z.country_codes || []).join(', ')}</td>
+                            <td className="cell-num">
+                              {formatMoney(z.amount_minor, z.base_currency)}
+                              {z.free_shipping_threshold_minor ? <span className="cell-sub">Free from {formatMoney(z.free_shipping_threshold_minor, z.base_currency)}</span> : null}
+                            </td>
+                            <td>{z.min_delivery_days}–{z.max_delivery_days} days</td>
+                            <td><Chip tone={z.active ? 'ok' : 'muted'}>{z.active ? 'Active' : 'Draft'}</Chip></td>
+                            <td>
+                              <div className="adm-row-actions">
+                                <button type="button" className="adm-link-btn" onClick={() => setZoneOpen({
+                                  id: z.id, name: z.name || '', supplier_id: z.supplier_id || '',
+                                  country_codes: (z.country_codes || []).join(', '),
+                                  amount: minorToMajor(z.amount_minor, z.base_currency).toFixed(2),
+                                  free_shipping_threshold: z.free_shipping_threshold_minor ? minorToMajor(z.free_shipping_threshold_minor, z.base_currency).toFixed(2) : '',
+                                  min_delivery_days: String(z.min_delivery_days ?? 0), max_delivery_days: String(z.max_delivery_days ?? 0), active: z.active !== false,
+                                })}>Edit</button>
+                                <button type="button" className="adm-link-btn danger" onClick={() => void removeShippingZone(z)}>Remove</button>
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                    {!data.shippingZones.length && (
+                      <Empty icon={<PackageCheck size={20} />} title="No shipping zones configured" text="Add a supplier and destination zone before accepting physical orders." />
+                    )}
+                  </div>
+                </>
+              )}
+
+              {tab === 'settings' && (
+                <SettingsPanel
+                  settings={settings}
+                  dirtyKeys={dirtyKeys}
+                  lastUpdate={lastSettingsUpdate(data.settings)}
+                  saving={settingsBusy}
+                  converting={converting}
+                  onChange={(patch) => setSettings((s) => ({ ...s, ...patch }))}
+                  onReset={() => setSettings(settingsBaseline)}
+                  onSave={(keys) => void saveSettings(keys)}
+                  onConvertCurrency={(next) => void convertBaseCurrency(next)}
+                />
+              )}
+
+              {tab === 'security' && (
+                <SecurityTab
+                  data={data}
+                  totp={totp}
+                  otp={otp}
+                  setOtp={setOtp}
+                  busy={busy}
+                  onVerify={(e) => void verifyMfa(e)}
+                  onOpenAudit={() => setAuditOpen(true)}
+                />
+              )}
             </div>
-          </form>
+          </section>
         </div>
-      )}
 
-      {product?.id && catalog && (
-        <div className="admin-modal-back" onClick={() => { setProduct(null); setCatalog(null); }}>
-          <div className="admin-modal" onClick={(e) => e.stopPropagation()} style={{ width: 'min(100%, 900px)' }}>
-            <div className="modal-head">
-              <div><span className="eyebrow">VARIANTS · TIERS · FILES</span><h2>{product.title_en}</h2></div>
-              <button type="button" onClick={() => { setProduct(null); setCatalog(null); }}><X size={19} /></button>
-            </div>
-            {catalogBusy && <p className="admin-lede">Loading…</p>}
-            <h3 style={{ fontSize: 13, margin: '14px 0 8px' }}>Volume price tiers</h3>
-            <table className="admin-table" style={{ minWidth: 0 }}>
-              <thead><tr><th>MIN QTY</th><th>MAX QTY</th><th>UNIT PRICE</th><th>VARIANT</th><th></th></tr></thead>
-              <tbody>
-                {catalog.tiers.map((t: any) => (
-                  <tr key={t.id}>
-                    <td>{String(t.min_quantity)}</td><td>{t.max_quantity ?? '∞'}</td>
-                    <td>{formatMoney(t.unit_price_minor, product.base_currency)}</td>
-                    <td>{catalog.variants.find((v: any) => v.id === t.variant_id)?.name_en || 'All variants'}</td>
-                    <td><button type="button" className="row-action" onClick={() => void removeCatalogItem('tier', t.id)}>Remove</button></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <div className="modal-grid" style={{ marginTop: 10 }}>
-              <label>Min qty<input type="number" min="0.001" step="any" value={newTier.min_quantity} onChange={(e) => setNewTier({ ...newTier, min_quantity: e.target.value })} /></label>
-              <label>Max qty (optional)<input type="number" min="0.001" step="any" value={newTier.max_quantity} onChange={(e) => setNewTier({ ...newTier, max_quantity: e.target.value })} /></label>
-              <label>Unit price ({product.base_currency})<input type="number" min="0" step="0.01" value={newTier.unit_price} onChange={(e) => setNewTier({ ...newTier, unit_price: e.target.value })} /></label>
-              <label>Variant<select value={newTier.variant_id} onChange={(e) => setNewTier({ ...newTier, variant_id: e.target.value })}><option value="">All variants</option>{catalog.variants.map((v: any) => <option key={v.id} value={v.id}>{v.name_en}</option>)}</select></label>
-            </div>
-            <button type="button" className="admin-secondary" style={{ marginTop: 8 }} disabled={busy || !newTier.min_quantity || !newTier.unit_price} onClick={() => void addCatalogItem('tier')}><Plus size={14} /> Add tier</button>
+        {/* ------------------------------ Modals ------------------------------ */}
 
-            <h3 style={{ fontSize: 13, margin: '20px 0 8px' }}>Variants</h3>
-            <table className="admin-table" style={{ minWidth: 0 }}>
-              <thead><tr><th>NAME EN</th><th>NAME FR</th><th>SKU</th><th>PRICE OVERRIDE</th><th></th></tr></thead>
-              <tbody>
-                {catalog.variants.map((v: any) => (
-                  <tr key={v.id}>
-                    <td>{v.name_en}</td><td>{v.name_fr}</td><td>{v.sku || '—'}</td>
-                    <td>{v.price_override_minor != null ? formatMoney(v.price_override_minor, product.base_currency) : '—'}</td>
-                    <td><button type="button" className="row-action" onClick={() => void removeCatalogItem('variant', v.id)}>Remove</button></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <div className="modal-grid" style={{ marginTop: 10 }}>
-              <label>Name EN<input value={newVariant.name_en} onChange={(e) => setNewVariant({ ...newVariant, name_en: e.target.value })} /></label>
-              <label>Name FR<input value={newVariant.name_fr} onChange={(e) => setNewVariant({ ...newVariant, name_fr: e.target.value })} /></label>
-              <label>SKU<input value={newVariant.sku} onChange={(e) => setNewVariant({ ...newVariant, sku: e.target.value })} /></label>
-              <label>Price override<input type="number" min="0" step="0.01" value={newVariant.price_override} onChange={(e) => setNewVariant({ ...newVariant, price_override: e.target.value })} /></label>
-            </div>
-            <button type="button" className="admin-secondary" style={{ marginTop: 8 }} disabled={busy || !newVariant.name_en || !newVariant.name_fr} onClick={() => void addCatalogItem('variant')}><Plus size={14} /> Add variant</button>
+        {product && (
+          <ProductModal
+            form={product}
+            setForm={setProduct}
+            suppliers={data.suppliers}
+            categories={data.categories}
+            baseCurrency={settings.base_currency}
+            busy={busy}
+            onClose={() => setProduct(null)}
+            onSave={(e) => { e.preventDefault(); void saveProduct(product); }}
+            onDelete={() => void deleteProduct(product)}
+            onOpenCatalog={() => { if (product.id) { const row = data.products.find((p) => p.id === product.id); if (row) { setProduct(null); setCatalogFor(row); } } }}
+          />
+        )}
 
-            <h3 style={{ fontSize: 13, margin: '20px 0 8px' }}>Digital files</h3>
-            <table className="admin-table" style={{ minWidth: 0 }}>
-              <thead><tr><th>TITLE</th><th>STORAGE PATH</th><th>ACCESS</th><th>LIMITS</th><th></th></tr></thead>
-              <tbody>
-                {catalog.files.map((f: any) => (
-                  <tr key={f.id}>
-                    <td>{f.title}</td><td><code style={{ fontSize: 9 }}>{f.storage_bucket}/{f.storage_path}</code></td>
-                    <td>{f.access_days ? `${f.access_days} days` : 'Unlimited'}</td>
-                    <td>{f.max_downloads ?? '∞'}</td>
-                    <td><button type="button" className="row-action" onClick={() => void removeCatalogItem('file', f.id)}>Remove</button></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <div className="modal-grid" style={{ marginTop: 10 }}>
-              <label>File title<input value={newFile.title} onChange={(e) => setNewFile({ ...newFile, title: e.target.value })} /></label>
-              <label>Storage path<input placeholder="folder/file.zip" value={newFile.storage_path} onChange={(e) => setNewFile({ ...newFile, storage_path: e.target.value })} /></label>
-              <label>Variant<select value={newFile.variant_id} onChange={(e) => setNewFile({ ...newFile, variant_id: e.target.value })}><option value="">All variants</option>{catalog.variants.map((v: any) => <option key={v.id} value={v.id}>{v.name_en}</option>)}</select></label>
-              <label>Version<input value={newFile.version} onChange={(e) => setNewFile({ ...newFile, version: e.target.value })} /></label>
-              <label>Access days (optional)<input type="number" min="1" step="1" value={newFile.access_days} onChange={(e) => setNewFile({ ...newFile, access_days: e.target.value })} /></label>
-              <label>Max downloads (optional)<input type="number" min="1" step="1" value={newFile.max_downloads} onChange={(e) => setNewFile({ ...newFile, max_downloads: e.target.value })} /></label>
-            </div>
-            <button type="button" className="admin-secondary" style={{ marginTop: 8 }} disabled={busy || !newFile.title || !newFile.storage_path} onClick={() => void addCatalogItem('file')}><Plus size={14} /> Attach file</button>
-            <p className="modal-note">Upload the file to the private <code>product-files</code> Supabase Storage bucket at this exact path. Files are only served through signed download tokens after payment.</p>
-          </div>
-        </div>
-      )}
+        {catalogFor && (
+          <CatalogPanel
+            product={catalogFor}
+            onClose={() => setCatalogFor(null)}
+            onChanged={() => void load()}
+          />
+        )}
 
-      {couponOpen && (
-        <div className="admin-modal-back" onClick={() => setCouponOpen(null)}>
-          <form className="admin-modal supplier-modal" onClick={(e) => e.stopPropagation()} onSubmit={saveCoupon}>
-            <div className="modal-head">
-              <div><span className="eyebrow">PROMOTION</span><h2>{couponOpen.id ? 'Edit coupon' : 'Add coupon'}</h2></div>
-              <button type="button" onClick={() => setCouponOpen(null)}><X size={19} /></button>
-            </div>
-            <div className="modal-grid">
-              <label>Code{couponOpen.id ? <input value={couponOpen.code} disabled /> : <input required pattern="[A-Za-z0-9_-]{3,32}" value={couponOpen.code} onChange={(e) => setCouponOpen({ ...couponOpen, code: e.target.value.toUpperCase() })} />}</label>
-              <label>Kind<select value={couponOpen.kind} onChange={(e) => setCouponOpen({ ...couponOpen, kind: e.target.value })}><option value="percentage">Percentage (%)</option><option value="fixed_amount">Fixed amount</option></select></label>
-              <label>{couponOpen.kind === 'percentage' ? 'Percent off' : `Amount off (${couponOpen.currency || settings.base_currency})`}
-                <input required type="number" min="0.01" step="0.01" value={couponOpen.value} onChange={(e) => setCouponOpen({ ...couponOpen, value: e.target.value })} />
-              </label>
-              {couponOpen.kind === 'fixed_amount' && <label>Currency<input maxLength={3} value={couponOpen.currency || settings.base_currency} onChange={(e) => setCouponOpen({ ...couponOpen, currency: e.target.value.toUpperCase() })} /></label>}
-              <label>Applies to<select value={couponOpen.applies_to} onChange={(e) => setCouponOpen({ ...couponOpen, applies_to: e.target.value })}><option value="all">All products</option><option value="product_types">Product types (segment)</option><option value="categories">Categories</option><option value="products">Specific products</option></select></label>
-              <label>Min subtotal ({settings.base_currency})<input type="number" min="0" step="0.01" value={couponOpen.min_subtotal} onChange={(e) => setCouponOpen({ ...couponOpen, min_subtotal: e.target.value })} /></label>
-              <label>Max discount ({settings.base_currency})<input type="number" min="0" step="0.01" value={couponOpen.max_discount} onChange={(e) => setCouponOpen({ ...couponOpen, max_discount: e.target.value })} /></label>
-              <label>Max redemptions<input type="number" min="1" step="1" value={couponOpen.max_redemptions} onChange={(e) => setCouponOpen({ ...couponOpen, max_redemptions: e.target.value })} /></label>
-              <label>Max per customer<input type="number" min="1" step="1" value={couponOpen.max_per_customer} onChange={(e) => setCouponOpen({ ...couponOpen, max_per_customer: e.target.value })} /></label>
-              <label>Starts at<input type="datetime-local" value={couponOpen.starts_at} onChange={(e) => setCouponOpen({ ...couponOpen, starts_at: e.target.value })} /></label>
-              <label>Ends at<input type="datetime-local" value={couponOpen.ends_at} onChange={(e) => setCouponOpen({ ...couponOpen, ends_at: e.target.value })} /></label>
-              <label className="modal-wide">Description — English<input maxLength={200} value={couponOpen.description_en} onChange={(e) => setCouponOpen({ ...couponOpen, description_en: e.target.value })} /></label>
-              <label className="modal-wide">Description — Français<input maxLength={200} value={couponOpen.description_fr} onChange={(e) => setCouponOpen({ ...couponOpen, description_fr: e.target.value })} /></label>
-              <label className="publish-toggle"><input type="checkbox" checked={couponOpen.active} onChange={(e) => setCouponOpen({ ...couponOpen, active: e.target.checked })} /> Active</label>
-              <label className="publish-toggle"><input type="checkbox" checked={couponOpen.stackable_with_tiers} onChange={(e) => setCouponOpen({ ...couponOpen, stackable_with_tiers: e.target.checked })} /> Stacks with volume tiers</label>
-              <label className="publish-toggle"><input type="checkbox" checked={couponOpen.first_order_only} onChange={(e) => setCouponOpen({ ...couponOpen, first_order_only: e.target.checked })} /> First order only</label>
-            </div>
-            <p className="modal-note">Coupon scopes: when targeting product types, categories or products, the eligible lines are matched at cart level. Fixed-amount coupons only apply in their currency.</p>
-            <div className="modal-actions">
-              <button type="button" className="admin-secondary" onClick={() => setCouponOpen(null)}>Cancel</button>
-              <button className="admin-primary compact" disabled={busy}><Save size={15} />{busy ? 'Saving…' : 'Save coupon'}</button>
-            </div>
-          </form>
-        </div>
-      )}
+        {orderDetail && (
+          <OrderDetailModal
+            order={orderDetail}
+            onClose={() => setOrderDetail(null)}
+            onUpdated={() => void load()}
+          />
+        )}
 
-      {fulfillmentEdit && (
-        <div className="admin-modal-back" onClick={() => setFulfillmentEdit(null)}>
-          <form className="admin-modal supplier-modal" onClick={(e) => e.stopPropagation()} onSubmit={saveFulfillment}>
-            <div className="modal-head">
-              <div><span className="eyebrow">SUPPLIER HAND-OFF</span><h2>Update fulfilment</h2></div>
-              <button type="button" onClick={() => setFulfillmentEdit(null)}><X size={19} /></button>
-            </div>
-            <div className="modal-grid">
-              <label className="modal-wide">Job status<select value={fulfillmentEdit.status} onChange={(e) => setFulfillmentEdit({ ...fulfillmentEdit, status: e.target.value })}><option value={fulfillmentEdit.status}>{fulfillmentEdit.status}</option>{nextFulfillmentStates(fulfillmentEdit.status).map((s: string) => <option key={s} value={s}>{s}</option>)}</select></label>
-              <label className="modal-wide">Supplier order reference<input maxLength={160} value={fulfillmentEdit.supplier_order_ref || ''} onChange={(e) => setFulfillmentEdit({ ...fulfillmentEdit, supplier_order_ref: e.target.value })} /></label>
-              <label>Tracking number<input maxLength={160} value={fulfillmentEdit.tracking_number || ''} onChange={(e) => setFulfillmentEdit({ ...fulfillmentEdit, tracking_number: e.target.value })} /></label>
-              <label>Tracking URL (HTTPS)<input type="url" placeholder="https://…" value={fulfillmentEdit.tracking_url || ''} onChange={(e) => setFulfillmentEdit({ ...fulfillmentEdit, tracking_url: e.target.value })} /></label>
-              <label className="modal-wide">Issue note (for failed jobs)<textarea rows={2} maxLength={1000} value={fulfillmentEdit.last_error || ''} onChange={(e) => setFulfillmentEdit({ ...fulfillmentEdit, last_error: e.target.value })} /></label>
-            </div>
-            <div className="modal-actions">
-              <button type="button" className="admin-secondary" onClick={() => setFulfillmentEdit(null)}>Cancel</button>
-              <button className="admin-primary compact" disabled={busy}><Save size={15} />{busy ? 'Saving…' : 'Save fulfilment'}</button>
-            </div>
-          </form>
-        </div>
-      )}
+        {couponOpen && (
+          <CouponModal
+            form={couponOpen}
+            setForm={setCouponOpen}
+            products={data.products}
+            categories={data.categories}
+            baseCurrency={settings.base_currency}
+            busy={busy}
+            onClose={() => setCouponOpen(null)}
+            onSave={(e) => { e.preventDefault(); void saveCoupon(couponOpen); }}
+          />
+        )}
 
-      {zoneOpen && zone && (
-        <div className="admin-modal-back" onClick={() => setZoneOpen(false)}>
-          <form className="admin-modal supplier-modal" onClick={(e) => e.stopPropagation()} onSubmit={saveShippingZone}>
-            <div className="modal-head">
-              <div><span className="eyebrow">DELIVERY RULE</span><h2>{zone.id ? 'Edit shipping zone' : 'Add shipping zone'}</h2></div>
-              <button type="button" onClick={() => setZoneOpen(false)}><X size={19} /></button>
-            </div>
-            <div className="modal-grid">
-              <label className="modal-wide">Zone name<input required minLength={2} maxLength={120} value={zone.name} onChange={(e) => setZone({ ...zone, name: e.target.value })} /></label>
-              <label className="modal-wide">Fulfilment supplier<select required value={zone.supplier_id} onChange={(e) => setZone({ ...zone, supplier_id: e.target.value })}><option value="">Choose a supplier</option>{data.suppliers.filter((s: any) => s.status === 'active').map((s: any) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
-              <label className="modal-wide">Destination ISO country codes<input required placeholder="FR, BE, DE" value={zone.country_codes} onChange={(e) => setZone({ ...zone, country_codes: e.target.value })} /><small>Comma-separated; one rule should cover only countries with the same charge and delivery time.</small></label>
-              <label>Shipping fee ({settings.base_currency})<input required type="number" min="0" step="0.01" value={zone.amount} onChange={(e) => setZone({ ...zone, amount: e.target.value })} /></label>
-              <label>Free shipping from ({settings.base_currency})<input type="number" min="0" step="0.01" value={zone.free_shipping_threshold || ''} onChange={(e) => setZone({ ...zone, free_shipping_threshold: e.target.value })} /></label>
-              <label>Minimum business days<input required type="number" min="0" max="365" value={zone.min_delivery_days} onChange={(e) => setZone({ ...zone, min_delivery_days: Number(e.target.value) })} /></label>
-              <label>Maximum business days<input required type="number" min={zone.min_delivery_days} max="365" value={zone.max_delivery_days} onChange={(e) => setZone({ ...zone, max_delivery_days: Number(e.target.value) })} /></label>
-              <label className="publish-toggle"><input type="checkbox" checked={zone.active} onChange={(e) => setZone({ ...zone, active: e.target.checked })} /> Activate this shipping rule</label>
-            </div>
-            <div className="modal-actions">
-              <button type="button" className="admin-secondary" onClick={() => setZoneOpen(false)}>Cancel</button>
-              <button className="admin-primary compact" disabled={busy}><Save size={15} />{busy ? 'Saving…' : 'Save shipping rule'}</button>
-            </div>
-          </form>
-        </div>
-      )}
+        {fulfillmentEdit && (
+          <FulfillmentModal
+            form={fulfillmentEdit}
+            setForm={setFulfillmentEdit}
+            busy={busy}
+            onClose={() => setFulfillmentEdit(null)}
+            onSave={(e) => { e.preventDefault(); void saveFulfillment(fulfillmentEdit); }}
+          />
+        )}
 
-      {supplierOpen && (
-        <div className="admin-modal-back" onClick={() => setSupplierOpen(false)}>
-          <form className="admin-modal supplier-modal" onClick={(e) => e.stopPropagation()} onSubmit={addSupplier}>
-            <div className="modal-head">
-              <div><span className="eyebrow">PARTNER NETWORK</span><h2>Add supplier</h2></div>
-              <button type="button" onClick={() => setSupplierOpen(false)}><X size={19} /></button>
-            </div>
-            <div className="modal-grid">
-              <label className="modal-wide">Company or supplier name<input required value={supplier.name} onChange={(e) => setSupplier({ ...supplier, name: e.target.value })} /></label>
-              <label className="modal-wide">Operations contact email<input type="email" value={supplier.contact_email} onChange={(e) => setSupplier({ ...supplier, contact_email: e.target.value })} /></label>
-              <label className="modal-wide">Shipping regions (comma-separated ISO country codes)<input placeholder="FR, BE, DE" value={supplier.shipping_regions} onChange={(e) => setSupplier({ ...supplier, shipping_regions: e.target.value })} /></label>
-              <label>Target fulfilment SLA (days)<input type="number" min="0" max="365" value={supplier.sla_days} onChange={(e) => setSupplier({ ...supplier, sla_days: e.target.value })} /></label>
-              <label>Server secret reference<input placeholder="SUPPLIER_API_KEY" value={supplier.api_secret_ref || ''} onChange={(e) => setSupplier({ ...supplier, api_secret_ref: e.target.value })} /></label>
-            </div>
-            <p className="modal-note">Credentials must be stored as encrypted Vercel environment variables; only the variable name is saved here.</p>
-            <div className="modal-actions">
-              <button type="button" className="admin-secondary" onClick={() => setSupplierOpen(false)}>Cancel</button>
-              <button className="admin-primary compact" disabled={busy}><Plus size={15} />Add supplier</button>
-            </div>
-          </form>
-        </div>
-      )}
-    </main>
+        {zoneOpen && (
+          <ZoneModal
+            form={zoneOpen}
+            setForm={setZoneOpen}
+            suppliers={data.suppliers}
+            baseCurrency={settings.base_currency}
+            busy={busy}
+            onClose={() => setZoneOpen(null)}
+            onSave={(e) => { e.preventDefault(); void saveShippingZone(zoneOpen); }}
+          />
+        )}
+
+        {supplierOpen && (
+          <SupplierModal
+            form={supplierOpen}
+            setForm={setSupplierOpen}
+            busy={busy}
+            onClose={() => setSupplierOpen(null)}
+            onSave={(e) => { e.preventDefault(); void saveSupplier(supplierOpen); }}
+          />
+        )}
+
+        {categoryOpen && (
+          <CategoriesPanel
+            categories={data.categories}
+            onClose={() => setCategoryOpen(false)}
+            onSave={saveCategory}
+            onDelete={deleteCategory}
+          />
+        )}
+
+        {auditOpen && <AuditPanel rows={data.audit || []} onClose={() => setAuditOpen(false)} />}
+
+        {confirmState && (
+          <ConfirmDialog
+            options={confirmState}
+            onCancel={() => { confirmState.resolve(false); setConfirmState(null); }}
+            onConfirm={() => { confirmState.resolve(true); setConfirmState(null); }}
+          />
+        )}
+        <Toasts toasts={toasts} onDismiss={dismissToast} />
+      </div>
+    </AdminContext.Provider>
   );
 }
 
-function nextFulfillmentStates(status: string) {
-  const map: Record<string, string[]> = { pending: ['submitted', 'failed', 'cancelled'], submitted: ['accepted', 'failed', 'cancelled'], accepted: ['shipped', 'failed'], shipped: ['delivered', 'failed'], failed: ['submitted', 'cancelled'], delivered: [], cancelled: [] };
-  return map[status] || [];
+/* ========================================================================== */
+/* Overview tab                                                               */
+/* ========================================================================== */
+
+function OverviewTab({
+  data,
+  requests,
+  baseCurrency,
+  onRefresh,
+  onAddProduct,
+  onOpenOrder,
+  onGo,
+  dirty,
+}: {
+  data: DashboardData;
+  requests: MessageRow[];
+  baseCurrency: string;
+  onRefresh: () => void;
+  onAddProduct: () => void;
+  onOpenOrder: (o: OrderRow) => void;
+  onGo: (tab: TabId) => void;
+  onConvertCurrency?: () => void;
+  dirty: boolean;
+}) {
+  const stats = data.stats;
+  const activeSuppliers = data.suppliers.filter((s: any) => s.status === 'active').length;
+  const paidAny = data.orders.some((o) => o.payment_status === 'paid');
+  const checklist: Array<{ ok: boolean; title: string; text: string; action?: { label: string; fn: () => void } }> = [
+    {
+      ok: stats.products > 0,
+      title: stats.products ? 'Catalogue populated' : 'Add your first product',
+      text: stats.products ? `${stats.publishedProducts} item${stats.publishedProducts === 1 ? '' : 's'} published.` : 'The storefront stays empty until products are published.',
+      action: !stats.products ? { label: 'Add', fn: onAddProduct } : undefined,
+    },
+    {
+      ok: activeSuppliers > 0,
+      title: 'Active fulfilment supplier',
+      text: activeSuppliers > 0 ? 'Physical orders can be routed.' : 'Required before publishing physical products.',
+      action: activeSuppliers === 0 ? { label: 'Suppliers', fn: () => onGo('suppliers') } : undefined,
+    },
+    {
+      ok: paidAny,
+      title: 'Payments confirmed',
+      text: paidAny ? 'Stripe webhook is delivering paid orders.' : 'Configure Stripe keys and the signed webhook.',
+    },
+  ];
+
+  return (
+    <>
+      <div className="adm-head">
+        <div>
+          <div className="adm-eyebrow">Store overview</div>
+          <h1>Your store, at a glance.</h1>
+          <p>Live figures from verified orders and the catalogue.</p>
+        </div>
+        <div className="adm-head-actions">
+          <Btn variant="secondary" icon={<RefreshCw size={15} aria-hidden="true" />} onClick={onRefresh}>Refresh</Btn>
+          <Btn variant="accent" icon={<Plus size={16} aria-hidden="true" />} onClick={onAddProduct}>Add product</Btn>
+        </div>
+      </div>
+
+      <div className="adm-stats">
+        <div className="adm-stat">
+          <div className="adm-stat-top">Paid revenue (30d) <TrendingUp size={16} aria-hidden="true" /></div>
+          <strong>{formatMoney(stats.revenue30BaseMinor, baseCurrency)}</strong>
+          <span>confirmed payments, base currency</span>
+        </div>
+        <div className="adm-stat">
+          <div className="adm-stat-top">Paid orders <ClipboardList size={16} aria-hidden="true" /></div>
+          <strong>{stats.paidOrders}</strong>
+          <span>of {stats.orders} order{stats.orders === 1 ? '' : 's'} total</span>
+        </div>
+        <div className="adm-stat">
+          <div className="adm-stat-top">Products <Package size={16} aria-hidden="true" /></div>
+          <strong>{stats.products}</strong>
+          <span>{stats.publishedProducts} published</span>
+        </div>
+        <div className="adm-stat">
+          <div className="adm-stat-top">Customers <Users size={16} aria-hidden="true" /></div>
+          <strong>{stats.customers}</strong>
+          <span>registered profiles</span>
+        </div>
+      </div>
+
+      <div className="adm-grid-main">
+        <section className="adm-card">
+          <div className="adm-card-head">
+            <div><h2>Recent orders</h2><p>The latest checkout activity.</p></div>
+            <button type="button" className="adm-link-btn" onClick={() => onGo('orders')}>All orders <ArrowRight size={14} aria-hidden="true" /></button>
+          </div>
+          <div className="adm-card-section">
+            {data.orders.slice(0, 6).length ? (
+              data.orders.slice(0, 6).map((o) => (
+                <button key={o.id} type="button" className="adm-recent-row" style={{ width: '100%', textAlign: 'left' }} onClick={() => onOpenOrder(o)}>
+                  <div>
+                    <b>{o.order_number || '#' + o.id.slice(0, 8).toUpperCase()}</b>
+                    <span>{fmtDate(o.created_at, 'en', true)}{o.customer_email ? ` · ${o.customer_email}` : ''}</span>
+                  </div>
+                  <Chip tone={statusChipClass(o.payment_status) as any}>{titleCase(o.payment_status)}</Chip>
+                  <strong>{formatMoney(o.display_total_minor ?? o.total_minor, o.display_currency || o.base_currency)}</strong>
+                </button>
+              ))
+            ) : (
+              <Empty icon={<ClipboardList size={20} />} title="No orders yet" text="Confirmed purchases will appear here." />
+            )}
+          </div>
+        </section>
+
+        <section className="adm-card">
+          <div className="adm-card-head">
+            <div><h2>Readiness checklist</h2><p>Key items before taking live orders.</p></div>
+            <ShieldCheck size={18} aria-hidden="true" style={{ color: '#89769b' }} />
+          </div>
+          <div className="adm-card-section">
+            {checklist.map((item) => (
+              <div className="adm-setup-item" key={item.title}>
+                <CheckDot ok={item.ok} />
+                <div><b>{item.title}</b><span>{item.text}</span></div>
+                {item.action && <Btn size="sm" variant="secondary" onClick={item.action.fn}>{item.action.label}</Btn>}
+              </div>
+            ))}
+          </div>
+        </section>
+      </div>
+
+      <div style={{ height: 16 }} />
+
+      <div className="adm-grid-2">
+        <section className="adm-card">
+          <div className="adm-card-head"><div><h2>Operational pulse</h2><p>Live status across messages, suppliers and shipping.</p></div></div>
+          <div className="adm-card-section">
+            <dl className="adm-kv">
+              <dt>New messages</dt>
+              <dd>
+                {stats.newMessages > 0 ? <Chip tone="brand">{stats.newMessages} awaiting reply</Chip> : <span style={{ color: 'var(--adm-ink-3)' }}>None — inbox is clear</span>}
+                {requests.length > 0 && <button type="button" className="adm-link-btn" style={{ marginLeft: 10 }} onClick={() => onGo('messages')}>Open inbox <ChevronRight size={13} aria-hidden="true" /></button>}
+              </dd>
+              <dt>Fulfilment queue</dt>
+              <dd>{stats.pendingFulfilment > 0 ? <Chip tone="warn">{stats.pendingFulfilment} paid order{stats.pendingFulfilment === 1 ? '' : 's'} waiting</Chip> : <span style={{ color: 'var(--adm-ink-3)' }}>No paid orders awaiting supplier hand-off</span>}</dd>
+              <dt>Suppliers</dt>
+              <dd>{stats.activeSuppliers} active / {data.suppliers.length} total</dd>
+              <dt>Shipping zones</dt>
+              <dd>{stats.activeZones} active / {data.shippingZones.length} total</dd>
+              <dt>Accounting currency</dt>
+              <dd>{baseCurrency}</dd>
+            </dl>
+          </div>
+        </section>
+
+        <section className="adm-card">
+          <div className="adm-card-head">
+            <div><h2>Payment integration</h2><p>Checkout remains safe until live keys are configured.</p></div>
+            <Globe2 size={18} aria-hidden="true" style={{ color: '#89769b' }} />
+          </div>
+          <div className="adm-card-section">
+            <p style={{ fontSize: 13, color: 'var(--adm-ink-2)', lineHeight: 1.6, marginBottom: 12 }}>
+              Stripe keys and the signed webhook are configured in Vercel environment variables. Orders are marked paid only when the verified webhook confirms payment.
+            </p>
+            {dirty && <Alert kind="warn">You have unsaved store settings.</Alert>}
+          </div>
+        </section>
+      </div>
+    </>
+  );
+}
+
+/* ========================================================================== */
+/* Orders section                                                             */
+/* ========================================================================== */
+
+function OrdersSection({
+  orders,
+  busy,
+  onUpdate,
+  onOpen,
+}: {
+  orders: OrderRow[];
+  busy: boolean;
+  onUpdate: (id: string, changes: Record<string, unknown>) => Promise<void>;
+  onOpen: (o: OrderRow) => void;
+}) {
+  const [status, setStatus] = useState<'all' | 'awaiting' | 'paid' | 'unpaid' | 'cancelled' | 'refunded'>('all');
+  const [q, setQ] = useState('');
+
+  const counts = useMemo(() => ({
+    all: orders.length,
+    awaiting: orders.filter((o) => o.payment_status === 'paid' && (o.fulfillment_status === 'unfulfilled' || o.fulfillment_status === 'partial')).length,
+    paid: orders.filter((o) => o.payment_status === 'paid').length,
+    unpaid: orders.filter((o) => o.payment_status === 'pending' || o.payment_status === 'failed').length,
+    cancelled: orders.filter((o) => o.status === 'cancelled').length,
+    refunded: orders.filter((o) => o.payment_status === 'refunded' || o.payment_status === 'partial_refund').length,
+  }), [orders]);
+
+  const filtered = useMemo(() => {
+    const term = q.trim().toLowerCase();
+    return orders.filter((o) => {
+      if (status === 'awaiting' && !(o.payment_status === 'paid' && (o.fulfillment_status === 'unfulfilled' || o.fulfillment_status === 'partial'))) return false;
+      if (status === 'paid' && o.payment_status !== 'paid') return false;
+      if (status === 'unpaid' && !(o.payment_status === 'pending' || o.payment_status === 'failed')) return false;
+      if (status === 'cancelled' && o.status !== 'cancelled') return false;
+      if (status === 'refunded' && !(o.payment_status === 'refunded' || o.payment_status === 'partial_refund')) return false;
+      if (!term) return true;
+      return `${o.order_number || ''} ${o.customer_email || ''} ${o.shipping_country || ''} ${o.id}`.toLowerCase().includes(term);
+    });
+  }, [orders, status, q]);
+
+  const segments: Array<[typeof status, string, number]> = [
+    ['all', 'All', counts.all],
+    ['awaiting', 'To fulfil', counts.awaiting],
+    ['paid', 'Paid', counts.paid],
+    ['unpaid', 'Unpaid', counts.unpaid],
+    ['refunded', 'Refunded', counts.refunded],
+    ['cancelled', 'Cancelled', counts.cancelled],
+  ];
+
+  return (
+    <>
+      <div className="adm-toolbar">
+        <div className="adm-segment" role="group" aria-label="Filter orders by status">
+          {segments.map(([value, label, count]) => (
+            <button key={value} type="button" aria-pressed={status === value} onClick={() => setStatus(value)}>
+              {label} <span className="n">{count}</span>
+            </button>
+          ))}
+        </div>
+        <label style={{ display: 'flex', alignItems: 'center', gap: 8, border: '1px solid var(--adm-line-2)', background: '#fff', borderRadius: 9, padding: '0 11px', height: 38, flex: '1 1 200px', maxWidth: 320 }}>
+          <Search size={15} aria-hidden="true" />
+          <span className="sr-only">Search orders</span>
+          <input placeholder="Order number, email, country…" value={q} onChange={(e) => setQ(e.target.value)} style={{ border: 0, outline: 'none', background: 'transparent', width: '100%', fontSize: 13.5 }} />
+        </label>
+        <span className="adm-count-label">{filtered.length} of {orders.length}</span>
+      </div>
+      <div className="adm-table-wrap">
+        <table className="adm-table">
+          <thead>
+            <tr><th>Order</th><th>Date</th><th className="cell-num">Amount</th><th>Ship to</th><th>Payment</th><th>Fulfilment</th><th>Status</th><th><span className="sr-only">Open</span></th></tr>
+          </thead>
+          <tbody>
+            {filtered.map((o) => (
+              <tr key={o.id}>
+                <td>
+                  <span className="cell-main">{o.order_number || '#' + o.id.slice(0, 8).toUpperCase()}</span>
+                  <span className="cell-sub">{o.customer_email || '—'}{o.locale ? ` · ${o.locale.toUpperCase()}` : ''}</span>
+                </td>
+                <td>{fmtDate(o.created_at, 'en', true)}</td>
+                <td className="cell-num">{formatMoney(o.display_total_minor ?? o.total_minor, o.display_currency || o.base_currency)}</td>
+                <td>{o.shipping_country || '—'}{Number(o.shipping_total_minor) ? <span className="cell-sub">{formatMoney(o.shipping_total_minor ?? 0, o.base_currency)} shipping</span> : null}</td>
+                <td><Chip tone={statusChipClass(o.payment_status) as any}>{titleCase(o.payment_status)}</Chip></td>
+                <td>
+                  <select
+                    className="select select-sm"
+                    aria-label={`Fulfilment status for order ${o.order_number || o.id.slice(0, 8)}`}
+                    value={o.fulfillment_status}
+                    onChange={(e) => void onUpdate(o.id, { fulfillmentStatus: e.target.value })}
+                    disabled={busy}
+                  >
+                    {FULFILLMENT_STATUSES.map((s) => <option key={s} value={s}>{titleCase(s)}</option>)}
+                  </select>
+                </td>
+                <td>
+                  <select
+                    className="select select-sm"
+                    aria-label={`Order status for order ${o.order_number || o.id.slice(0, 8)}`}
+                    value={o.status}
+                    onChange={(e) => void onUpdate(o.id, { status: e.target.value })}
+                    disabled={busy}
+                  >
+                    {ORDER_STATUSES.filter((s) => s !== 'paid' || o.payment_status === 'paid').map((s) => <option key={s} value={s}>{titleCase(s)}</option>)}
+                  </select>
+                </td>
+                <td><button type="button" className="adm-link-btn" onClick={() => onOpen(o)}>Open</button></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {filtered.length === 0 && (
+          <Empty
+            icon={<ClipboardList size={20} />}
+            title={orders.length ? 'No orders match these filters' : 'No orders recorded'}
+            text={orders.length ? 'Try another status or clear the search.' : 'Orders will appear after the verified checkout webhook is configured.'}
+          />
+        )}
+      </div>
+    </>
+  );
+}
+
+/* ========================================================================== */
+/* Security tab                                                               */
+/* ========================================================================== */
+
+function SecurityTab({
+  data,
+  totp,
+  otp,
+  setOtp,
+  busy,
+  onVerify,
+  onOpenAudit,
+}: {
+  data: DashboardData;
+  totp: { qr: string; secret: string } | null;
+  otp: string;
+  setOtp: (v: string) => void;
+  busy: boolean;
+  onVerify: (e: React.FormEvent) => void;
+  onOpenAudit: () => void;
+}) {
+  return (
+    <>
+      <div className="adm-head">
+        <div><div className="adm-eyebrow">Account protection</div><h1>Security check</h1><p>Administrator access requires a verified time-based authenticator (TOTP).</p></div>
+        <div className="adm-head-actions"><Btn variant="secondary" icon={<ClipboardList size={15} aria-hidden="true" />} onClick={onOpenAudit}>Audit log</Btn></div>
+      </div>
+      <div className="adm-grid-2">
+        <section className="adm-card adm-card-pad" style={{ textAlign: 'center' }}>
+          {totp?.qr && (
+            <>
+              <div className="adm-mfa-qr"><img src={totp.qr} alt="Authenticator enrollment QR code" /></div>
+              <b style={{ display: 'block', fontSize: 16 }}>Scan this QR code</b>
+              <p style={{ fontSize: 13, color: 'var(--adm-ink-2)', margin: '6px 0 4px' }}>Add it to an authenticator app, then enter the six-digit code below.</p>
+              <div className="adm-secret"><span>Manual setup key</span><code>{totp.secret}</code></div>
+            </>
+          )}
+          {!totp?.qr && (
+            <>
+              <div className="adm-login-lock" style={{ margin: '0 auto 12px' }}><ShieldCheck size={22} /></div>
+              <b style={{ display: 'block', fontSize: 16 }}>Authenticator verified</b>
+              <p style={{ fontSize: 13, color: 'var(--adm-ink-2)', margin: '6px 0 0' }}>Your session is protected with multi-factor verification.</p>
+            </>
+          )}
+          {totp?.qr && (
+            <form onSubmit={onVerify} style={{ display: 'grid', gap: 10, marginTop: 14, maxWidth: 260, marginLeft: 'auto', marginRight: 'auto' }}>
+              <label htmlFor="sec-otp" className="sr-only">Six-digit code</label>
+              <input id="sec-otp" className="adm-otp" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9 ]{6,8}" maxLength={8} required placeholder="000 000" value={otp} onChange={(e) => setOtp(e.target.value)} />
+              <Btn type="submit" variant="primary" loading={busy} icon={!busy ? <ArrowRight size={15} aria-hidden="true" /> : undefined}>{busy ? 'Verifying…' : 'Verify and continue'}</Btn>
+            </form>
+          )}
+        </section>
+        <section className="adm-card">
+          <div className="adm-card-head"><div><h2>Session details</h2><p>What this workspace currently holds.</p></div></div>
+          <div className="adm-card-section">
+            <dl className="adm-kv">
+              <dt>Administrator</dt><dd>{data.admin?.email || '—'}</dd>
+              <dt>Two-step verification</dt><dd>{totp?.qr ? 'Enrollment pending' : 'Verified (TOTP)'}</dd>
+              <dt>Recent audit entries</dt><dd>{(data.audit || []).length}</dd>
+            </dl>
+            <p style={{ fontSize: 12.5, color: 'var(--adm-ink-3)', marginTop: 12, lineHeight: 1.55 }}>
+              Sensitive changes (products, settings, orders, suppliers) are recorded in the audit log on the recent entries panel.
+            </p>
+          </div>
+        </section>
+      </div>
+    </>
+  );
 }

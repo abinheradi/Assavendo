@@ -139,3 +139,34 @@ export async function DELETE(req: NextRequest) {
     return NextResponse.json({ error: 'Invalid request body.' }, { status: 400 });
   }
 }
+
+/**
+ * Bulk tier helper: replaces the full set of volume price tiers of one product.
+ * Body: { mode: 'tiers', productId, tiers: [{ min_quantity, max_quantity, unit_price_minor, variant_id }] }
+ */
+export async function PUT(req: NextRequest) {
+  const { c, r } = await guard();
+  if (r) return r;
+  try {
+    const b = await req.json();
+    const productId = String(b.productId ?? '');
+    if (b.mode !== 'tiers' || !UUID_RE.test(productId) || !Array.isArray(b.tiers) || b.tiers.length > 50) {
+      return NextResponse.json({ error: 'Invalid bulk update.' }, { status: 400 });
+    }
+    const rows = b.tiers.map((raw: Record<string, unknown>) => clean(raw ?? {}, 'tier'));
+    if (rows.some((row: Record<string, unknown> | null) => !row)) {
+      return NextResponse.json({ error: 'Check the bulk tiers: quantity, price and ranges must be valid.' }, { status: 400 });
+    }
+    const sorted = [...rows].sort((a: any, z: any) => Number(a.min_quantity) - Number(z.min_quantity));
+    const { error: delError } = await c.supabase.from('product_price_tiers').delete().eq('product_id', productId);
+    if (delError) return NextResponse.json({ error: 'Could not replace the existing tiers.' }, { status: 400 });
+    if (sorted.length) {
+      const { error } = await c.supabase.from('product_price_tiers').insert(sorted.map((row: any) => ({ ...row, product_id: productId })));
+      if (error) return NextResponse.json({ error: 'Could not save the new tiers.' }, { status: 400 });
+    }
+    const { data } = await c.supabase.from('product_price_tiers').select('*').eq('product_id', productId).order('min_quantity');
+    return NextResponse.json({ tiers: data ?? [] });
+  } catch {
+    return NextResponse.json({ error: 'Invalid request body.' }, { status: 400 });
+  }
+}
