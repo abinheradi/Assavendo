@@ -45,7 +45,12 @@ function answers(res: DohResponse | null, type: number | string): string[] {
 }
 
 function cleanTxt(value: string): string {
-  return value.replace(/^"|"$/g, '').replace(/"\s+"/g, '').trim();
+  // DoH TXT answers are wrapped in quotes (`"v=spf1 ..."`, sometimes split in several quoted chunks);
+  // only strip the outer pair when both ends are actually quoted, otherwise values such as CAA
+  // (`0 issue "pki.goog"`) keep their inner quotes intact.
+  const trimmed = value.trim();
+  const inner = trimmed.startsWith('"') && trimmed.endsWith('"') ? trimmed.slice(1, -1) : trimmed;
+  return inner.replace(/"\s+"/g, '').trim();
 }
 
 export async function GET(request: NextRequest) {
@@ -82,8 +87,7 @@ export async function GET(request: NextRequest) {
     const MX = rawMx.filter((m) => m.exchange !== '' && m.exchange !== '#').sort((x, y) => x.priority - y.priority);
     const NS = answers(nsRes, 2).map((d) => d.replace(/\.$/, ''));
     const TXT = answers(txtRes, 16).map(cleanTxt);
-    // CAA answers are not quoted TXT strings: only unwrap the outer quotes when present.
-    const CAA = answers(caaRes, 257).map((v) => (v.startsWith('"') ? cleanTxt(v) : v));
+    const CAA = answers(caaRes, 257).map(cleanTxt);
     const SPF = TXT.filter((t) => /^v=spf1/i.test(t));
     const DMARC = answers(dmarcRes, 16).map(cleanTxt).filter((t) => /^v=DMARC1/i.test(t));
 
