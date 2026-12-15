@@ -140,6 +140,8 @@ export interface PublicSettings {
   contact_email: string;
   launch_scope: string;
   business_model: string;
+  checkout_status: string;
+  quote_country_hint: string;
 }
 
 export const DEFAULT_PUBLIC_SETTINGS: PublicSettings = {
@@ -160,6 +162,8 @@ export const DEFAULT_PUBLIC_SETTINGS: PublicSettings = {
   contact_email: '',
   launch_scope: 'international',
   business_model: 'single_entity',
+  checkout_status: 'test_mode_until_stripe_configured',
+  quote_country_hint: 'GB',
 };
 
 export interface QuantityRule {

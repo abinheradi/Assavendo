@@ -1,10 +1,11 @@
 'use client';
 
 import Link from 'next/link';
+import { usePathname } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Clock, Lock, ShieldCheck, TriangleAlert } from 'lucide-react';
 import { useStore } from '../../../components/shop/store-provider';
-import { createTranslator, issueMessage } from '../../../lib/i18n';
+import { createTranslator, isLocale, issueMessage, type Locale } from '../../../lib/i18n';
 import { formatMinor, formatCountdown, countryName } from '../../../lib/format';
 import { SHOP_COUNTRIES } from '../../../lib/commerce/options';
 
@@ -34,7 +35,10 @@ const EMPTY_ADDRESS: AddressForm = { full_name: '', company: '', line1: '', line
 export default function CheckoutPage() {
   const store = useStore();
   const pricing = store.pricing;
-  const [locale, setLocale] = useState<'fr' | 'en'>('fr');
+  const pathname = usePathname();
+  const locale: Locale = isLocale(pathname?.split('/')[1]) ? (pathname.split('/')[1] as Locale) : store.locale;
+  const t = createTranslator(locale);
+  const fr = locale === 'fr';
   const [email, setEmail] = useState('');
   const [name, setName] = useState('');
   const [shipping, setShipping] = useState<AddressForm>(EMPTY_ADDRESS);
@@ -62,6 +66,7 @@ export default function CheckoutPage() {
     return () => clearInterval(timer);
   }, []);
 
+  const checkoutPaused = store.settings.checkout_status === 'sales_paused';
   const hasPhysical = Boolean(pricing?.lines.some((l) => l.physical));
   const blockingErrors = pricing?.issues.filter((i) => i.severity === 'error') ?? [];
   const canQuote = Boolean(pricing && pricing.lines.length > 0 && blockingErrors.length === 0);
@@ -123,7 +128,7 @@ export default function CheckoutPage() {
       setQuote(data.quote as QuoteState);
       await store.refreshCart();
     } catch {
-      setQuoteError(locale === 'fr' ? 'Connexion impossible.' : 'Connection failed.');
+      setQuoteError(fr ? 'Connexion impossible.' : 'Connection failed.');
     } finally {
       setQuoteBusy(false);
     }
@@ -134,28 +139,28 @@ export default function CheckoutPage() {
   const handlePay = async () => {
     setPayError(null);
     if (!quote) {
-      setPayError(locale === 'fr' ? 'Confirmez d’abord les prix.' : 'Confirm prices first.');
+      setPayError(fr ? 'Confirmez d’abord les prix.' : 'Confirm prices first.');
       return;
     }
     if (!email.match(/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/)) {
-      setPayError(locale === 'fr' ? 'Renseignez une adresse e-mail valide.' : 'Enter a valid email address.');
+      setPayError(fr ? 'Renseignez une adresse e-mail valide.' : 'Enter a valid email address.');
       emailRef.current?.focus();
       return;
     }
     if (hasPhysical && !addressValid(shipping)) {
-      setPayError(locale === 'fr' ? 'Complétez l’adresse de livraison (nom, adresse, ville, pays).' : 'Complete the shipping address (name, address, city, country).');
+      setPayError(fr ? 'Complétez l’adresse de livraison (nom, adresse, ville, pays).' : 'Complete the shipping address (name, address, city, country).');
       return;
     }
     if (hasPhysical && !sameBilling && !addressValid(billing)) {
-      setPayError(locale === 'fr' ? 'Complétez l’adresse de facturation.' : 'Complete the billing address.');
+      setPayError(fr ? 'Complétez l’adresse de facturation.' : 'Complete the billing address.');
       return;
     }
     if (!acceptTerms) {
-      setPayError(locale === 'fr' ? 'Veuillez accepter les conditions générales de vente.' : 'Please accept the terms of sale.');
+      setPayError(fr ? 'Veuillez accepter les conditions générales de vente.' : 'Please accept the terms of sale.');
       return;
     }
     if (quoteExpired) {
-      setPayError(locale === 'fr' ? 'Le devis a expiré. Recalculez les prix.' : 'The quote has expired. Recalculate prices.');
+      setPayError(fr ? 'Le devis a expiré. Recalculez les prix.' : 'The quote has expired. Recalculate prices.');
       return;
     }
     setPayBusy(true);
@@ -185,7 +190,7 @@ export default function CheckoutPage() {
       }
       window.location.assign(data.url);
     } catch {
-      setPayError(locale === 'fr' ? 'Connexion impossible. Votre panier est conservé.' : 'Connection failed. Your cart is kept.');
+      setPayError(fr ? 'Connexion impossible. Votre panier est conservé.' : 'Connection failed. Your cart is kept.');
     } finally {
       setPayBusy(false);
     }
@@ -205,10 +210,10 @@ export default function CheckoutPage() {
   if (pricing.lines.length === 0) {
     return (
       <div className="container">
-        <div className="page-head"><h1 className="display">Checkout</h1></div>
+        <div className="page-head"><h1 className="display">{t('checkoutTitle')}</h1></div>
         <div className="empty-state" style={{ marginBottom: 64 }}>
-          <h2 className="display" style={{ fontSize: '1.5rem' }}>Votre panier est vide</h2>
-          <Link href={`/${locale}/shop`} className="btn btn-primary">Boutique</Link>
+          <h2 className="display" style={{ fontSize: '1.5rem' }}>{t('cartEmpty')}</h2>
+          <Link href={`/${locale}/shop`} className="btn btn-primary">{fr ? 'Boutique' : 'Shop'}</Link>
         </div>
       </div>
     );
@@ -218,8 +223,8 @@ export default function CheckoutPage() {
     <div className="container">
       <div className="page-head">
         <p className="eyebrow">{store.currency} · {pricing.fxAvailable ? `${pricing.appliedRate.toFixed(4)}` : 'FX'}</p>
-        <h1 className="display">Checkout</h1>
-        <Link href={`/${locale}/cart`} className="btn btn-ghost btn-sm" style={{ alignSelf: 'flex-start' }}><ArrowLeft size={15} /> Retour au panier</Link>
+        <h1 className="display">{t('checkoutTitle')}</h1>
+        <Link href={`/${locale}/cart`} className="btn btn-ghost btn-sm" style={{ alignSelf: 'flex-start' }}><ArrowLeft size={15} /> {t('backToCart')}</Link>
       </div>
 
       <div className="checkout-layout">
@@ -232,14 +237,14 @@ export default function CheckoutPage() {
           )}
 
           <section className="checkout-section">
-            <h2><span className="step-num">1</span> Coordonnées</h2>
+            <h2><span className="step-num">1</span> {t('contactDetails')}</h2>
             <div className="form-grid">
               <div className="field span-2">
-                <label htmlFor="co-email">Adresse e-mail *</label>
-                <input id="co-email" ref={emailRef} className="input" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="vous@exemple.com" />
+                <label htmlFor="co-email">{t('email')} *</label>
+                <input id="co-email" ref={emailRef} className="input" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder={fr ? 'vous@exemple.com' : 'you@example.com'} />
               </div>
               <div className="field span-2">
-                <label htmlFor="co-name">Nom complet</label>
+                <label htmlFor="co-name">{t('fullName')}</label>
                 <input id="co-name" className="input" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} />
               </div>
             </div>
@@ -247,68 +252,68 @@ export default function CheckoutPage() {
 
           {hasPhysical && (
             <section className="checkout-section">
-              <h2><span className="step-num">2</span> Adresse de livraison</h2>
+              <h2><span className="step-num">2</span> {t('shippingAddress')}</h2>
               <div className="form-grid">
                 <div className="field">
-                  <label htmlFor="sh-name">Nom complet *</label>
+                  <label htmlFor="sh-name">{t('fullName')} *</label>
                   <input id="sh-name" className="input" autoComplete="shipping name" value={shipping.full_name} onChange={(e) => setShipping({ ...shipping, full_name: e.target.value })} />
                 </div>
                 <div className="field">
-                  <label htmlFor="sh-company">Société</label>
+                  <label htmlFor="sh-company">{t('company')}</label>
                   <input id="sh-company" className="input" autoComplete="organization" value={shipping.company} onChange={(e) => setShipping({ ...shipping, company: e.target.value })} />
                 </div>
                 <div className="field span-2">
-                  <label htmlFor="sh-line1">Adresse *</label>
+                  <label htmlFor="sh-line1">{t('addressLine1')} *</label>
                   <input id="sh-line1" className="input" autoComplete="shipping address-line1" value={shipping.line1} onChange={(e) => setShipping({ ...shipping, line1: e.target.value })} />
                 </div>
                 <div className="field span-2">
-                  <label htmlFor="sh-line2">Complément</label>
+                  <label htmlFor="sh-line2">{t('addressLine2')}</label>
                   <input id="sh-line2" className="input" autoComplete="shipping address-line2" value={shipping.line2} onChange={(e) => setShipping({ ...shipping, line2: e.target.value })} />
                 </div>
                 <div className="field">
-                  <label htmlFor="sh-city">Ville *</label>
+                  <label htmlFor="sh-city">{t('city')} *</label>
                   <input id="sh-city" className="input" autoComplete="shipping address-level2" value={shipping.city} onChange={(e) => setShipping({ ...shipping, city: e.target.value })} />
                 </div>
                 <div className="field">
-                  <label htmlFor="sh-postal">Code postal</label>
+                  <label htmlFor="sh-postal">{t('postalCode')}</label>
                   <input id="sh-postal" className="input" autoComplete="shipping postal-code" value={shipping.postal_code} onChange={(e) => setShipping({ ...shipping, postal_code: e.target.value })} />
                 </div>
                 <div className="field">
-                  <label htmlFor="sh-region">Région / État</label>
+                  <label htmlFor="sh-region">{t('region')}</label>
                   <input id="sh-region" className="input" autoComplete="shipping address-level1" value={shipping.region} onChange={(e) => setShipping({ ...shipping, region: e.target.value })} />
                 </div>
                 <div className="field">
-                  <label htmlFor="sh-country">Pays *</label>
+                  <label htmlFor="sh-country">{fr ? 'Pays' : 'Country'} *</label>
                   <select id="sh-country" className="select" autoComplete="shipping country" value={shipping.country} onChange={(e) => setShipping({ ...shipping, country: e.target.value })}>
                     <option value="">—</option>
                     {SHOP_COUNTRIES.map((code) => <option key={code} value={code}>{countryName(code, locale)}</option>)}
                   </select>
                 </div>
                 <div className="field span-2">
-                  <label htmlFor="sh-phone">Téléphone</label>
+                  <label htmlFor="sh-phone">{t('phone')}</label>
                   <input id="sh-phone" className="input" type="tel" autoComplete="shipping tel" value={shipping.phone} onChange={(e) => setShipping({ ...shipping, phone: e.target.value })} />
                 </div>
               </div>
               <label className="checkbox-row">
                 <input type="checkbox" checked={sameBilling} onChange={(e) => setSameBilling(e.target.checked)} />
-                <span>Adresse de facturation identique à l’adresse de livraison</span>
+                <span>{t('sameAsShipping')}</span>
               </label>
               {!sameBilling && (
                 <div className="form-grid">
                   <div className="field">
-                    <label htmlFor="bi-name">Nom complet *</label>
+                    <label htmlFor="bi-name">{t('fullName')} *</label>
                     <input id="bi-name" className="input" value={billing.full_name} onChange={(e) => setBilling({ ...billing, full_name: e.target.value })} />
                   </div>
                   <div className="field">
-                    <label htmlFor="bi-line1">Adresse *</label>
+                    <label htmlFor="bi-line1">{t('addressLine1')} *</label>
                     <input id="bi-line1" className="input" value={billing.line1} onChange={(e) => setBilling({ ...billing, line1: e.target.value })} />
                   </div>
                   <div className="field">
-                    <label htmlFor="bi-city">Ville *</label>
+                    <label htmlFor="bi-city">{t('city')} *</label>
                     <input id="bi-city" className="input" value={billing.city} onChange={(e) => setBilling({ ...billing, city: e.target.value })} />
                   </div>
                   <div className="field">
-                    <label htmlFor="bi-country">Pays *</label>
+                    <label htmlFor="bi-country">{fr ? 'Pays' : 'Country'} *</label>
                     <select id="bi-country" className="select" value={billing.country} onChange={(e) => setBilling({ ...billing, country: e.target.value })}>
                       <option value="">—</option>
                       {SHOP_COUNTRIES.map((code) => <option key={code} value={code}>{countryName(code, locale)}</option>)}
@@ -320,23 +325,23 @@ export default function CheckoutPage() {
           )}
 
           <section className="checkout-section">
-            <h2><span className="step-num">{hasPhysical ? '3' : '2'}</span> Prix et conditions</h2>
-            <p className="muted" style={{ fontSize: '0.88rem' }}>{locale === 'fr' ? 'Vos prix sont recalculés côté serveur puis figés pendant 15 minutes dans un devis horodaté.' : 'Prices are recomputed server-side and locked for 15 minutes in a timestamped quote.'}</p>
+            <h2><span className="step-num">{hasPhysical ? '3' : '2'}</span> {fr ? 'Prix et conditions' : 'Price & terms'}</h2>
+            <p className="muted" style={{ fontSize: '0.88rem' }}>{t('quoteRequired')}</p>
             {!quote && (
               <button className="btn btn-outline" onClick={requestQuote} disabled={quoteBusy || !canQuote}>
-                {quoteBusy ? <><span className="spinner" /> …</> : <><Lock size={15} /> Confirmer les prix</>}
+                {quoteBusy ? <><span className="spinner" /> …</> : <><Lock size={15} /> {t('prepareQuote')}</>}
               </button>
             )}
             {quote && !quoteExpired && (
               <div className="quote-banner">
-                <span>Prix garantis jusqu’à <strong>{new Date(quote.expiresAt).toLocaleTimeString(locale === 'fr' ? 'fr-FR' : 'en-US', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</strong></span>
+                <span>{t('quoteValidUntil')} <strong>{new Date(quote.expiresAt).toLocaleTimeString(fr ? 'fr-FR' : 'en-US', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</strong></span>
                 <span className="quote-countdown"><Clock size={14} style={{ display: 'inline', verticalAlign: '-2px', marginRight: 4 }} />{formatCountdown(quoteRemaining)}</span>
               </div>
             )}
             {quote && quoteExpired && (
               <div className="alert alert-warning">
                 <div>
-                  Le devis a expiré. <button className="text-btn" onClick={requestQuote}>Recalculer les prix</button>
+                  {t('quoteExpired')} <button className="text-btn" onClick={requestQuote}>{t('recalculate')}</button>
                 </div>
               </div>
             )}
@@ -351,9 +356,9 @@ export default function CheckoutPage() {
             <label className="checkbox-row">
               <input type="checkbox" checked={acceptTerms} onChange={(e) => setAcceptTerms(e.target.checked)} />
               <span>
-                {locale === 'fr' ? 'J’accepte les ' : 'I accept the '}
-                <Link href={`/${locale}/legal/terms`} style={{ textDecoration: 'underline' }}>{locale === 'fr' ? 'conditions générales de vente' : 'terms of sale'}</Link>
-                {locale === 'fr'
+                {fr ? 'J’accepte les ' : 'I accept the '}
+                <Link href={`/${locale}/legal/terms`} style={{ textDecoration: 'underline' }}>{fr ? 'conditions générales de vente' : 'terms of sale'}</Link>
+                {fr
                   ? ' et, pour les produits numériques, je demande leur livraison immédiate et reconnais perdre mon droit de rétractation sur ces contenus une fois le téléchargement commencé.'
                   : ' and, for digital products, I request immediate delivery and acknowledge that I lose my right to cancel these items once downloading begins.'}
               </span>
@@ -364,7 +369,7 @@ export default function CheckoutPage() {
         </div>
 
         <aside className="summary-card">
-          <h2 style={{ fontSize: '1.05rem', fontWeight: 700 }}>Récapitulatif</h2>
+          <h2 style={{ fontSize: '1.05rem', fontWeight: 700 }}>{t('orderSummary')}</h2>
           {pricing.lines.map((line) => (
             <div key={line.key} className="summary-row" style={{ alignItems: 'flex-start' }}>
               <span style={{ fontSize: '0.86rem' }}>
@@ -375,34 +380,40 @@ export default function CheckoutPage() {
             </div>
           ))}
           <div className="summary-row" style={{ borderTop: '1px solid var(--line)', paddingTop: 12 }}>
-            <span>Sous-total</span>
+            <span>{t('subtotal')}</span>
             <strong>{formatMinor((quote ?? pricing).display.subtotalMinor, currency, locale)}</strong>
           </div>
           {(quote ?? pricing).display.discountMinor > 0 && (
             <div className="summary-row discount">
-              <span>Remise</span>
+              <span>{t('discount')}</span>
               <strong>−{formatMinor((quote ?? pricing).display.discountMinor, currency, locale)}</strong>
             </div>
           )}
           <div className="summary-row">
-            <span>Livraison</span>
+            <span>{t('shipping')}</span>
             <span>{formatMinor((quote ?? pricing).display.shippingMinor, currency, locale)}</span>
           </div>
           <div className="summary-row">
-            <span>Taxes</span>
-            <span className="summary-note" style={{ margin: 0 }}>Calculées par le prestataire de paiement si activé</span>
+            <span>{t('tax')}</span>
+            <span className="summary-note" style={{ margin: 0 }}>{fr ? 'Calculées par le prestataire de paiement si activé' : 'Calculated by the payment provider when enabled'}</span>
           </div>
           <div className="summary-row total">
             <span>Total</span>
             <strong>{formatMinor((quote ?? pricing).display.totalMinor, currency, locale)}</strong>
           </div>
 
-          <button className="btn btn-primary btn-block btn-lg" onClick={handlePay} disabled={payBusy || !quote || quoteExpired}>
-            {payBusy ? <><span className="spinner" /> Redirection…</> : <>Payer maintenant <ArrowRight size={17} /></>}
+          {checkoutPaused && (
+            <div className="alert alert-warning" role="status" style={{ marginBottom: 12 }}>
+              <TriangleAlert size={16} />
+              <div>{fr ? 'Les ventes en ligne sont momentanément en pause. Votre panier est conservé ; le paiement sera de nouveau disponible très vite.' : 'Online sales are paused for now. Your cart is kept; payment will be available again shortly.'}</div>
+            </div>
+          )}
+          <button className="btn btn-primary btn-block btn-lg" onClick={handlePay} disabled={payBusy || !quote || quoteExpired || checkoutPaused}>
+            {payBusy ? <><span className="spinner" /> {fr ? 'Redirection…' : 'Redirecting…'}</> : <>{t('payNow')} <ArrowRight size={17} /></>}
           </button>
           <p className="summary-note">
             <ShieldCheck size={13} style={{ display: 'inline', verticalAlign: '-2px', marginRight: 4 }} />
-            Paiement sécurisé par Stripe. Aucune donnée bancaire ne transite par la boutique.
+            {t('paymentSecureNote')}
           </p>
         </aside>
       </div>

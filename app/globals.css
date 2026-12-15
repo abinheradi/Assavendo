@@ -274,7 +274,7 @@ h2.display { font-size: clamp(1.6rem, 2.8vw, 2.4rem); }
 }
 .wordmark span { color: var(--brand); }
 .nav-main { display: flex; align-items: center; gap: 4px; margin-left: 12px; }
-.mobile-toggle { display: none; }
+.mobile-toggle { display: none; flex-shrink: 0; }
 .nav-link {
   padding: 8px 13px;
   border-radius: var(--radius-pill);
@@ -300,7 +300,6 @@ h2.display { font-size: clamp(1.6rem, 2.8vw, 2.4rem); }
   display: grid;
   place-items: center;
 }
-.mobile-toggle { display: none; }
 .header-select {
   border: 1px solid var(--line);
   border-radius: var(--radius-pill);
@@ -311,13 +310,37 @@ h2.display { font-size: clamp(1.6rem, 2.8vw, 2.4rem); }
 }
 .mobile-nav {
   display: none;
-  border-top: 1px solid var(--line);
-  background: var(--bg);
-  padding: 12px clamp(16px, 4vw, 40px) 20px;
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 1;
+  width: min(330px, 88vw);
+  background: var(--bg-elevated);
+  border-left: 1px solid var(--line);
+  box-shadow: var(--shadow-lg);
+  padding: 16px 20px 24px;
+  overflow-y: auto;
+  flex-direction: column;
+  animation: slide-in 0.24s var(--ease);
 }
-.mobile-nav.open { display: block; }
-.mobile-nav a { display: block; padding: 11px 4px; font-weight: 500; border-bottom: 1px solid var(--line); }
-.mobile-nav-controls { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 14px; }
+.mobile-nav.open { display: flex; }
+.mobile-nav-layer { position: fixed; inset: 0; z-index: 80; }
+.mobile-nav-backdrop { position: absolute; inset: 0; background: rgba(15, 14, 12, 0.5); animation: fade-in 0.2s var(--ease); }
+.mobile-nav-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 12px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--line);
+  flex-shrink: 0;
+}
+.mobile-nav a { display: block; flex-shrink: 0; padding: 12px 4px; font-weight: 500; border-bottom: 1px solid var(--line); }
+.mobile-nav a:hover, .mobile-nav a:active { color: var(--brand); }
+.mobile-nav-controls { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 16px; margin-top: auto; flex-shrink: 0; }
+.mobile-nav-controls .select { flex: 1 1 110px; max-width: none !important; }
 
 /* ---------- Announcement / trust strip ---------- */
 .trust-strip {
@@ -636,8 +659,7 @@ h2.display { font-size: clamp(1.6rem, 2.8vw, 2.4rem); }
 
 @media (max-width: 860px) {
   .nav-main, .header-desktop-only { display: none; }
-  .mobile-toggle { display: grid; }
-  .mobile-toggle { display: inline-flex; }
+  .mobile-toggle { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
   .product-detail { grid-template-columns: 1fr; }
   .header-bar { gap: 8px; }
   .wordmark { font-size: 1.4rem; }
