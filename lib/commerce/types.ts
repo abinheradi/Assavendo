@@ -132,6 +132,14 @@ export interface PublicSettings {
   tax_mode: string;
   coupons_stack_with_tiers: boolean;
   dropshipping_enabled: boolean;
+  store_country: string;
+  legal_name: string;
+  company_number: string;
+  registered_address: string;
+  vat_number: string;
+  contact_email: string;
+  launch_scope: string;
+  business_model: string;
 }
 
 export const DEFAULT_PUBLIC_SETTINGS: PublicSettings = {
@@ -144,6 +152,14 @@ export const DEFAULT_PUBLIC_SETTINGS: PublicSettings = {
   tax_mode: 'manual_review_required',
   coupons_stack_with_tiers: false,
   dropshipping_enabled: false,
+  store_country: 'GB',
+  legal_name: '',
+  company_number: '',
+  registered_address: '',
+  vat_number: '',
+  contact_email: '',
+  launch_scope: 'international',
+  business_model: 'single_entity',
 };
 
 export interface QuantityRule {

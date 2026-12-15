@@ -66,6 +66,7 @@ export default function AdminConsole() {
   const [settings, setSettings] = useState({
     base_currency: 'USD', default_locale: 'fr', fx_margin_percent: '0', display_rounding: 'none',
     quote_ttl_minutes: '15', dropshipping_enabled: false, coupons_stack_with_tiers: false, tax_mode: 'manual_review_required',
+    store_country: 'GB', store_legal_name: '', store_company_number: '', store_registered_address: '', store_vat_number: '', store_contact_email: '',
   });
 
   const load = useCallback(async () => {
@@ -91,6 +92,12 @@ export default function AdminConsole() {
         dropshipping_enabled: read('dropshipping_enabled', false) === true || read('dropshipping_enabled', false) === 'true',
         coupons_stack_with_tiers: read('coupons_stack_with_tiers', false) === true || read('coupons_stack_with_tiers', false) === 'true',
         tax_mode: str(read('tax_mode', 'manual_review_required')),
+        store_country: str(read('store_country', 'GB')),
+        store_legal_name: str(read('store_legal_name', '')),
+        store_company_number: str(read('store_company_number', '')),
+        store_registered_address: str(read('store_registered_address', '')),
+        store_vat_number: str(read('store_vat_number', '')),
+        store_contact_email: str(read('store_contact_email', '')),
       });
     } catch {
       setError('Connection error. Please try again.');
@@ -178,7 +185,6 @@ export default function AdminConsole() {
     setCatalog(null); setNewTier({ min_quantity: '', max_quantity: '', unit_price: '', variant_id: '' });
     setNewVariant({ name_en: '', name_fr: '', sku: '', price_override: '' });
     setNewFile({ title: '', storage_path: '', variant_id: '', access_days: '', max_downloads: '', version: 'v1' });
-    if (p.id) void loadCatalog(p.id);
   }
 
   async function saveProduct(e: React.FormEvent) {
@@ -203,9 +209,12 @@ export default function AdminConsole() {
       else await api('/api/admin/products', 'POST', payload);
       setNotice(product.id ? 'Product updated.' : 'Product created.');
       await load();
-      if (product.id) await loadCatalog(product.id);
-      else setProduct(null);
-      if (product.id && product.status !== 'draft') setProduct({ ...product, ...payload, base_price_minor: payload.base_price_minor });
+      if (product.id) {
+        setProduct({ ...product, ...payload, base_price_minor: payload.base_price_minor });
+        if (catalog) await loadCatalog(product.id);
+      } else {
+        setProduct(null);
+      }
     } catch (e) { setError(e instanceof Error ? e.message : 'Could not save product.'); } finally { setBusy(false); }
   }
 
@@ -302,6 +311,12 @@ export default function AdminConsole() {
         { key: 'dropshipping_enabled', value: settings.dropshipping_enabled },
         { key: 'coupons_stack_with_tiers', value: settings.coupons_stack_with_tiers },
         { key: 'tax_mode', value: settings.tax_mode },
+        { key: 'store_country', value: settings.store_country.toUpperCase() },
+        { key: 'store_legal_name', value: settings.store_legal_name },
+        { key: 'store_company_number', value: settings.store_company_number },
+        { key: 'store_registered_address', value: settings.store_registered_address },
+        { key: 'store_vat_number', value: settings.store_vat_number },
+        { key: 'store_contact_email', value: settings.store_contact_email },
       ] });
       setNotice('Store settings saved.'); await load();
     } catch (e) { setError(e instanceof Error ? e.message : 'Could not save settings.'); } finally { setBusy(false); }
@@ -676,6 +691,13 @@ export default function AdminConsole() {
                 <div className="settings-row"><div><b>Quote validity (minutes)</b><span>How long a price quote is locked during checkout.</span></div><label><input type="number" min="1" max="120" step="1" value={settings.quote_ttl_minutes} onChange={(e) => setSettings({ ...settings, quote_ttl_minutes: e.target.value })} /><small>min</small></label></div>
                 <div className="settings-row"><div><b>Coupons stack with volume tiers</b><span>When disabled, coupons are refused on lines that already received a tier discount.</span></div><label className="switch-label"><input type="checkbox" checked={settings.coupons_stack_with_tiers} onChange={(e) => setSettings({ ...settings, coupons_stack_with_tiers: e.target.checked })} /><span>{settings.coupons_stack_with_tiers ? 'Enabled' : 'Disabled'}</span></label></div>
                 <div className="settings-row"><div><b>Allow dropshipping</b><span>Keep disabled until a supplier integration, shipping rules and returns process are tested.</span></div><label className="switch-label"><input type="checkbox" checked={settings.dropshipping_enabled} onChange={(e) => setSettings({ ...settings, dropshipping_enabled: e.target.checked })} /><span>{settings.dropshipping_enabled ? 'Enabled' : 'Disabled'}</span></label></div>
+                <div className="settings-row"><div><b>Store operator (legal identity)</b><span>Published on the legal pages and invoices. Required before opening sales: UK company name, Companies House number, registered office and VAT number if applicable.</span></div></div>
+                <div className="settings-row"><div><b>Legal name</b><span>Registered company or sole trader name.</span></div><label><input style={{ width: 240 }} maxLength={200} value={settings.store_legal_name} onChange={(e) => setSettings({ ...settings, store_legal_name: e.target.value })} /></label></div>
+                <div className="settings-row"><div><b>Company number</b><span>Companies House registration number.</span></div><label><input style={{ width: 240 }} maxLength={40} value={settings.store_company_number} onChange={(e) => setSettings({ ...settings, store_company_number: e.target.value })} /></label></div>
+                <div className="settings-row"><div><b>Registered address</b><span>Registered office address shown in legal notices.</span></div><label><input style={{ width: 240 }} maxLength={400} value={settings.store_registered_address} onChange={(e) => setSettings({ ...settings, store_registered_address: e.target.value })} /></label></div>
+                <div className="settings-row"><div><b>VAT number</b><span>Optional; displayed when provided.</span></div><label><input style={{ width: 240 }} maxLength={40} value={settings.store_vat_number} onChange={(e) => setSettings({ ...settings, store_vat_number: e.target.value })} /></label></div>
+                <div className="settings-row"><div><b>Public contact email</b><span>Shown on legal pages and used for customer requests.</span></div><label><input style={{ width: 240 }} maxLength={254} value={settings.store_contact_email} onChange={(e) => setSettings({ ...settings, store_contact_email: e.target.value })} /></label></div>
+                <div className="settings-row"><div><b>Store country</b><span>Country of establishment for legal and tax purposes.</span></div><label><input style={{ width: 70 }} maxLength={2} value={settings.store_country} onChange={(e) => setSettings({ ...settings, store_country: e.target.value.toUpperCase() })} /><small>ISO 3166</small></label></div>
                 <div className="settings-warning"><ShieldCheck size={16} /> A setting switch does not activate a payment, tax, FX or supplier provider. Those connectors must be configured and tested separately.</div>
                 <button className="admin-primary compact" disabled={busy}><Save size={16} />{busy ? 'Saving…' : 'Save settings'}</button>
               </form>
@@ -743,6 +765,11 @@ export default function AdminConsole() {
               <label className="publish-toggle"><input type="checkbox" checked={product.track_inventory} onChange={(e) => setProduct({ ...product, track_inventory: e.target.checked })} /> Track inventory</label>
             </div>
             <div className="modal-actions">
+              {product.id && !catalog && (
+                <button type="button" className="admin-secondary" onClick={() => void loadCatalog(product.id)} disabled={catalogBusy}>
+                  {catalogBusy ? 'Loading…' : 'Variants, tiers & digital files'}
+                </button>
+              )}
               <button type="button" className="admin-secondary" onClick={() => setProduct(null)}>Close</button>
               <button className="admin-primary compact" disabled={busy}><Save size={15} />{busy ? 'Saving…' : 'Save listing'}</button>
             </div>

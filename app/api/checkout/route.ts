@@ -128,7 +128,12 @@ export async function POST(request: NextRequest) {
       locale,
       shippingAddress: hasPhysical ? shippingAddress : null,
       billingAddress,
-      metadata: { stripe_mode: stripeConfigured ? 'live_or_test' : 'unconfigured' },
+      metadata: {
+        stripe_mode: stripeConfigured ? 'live_or_test' : 'unconfigured',
+        terms_accepted_at: new Date().toISOString(),
+        immediate_digital_delivery_consent: hasPhysical ? undefined : true,
+        terms_version: 'legal-2026-12-15',
+      },
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Could not create order';

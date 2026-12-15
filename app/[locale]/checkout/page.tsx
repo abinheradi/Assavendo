@@ -351,7 +351,11 @@ export default function CheckoutPage() {
             <label className="checkbox-row">
               <input type="checkbox" checked={acceptTerms} onChange={(e) => setAcceptTerms(e.target.checked)} />
               <span>
-                J’accepte les <Link href={`/${locale}/legal/terms`} style={{ textDecoration: 'underline' }}>conditions générales de vente</Link> et la politique de remboursement.
+                {locale === 'fr' ? 'J’accepte les ' : 'I accept the '}
+                <Link href={`/${locale}/legal/terms`} style={{ textDecoration: 'underline' }}>{locale === 'fr' ? 'conditions générales de vente' : 'terms of sale'}</Link>
+                {locale === 'fr'
+                  ? ' et, pour les produits numériques, je demande leur livraison immédiate et reconnais perdre mon droit de rétractation sur ces contenus une fois le téléchargement commencé.'
+                  : ' and, for digital products, I request immediate delivery and acknowledge that I lose my right to cancel these items once downloading begins.'}
               </span>
             </label>
           </section>

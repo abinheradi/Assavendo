@@ -220,12 +220,26 @@ export async function createPendingOrder(input: CreateOrderInput): Promise<{ ord
     }
   }
 
-  await sb.from('order_events').insert({
-    order_id: order.id,
-    type: 'created',
-    message: input.locale === 'fr' ? 'Commande créée, en attente du paiement.' : 'Order created, awaiting payment.',
-    metadata: { quote_id: input.quoteId, total_minor: payload.totalMinor, currency: payload.currency },
-  });
+  await sb.from('order_events').insert([
+    {
+      order_id: order.id,
+      type: 'created',
+      message: input.locale === 'fr' ? 'Commande créée, en attente du paiement.' : 'Order created, awaiting payment.',
+      metadata: { quote_id: input.quoteId, total_minor: payload.totalMinor, currency: payload.currency },
+    },
+    {
+      order_id: order.id,
+      type: 'checkout_consent',
+      message: input.locale === 'fr'
+        ? 'Conditions de vente acceptées ; consentement à la livraison immédiate des contenus numériques enregistré.'
+        : 'Terms of sale accepted; consent to immediate delivery of digital content recorded.',
+      metadata: {
+        terms_accepted_at: input.metadata?.terms_accepted_at ?? new Date().toISOString(),
+        immediate_digital_delivery_consent: input.metadata?.immediate_digital_delivery_consent === true,
+        terms_version: input.metadata?.terms_version ?? null,
+      },
+    },
+  ]);
 
   if (input.quoteId) {
     await sb.from('price_quotes').update({ status: 'converted' }).eq('id', input.quoteId).eq('status', 'active');
