@@ -7,7 +7,7 @@ export async function GET(){
  if(!isAdmin)return NextResponse.json({error:'This account is not assigned the store administrator role.'},{status:403});
  if(!aal2)return NextResponse.json({error:'Complete a verified authenticator step before accessing administration.',mfaRequired:true},{status:403});
   const [products,suppliers,settings,orders,categories,productCount,orderCount,customerCount]=await Promise.all([
-  supabase.from('products').select('id,slug,title_en,title_fr,kind,base_price_minor,base_currency,active,inventory_count,created_at').order('created_at',{ascending:false}).limit(100),
+  supabase.from('products').select('id,slug,title_en,title_fr,kind,base_price_minor,base_currency,active,inventory_count,supplier_id,created_at').order('created_at',{ascending:false}).limit(100),
   supabase.from('suppliers').select('id,name,status,contact_email,shipping_regions,sla_days,created_at').order('created_at',{ascending:false}).limit(100),
   supabase.from('store_settings').select('key,value,updated_at').order('key'),
   supabase.from('orders').select('id,status,total_minor,base_currency,display_total_minor,customer_id,created_at,display_currency,stripe_session_id').order('created_at',{ascending:false}).limit(50),
