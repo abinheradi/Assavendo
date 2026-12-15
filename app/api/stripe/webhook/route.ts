@@ -1,0 +1,41 @@
+import { NextRequest, NextResponse } from 'next/server';
+import Stripe from 'stripe';
+
+export const runtime='nodejs';
+export const dynamic='force-dynamic';
+export async function POST(request:NextRequest){
+ const secret=process.env.STRIPE_SECRET_KEY, webhookSecret=process.env.STRIPE_WEBHOOK_SECRET;
+ const url=process.env.NEXT_PUBLIC_SUPABASE_URL, serviceKey=process.env.SUPABASE_SERVICE_ROLE_KEY;
+ const signature=request.headers.get('stripe-signature');
+ if(!secret||!webhookSecret||!url||!serviceKey||!signature)return NextResponse.json({error:'Webhook is not configured.'},{status:503});
+ const stripe=new Stripe(secret);
+ let event:Stripe.Event;
+ try{event=stripe.webhooks.constructEvent(await request.text(),signature,webhookSecret)}catch{return NextResponse.json({error:'Invalid signature.'},{status:400});}
+ if(event.type!=='checkout.session.completed'&&event.type!=='checkout.session.async_payment_succeeded')return NextResponse.json({received:true});
+ const session=event.data.object as Stripe.Checkout.Session;
+ if(session.payment_status!=='paid')return NextResponse.json({error:'Payment is not settled.'},{status:409});
+ const headers={apikey:serviceKey,Authorization:`Bearer ${serviceKey}`,'Content-Type':'application/json',Prefer:'return=representation,resolution=ignore-duplicates'};
+ try{
+   const found=await fetch(`${url}/rest/v1/orders?select=id&stripe_session_id=eq.${encodeURIComponent(session.id)}`,{headers:{apikey:serviceKey,Authorization:`Bearer ${serviceKey}`},cache:'no-store'});
+   if(!found.ok)throw new Error('Could not query order');
+   let rows=await found.json() as {id:string}[];
+   if(!rows.length){
+     const currency=(session.currency||'usd').toUpperCase();
+     const orderRes=await fetch(`${url}/rest/v1/orders`,{method:'POST',headers,body:JSON.stringify({customer_id:null,status:'paid',base_currency:currency,subtotal_minor:session.amount_subtotal??session.amount_total??0,tax_minor:session.total_details?.amount_tax??0,total_minor:session.amount_total??0,display_currency:currency,stripe_session_id:session.id,stripe_payment_intent_id:typeof session.payment_intent==='string'?session.payment_intent:null,shipping_address:session.customer_details?.address??null})});
+     if(!orderRes.ok)throw new Error('Could not save paid order');
+     rows=await orderRes.json() as {id:string}[];
+   }
+   if(!rows[0])throw new Error('Order id missing');
+   const full=await stripe.checkout.sessions.retrieve(session.id,{expand:['line_items.data.price.product']});
+   const lineItems=full.line_items?.data??[];
+   const items=lineItems.map(line=>{
+     const product=line.price?.product;
+     const productId=product&&typeof product!=='string'&&!product.deleted?product.metadata?.product_id:null;
+     return productId?{order_id:rows[0].id,product_id:productId,title_snapshot:line.description??'Store item',unit_price_minor:line.price?.unit_amount??0,quantity:line.quantity??1}:null;
+   }).filter(Boolean);
+   if(items.length){const itemResponse=await fetch(`${url}/rest/v1/order_items`,{method:'POST',headers,body:JSON.stringify(items)});if(!itemResponse.ok)throw new Error('Could not save order items');}
+   const eventRecord=await fetch(`${url}/rest/v1/stripe_events`,{method:'POST',headers,body:JSON.stringify({id:event.id,event_type:event.type,order_id:rows[0].id})});
+   if(!eventRecord.ok&&eventRecord.status!==409)throw new Error('Could not record webhook event');
+   return NextResponse.json({received:true});
+ }catch(error){console.error('Stripe webhook processing failed',error instanceof Error?error.message:'unknown');return NextResponse.json({error:'Webhook processing failed. Stripe may retry.'},{status:500});}
+}
