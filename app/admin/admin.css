@@ -366,9 +366,12 @@
 .adm-settings-panel { display: grid; gap: 16px; min-width: 0; }
 .adm-dirty-dot { display: inline-block; width: 8px; height: 8px; margin-left: 6px; border-radius: 50%; background: var(--adm-brand); box-shadow: 0 0 0 3px rgba(200, 86, 44, 0.16); vertical-align: middle; }
 .adm-setting-row.is-dirty { background: #fffaf6; border-bottom-color: #f3ded2; box-shadow: inset 3px 0 0 var(--adm-brand); }
-.adm-settings-panel section { scroll-margin-top: 86px; }
 .adm-settings-panel section { scroll-margin-top: 78px; }
-.adm-setting-row { margin: 0 -22px; padding-left: 22px; padding-right: 22px; display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 15px 0; border-bottom: 1px solid #efebe4; }
+/* Full-bleed row (dividers span the card) with content inset to align with
+   the card header: the vertical padding shorthand must not reset the
+   horizontal padding, and the negative margin must match the section
+   padding of the active breakpoint or rows overflow the card. */
+.adm-setting-row { margin: 0 -22px; display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 15px 22px; border-bottom: 1px solid #efebe4; }
 .adm-setting-row:last-child { border-bottom: 0; padding-bottom: 0; }
 .adm-setting-row:first-child { padding-top: 0; }
 .adm-setting-info { display: grid; gap: 3px; min-width: 0; max-width: 52ch; }
@@ -554,7 +557,7 @@
   .adm-stat strong { font-size: 25px; }
   .adm-form-grid, .adm-form-grid-3 { grid-template-columns: minmax(0, 1fr); }
   .adm-form-grid-3 .span-2 { grid-column: auto; }
-  .adm-setting-row { flex-direction: column; align-items: stretch; gap: 10px; }
+  .adm-setting-row { flex-direction: column; align-items: stretch; gap: 10px; margin: 0 -16px; padding-left: 16px; padding-right: 16px; }
   .adm-setting-control.wide .input, .adm-setting-control .input { width: 100%; }
   .adm-setting-control { width: 100%; }
   .adm-card-head { padding: 16px 16px 0; flex-wrap: wrap; }
