@@ -396,29 +396,30 @@ export interface SettingsErrors {
   [key: string]: string;
 }
 
-export function validateSettings(state: SettingsState): SettingsErrors {
+export function validateSettings(state: SettingsState, lang: 'en' | 'fr' = 'en'): SettingsErrors {
+  const fr = lang === 'fr';
   const errors: SettingsErrors = {};
-  if (!state.enabled_locales.length) errors.enabled_locales = 'Enable at least one storefront language.';
+  if (!state.enabled_locales.length) errors.enabled_locales = fr ? 'Activez au moins une langue de la boutique.' : 'Enable at least one storefront language.';
   if (!state.enabled_locales.includes(state.default_locale)) {
-    errors.default_locale = 'The default language must be one of the enabled languages.';
+    errors.default_locale = fr ? 'La langue par défaut doit faire partie des langues activées.' : 'The default language must be one of the enabled languages.';
   }
   const fx = Number(state.fx_margin_percent);
-  if (!Number.isFinite(fx) || fx < 0 || fx > 50) errors.fx_margin_percent = 'Enter a value between 0 and 50.';
+  if (!Number.isFinite(fx) || fx < 0 || fx > 50) errors.fx_margin_percent = fr ? 'Saisissez une valeur entre 0 et 50.' : 'Enter a value between 0 and 50.';
   const qttl = Number(state.quote_ttl_minutes);
-  if (!Number.isInteger(qttl) || qttl < 1 || qttl > 240) errors.quote_ttl_minutes = 'Enter a whole number of minutes between 1 and 240.';
+  if (!Number.isInteger(qttl) || qttl < 1 || qttl > 240) errors.quote_ttl_minutes = fr ? 'Saisissez un nombre entier de minutes entre 1 et 240.' : 'Enter a whole number of minutes between 1 and 240.';
   const rttl = Number(state.reservation_ttl_minutes);
-  if (!Number.isInteger(rttl) || rttl < 5 || rttl > 120) errors.reservation_ttl_minutes = 'Enter a whole number of minutes between 5 and 120.';
+  if (!Number.isInteger(rttl) || rttl < 5 || rttl > 120) errors.reservation_ttl_minutes = fr ? 'Saisissez un nombre entier de minutes entre 5 et 120.' : 'Enter a whole number of minutes between 5 and 120.';
   const margin = Number(state.default_margin_percent);
-  if (!Number.isFinite(margin) || margin < 0 || margin > 500) errors.default_margin_percent = 'Enter a value between 0 and 500.';
-  if (!/^[A-Z]{2}$/.test(state.store_country.trim())) errors.store_country = 'Use a two-letter ISO country code.';
-  if (!/^[A-Z]{2}$/.test(state.quote_country_hint.trim())) errors.quote_country_hint = 'Use a two-letter ISO country code.';
-  if (state.store_legal_name.trim().length > 200) errors.store_legal_name = '200 characters maximum.';
-  if (state.store_company_number.trim().length > 40) errors.store_company_number = '40 characters maximum.';
-  if (state.store_registered_address.trim().length > 400) errors.store_registered_address = '400 characters maximum.';
-  if (state.store_vat_number.trim().length > 40) errors.store_vat_number = '40 characters maximum.';
+  if (!Number.isFinite(margin) || margin < 0 || margin > 500) errors.default_margin_percent = fr ? 'Saisissez une valeur entre 0 et 500.' : 'Enter a value between 0 and 500.';
+  if (!/^[A-Z]{2}$/.test(state.store_country.trim())) errors.store_country = fr ? 'Utilisez un code pays ISO à deux lettres.' : 'Use a two-letter ISO country code.';
+  if (!/^[A-Z]{2}$/.test(state.quote_country_hint.trim())) errors.quote_country_hint = fr ? 'Utilisez un code pays ISO à deux lettres.' : 'Use a two-letter ISO country code.';
+  if (state.store_legal_name.trim().length > 200) errors.store_legal_name = fr ? '200 caractères maximum.' : '200 characters maximum.';
+  if (state.store_company_number.trim().length > 40) errors.store_company_number = fr ? '40 caractères maximum.' : '40 characters maximum.';
+  if (state.store_registered_address.trim().length > 400) errors.store_registered_address = fr ? '400 caractères maximum.' : '400 characters maximum.';
+  if (state.store_vat_number.trim().length > 40) errors.store_vat_number = fr ? '40 caractères maximum.' : '40 characters maximum.';
   const email = state.store_contact_email.trim();
   if (email && (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email))) {
-    errors.store_contact_email = 'Enter a valid email address (name@domain.tld).';
+    errors.store_contact_email = fr ? 'Saisissez une adresse e-mail valide (nom@domaine.tld).' : 'Enter a valid email address (name@domain.tld).';
   }
   return errors;
 }
