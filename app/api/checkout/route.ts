@@ -14,6 +14,7 @@ import {
 } from '../../../lib/commerce/orders';
 import { currencyExponent } from '../../../lib/money';
 import { isUuid } from '../../../lib/commerce/store';
+import { LEGAL_VERSION } from '../../../lib/legal/meta';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -132,7 +133,7 @@ export async function POST(request: NextRequest) {
         stripe_mode: stripeConfigured ? 'live_or_test' : 'unconfigured',
         terms_accepted_at: new Date().toISOString(),
         immediate_digital_delivery_consent: hasPhysical ? undefined : true,
-        terms_version: 'legal-2026-12-15',
+        terms_version: LEGAL_VERSION,
       },
     });
   } catch (error) {
