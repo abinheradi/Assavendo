@@ -234,6 +234,16 @@ function errorMessage(error: unknown, fallback: string): string {
   return error instanceof Error && error.message ? error.message : fallback;
 }
 
+function safeHref(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  try {
+    const u = new URL(raw, window.location.origin);
+    return u.protocol === 'https:' || u.protocol === 'http:' ? u.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
 export function AiPanel({ lang, onOpenProducts }: { lang: AdminLang; onOpenProducts: () => void }) {
   const fr = lang === 'fr';
   const s = AI_TEXT[lang];
@@ -1232,7 +1242,7 @@ export function AiPanel({ lang, onOpenProducts }: { lang: AdminLang; onOpenProdu
               <>
                 <div className="left">
                   {detailRun.agent_task_url && (
-                    <a className="adm-link-btn" href={detailRun.agent_task_url} target="_blank" rel="noreferrer">
+                    <a className="adm-link-btn" href={safeHref(detailRun.agent_task_url) ?? undefined} target="_blank" rel="noreferrer">
                       <ExternalLink size={14} aria-hidden="true" /> {uiText('runOpenAgent')}
                     </a>
                   )}
@@ -1330,7 +1340,7 @@ export function AiPanel({ lang, onOpenProducts }: { lang: AdminLang; onOpenProdu
                         </div>
                         {c.summary && <p style={{ fontSize: 12.5, color: 'var(--adm-ink-2)', margin: '4px 0 0' }}>{c.summary.slice(0, 260)}</p>}
                         <div style={{ display: 'flex', gap: 10, marginTop: 4, flexWrap: 'wrap', fontSize: 12 }}>
-                          {c.source_url && <a className="adm-link-btn" href={c.source_url} target="_blank" rel="noreferrer"><ExternalLink size={12} aria-hidden="true" /> {fr ? 'Page source' : 'Source page'}</a>}
+                          {c.source_url && safeHref(c.source_url) && <a className="adm-link-btn" href={safeHref(c.source_url) as string} target="_blank" rel="noreferrer"><ExternalLink size={12} aria-hidden="true" /> {fr ? 'Page source' : 'Source page'}</a>}
                           {c.supplier_sku && <span style={{ color: 'var(--adm-ink-3)' }}>SKU {c.supplier_sku}</span>}
                           {c.category_slug && <span style={{ color: 'var(--adm-ink-3)' }}>{c.category_slug}</span>}
                           {c.lead_time_days ? <span style={{ color: 'var(--adm-ink-3)' }}>{c.lead_time_days} {fr ? 'j' : 'd'}</span> : null}

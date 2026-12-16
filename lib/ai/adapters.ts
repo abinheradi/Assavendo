@@ -397,7 +397,7 @@ export async function createManusTask(
   }
   const taskId = typeof json.task_id === 'string' ? json.task_id : '';
   if (!taskId) return { ok: false, failure: { kind: 'parse', message: `${label}: task.create returned no task_id.` }, latencyMs };
-  return { ok: true, taskId, taskUrl: typeof json.task_url === 'string' ? json.task_url : null };
+  return { ok: true, taskId, taskUrl: typeof json.task_url === 'string' && /^https?:\/\//i.test(json.task_url) ? json.task_url : null };
 }
 
 /** Polls a Manus task: task.detail for status, task.listMessages for results. */
@@ -435,7 +435,7 @@ export async function pollManusTask(provider: AiProviderRuntime, taskId: string,
     structured: null,
     structuredOk: null,
     structuredError: null,
-    taskUrl: typeof task.task_url === 'string' ? task.task_url : null,
+    taskUrl: typeof task.task_url === 'string' && /^https?:\/\//i.test(task.task_url) ? task.task_url : null,
     stopReason: typeof task.stop_reason === 'string' ? task.stop_reason : null,
   };
   const directStructured = task.structured_output as Record<string, unknown> | undefined;

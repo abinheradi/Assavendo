@@ -1,6 +1,7 @@
 /* Provider catalogue for the admin AI automation: protocols, defaults and env-key resolution. */
 
 import type { AiDomain, AiProviderRow, AiProviderRuntime, AiProtocol, SafeAiProvider } from './types';
+import { isReservedEnvName } from './crypto';
 
 export interface ProviderPreset {
   id: string;
@@ -232,7 +233,12 @@ export function envCandidatesForRow(row: Pick<AiProviderRow, 'preset' | 'api_key
   if (row.api_key_env) list.push(row.api_key_env);
   if (preset.env_names.length) list.push(...preset.env_names);
   if (!list.length) list.push(envForPreset(preset, row.name));
-  return list.filter((v, i, a) => a.indexOf(v) === i);
+  // Never let a stored name resolve to a server/platform secret (defence in depth:
+  // cleanEnvName already rejects them on write, existing rows are filtered here too).
+  return list
+    .map((v) => String(v).toUpperCase())
+    .filter((v) => /^[A-Z][A-Z0-9_]{2,63}$/.test(v) && !isReservedEnvName(v))
+    .filter((v, i, a) => a.indexOf(v) === i);
 }
 
 export function isOnCooldown(row: Pick<AiProviderRow, 'cooldown_until'>, now = Date.now()): boolean {

@@ -59,7 +59,23 @@ export function keyFingerprint(key: string | null | undefined): string | null {
 
 const SAFE_ENV_RE = /^[A-Z][A-Z0-9_]{2,63}$/;
 
+/**
+ * Environment variables that must never be usable as a provider API key.
+ * Resolving a provider key from the environment lets an admin pick any variable
+ * name; without this filter a misconfigured (or malicious) provider could point
+ * at a server secret such as STRIPE_SECRET_KEY and send it to a chosen base URL.
+ * Provider keys are always named AI_* (enforced by envForPreset / the form).
+ */
+const RESERVED_ENV_RE = /^(SUPABASE_|STRIPE_|CRON_|VERCEL_|NEXT_PUBLIC_|NEXT_|NODE_|AWS_|GCP_|AZURE_|GITHUB_|GH_|PAGESPEED_|GOOGLE_PAGESPEED_|AI_KEYS_SECRET$|GOOGLE_PAGESPEED_API_KEY$)/;
+
+/** True when the name designates a server/platform secret that must never be used as a provider key. */
+export function isReservedEnvName(value: unknown): boolean {
+  return RESERVED_ENV_RE.test(String(value ?? '').trim().toUpperCase());
+}
+
 export function cleanEnvName(value: unknown): string | null {
   const s = String(value ?? '').trim().toUpperCase();
-  return SAFE_ENV_RE.test(s) ? s : null;
+  if (!SAFE_ENV_RE.test(s)) return null;
+  if (isReservedEnvName(s)) return null;
+  return s;
 }
