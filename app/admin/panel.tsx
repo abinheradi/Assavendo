@@ -5,7 +5,7 @@ import { createBrowserClient } from '@supabase/ssr';
 import { formatMoney, majorToMinor, minorToMajor } from '../../lib/money';
 import {
   ArrowLeft, ArrowRight, Check, ChevronRight, ClipboardList, Globe2, Inbox, LayoutDashboard, LockKeyhole, LogOut, Mail,
-  Menu, Package, PackageCheck, Plus, RefreshCw, Save, Search, Settings, ShieldCheck, Ticket, TrendingUp, Truck,
+  Menu, Package, PackageCheck, Plus, RefreshCw, Save, Search, Settings, ShieldAlert, ShieldCheck, Ticket, TrendingUp, Truck,
   Users, X,
 } from 'lucide-react';
 import {
@@ -92,6 +92,8 @@ export default function AdminConsole() {
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  /* A valid session that does not belong to an administrator. */
+  const [accessDenied, setAccessDenied] = useState(false);
   const [tab, setTab] = useState<TabId>('overview');
   const [query, setQuery] = useState('');
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -138,12 +140,46 @@ export default function AdminConsole() {
     setSettingsBaseline(parsed);
   }, []);
 
+  /* Asks the server whether the current session belongs to an administrator.
+     The role lives in profiles.role and is only trusted from the server. */
+  const checkAdminAccess = useCallback(async (): Promise<'admin' | 'customer' | 'signedOut'> => {
+    const r = await fetch('/api/admin/session', { cache: 'no-store' });
+    if (!r.ok) throw new Error('Could not verify account access.');
+    const b = await r.json();
+    if (!b.signedIn) return 'signedOut';
+    return b.isAdmin ? 'admin' : 'customer';
+  }, []);
+
+  /* Sends a customer session to the storefront account area (locale-aware). */
+  const goToAccount = useCallback(() => {
+    const cookieLocale = /(?:^|;\s*)av_locale=(fr|en)(?:;|$)/.exec(document.cookie)?.[1];
+    const locale = cookieLocale || (navigator.language.toLowerCase().startsWith('fr') ? 'fr' : 'en');
+    window.location.assign(`/${locale}/account`);
+  }, []);
+
+  /* "Use another account": end the rejected session so nothing stays
+     authenticated in the background, then show a clean login form. */
+  const switchAccount = useCallback(async () => {
+    await supabase?.auth.signOut();
+    setAccessDenied(false);
+    setError('');
+    setEmail('');
+    setPassword('');
+  }, [supabase]);
+
   const load = useCallback(async () => {
     setError('');
     try {
       const r = await fetch('/api/admin/dashboard', { cache: 'no-store' });
       const b = await r.json();
       if (!r.ok) {
+        if (r.status === 403 && !b.mfaRequired) {
+          /* Valid session but not an administrator: leave the console
+             and surface the dedicated access panel instead of an error. */
+          setData(null);
+          setAccessDenied(true);
+          return;
+        }
         setError(b.error || 'Could not load dashboard.');
         if (b.mfaRequired) setTab('security');
         return;
@@ -208,13 +244,19 @@ export default function AdminConsole() {
       setError('Supabase is not configured for this deployment.');
       return;
     }
-    supabase.auth.getSession().then(({ data: s }) => {
-      if (s.session) {
-        setUserEmail(s.session.user.email || '');
-        void startMfa();
+    supabase.auth.getSession().then(async ({ data: s }) => {
+      if (!s.session) return;
+      setUserEmail(s.session.user.email || '');
+      try {
+        /* Never run the MFA flow (nor enroll a factor) for a non-admin session. */
+        const access = await checkAdminAccess();
+        if (access === 'admin') await startMfa();
+        else if (access === 'customer') setAccessDenied(true);
+      } catch {
+        setError('Could not verify account access. Please try again.');
       }
     });
-  }, [supabase, startMfa]);
+  }, [supabase, startMfa, checkAdminAccess]);
 
   /* Close the mobile drawer on Escape and lock background scrolling while it is open. */
   useEffect(() => {
@@ -236,14 +278,32 @@ export default function AdminConsole() {
     if (!supabase) return;
     setBusy(true);
     setError('');
+    setAccessDenied(false);
     const { data: result, error: e2 } = await supabase.auth.signInWithPassword({ email, password });
-    setBusy(false);
     if (e2) {
+      setBusy(false);
       setError('Sign-in failed. Check your email and password.');
       return;
     }
     setUserEmail(result.user.email || '');
-    await startMfa();
+    try {
+      /* Authorize before any MFA work: a customer account must never reach
+         the authenticator step, and its session is surfaced explicitly. */
+      const access = await checkAdminAccess();
+      setBusy(false);
+      if (access === 'admin') {
+        await startMfa();
+        return;
+      }
+      if (access === 'customer') {
+        setAccessDenied(true);
+        return;
+      }
+      setError('Your session expired. Please sign in again.');
+    } catch {
+      setBusy(false);
+      setError('Could not verify account access. Please try again.');
+    }
   }
 
   async function verifyMfa(e: React.FormEvent) {
@@ -268,6 +328,7 @@ export default function AdminConsole() {
     setPassword('');
     setTab('overview');
     setError('');
+    setAccessDenied(false);
     setSettings(DEFAULT_SETTINGS);
     setSettingsBaseline(DEFAULT_SETTINGS);
   }, [supabase]);
@@ -726,7 +787,21 @@ export default function AdminConsole() {
           <section className="adm-login-card-wrap">
             <div className="adm-login-card">
               <a className="adm-wordmark" href="/">assa<span>vendo</span>®</a>
-              {totp ? (
+              {accessDenied ? (
+                <>
+                  <div className="adm-login-lock"><ShieldAlert size={22} /></div>
+                  <div className="eyebrow">Customer account</div>
+                  <h1>Administrator access only.</h1>
+                  <p className="adm-lede">
+                    {userEmail ? <><b>{userEmail}</b> is signed in as a customer</> : 'This account is signed in as a customer'}
+                    {' '}and doesn’t have access to the store administration. Continue to your customer account, or sign in with an administrator account.
+                  </p>
+                  <div className="adm-login-form">
+                    <Btn variant="primary" icon={<ArrowRight size={15} />} onClick={goToAccount}>Continue to my account</Btn>
+                    <Btn variant="secondary" onClick={() => void switchAccount()}>Use another account</Btn>
+                  </div>
+                </>
+              ) : totp ? (
                 <>
                   <div className="adm-login-lock"><ShieldCheck size={22} /></div>
                   <div className="eyebrow">Multi-factor verification</div>
