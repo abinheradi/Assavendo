@@ -30,6 +30,7 @@ import { SettingsPanel } from './panels/settings';
 import { MessagesPanel } from './panels/messages';
 import { CustomersPanel } from './panels/customers';
 import { type AdminLang, persistAdminLang, readStoredAdminLang } from './i18n';
+import { statusLabel } from './labels';
 
 /* Sidebar navigation and page-head metadata are localized together so the
    sidebar, the topbar title and the page head never disagree on language.
@@ -102,6 +103,49 @@ function tabMeta(lang: AdminLang): Record<TabId, { eyebrow: string; title: strin
   };
 }
 
+/* French translations for the static toast texts emitted by this console. */
+const TOAST_FR: Record<string, string> = {
+  'Product updated.': 'Produit mis à jour.',
+  'Product created.': 'Produit créé.',
+  'Could not save product.': 'Impossible d’enregistrer le produit.',
+  'Product archived (it is referenced by orders).': 'Produit archivé (référencé par des commandes).',
+  'Product deleted.': 'Produit supprimé.',
+  'Could not delete product.': 'Impossible de supprimer le produit.',
+  'Could not update product.': 'Impossible de mettre à jour le produit.',
+  'Order updated.': 'Commande mise à jour.',
+  'Could not update order.': 'Impossible de mettre à jour la commande.',
+  'Check the highlighted settings.': 'Vérifiez les réglages surlignés.',
+  'Store settings saved.': 'Réglages enregistrés.',
+  'Could not save settings.': 'Impossible d’enregistrer les réglages.',
+  'Currency must be a three-letter ISO code (e.g. EUR).': 'La devise doit être un code ISO à trois lettres (ex. EUR).',
+  'Could not convert the accounting currency.': 'Impossible de convertir la devise comptable.',
+  'Coupon updated.': 'Code promo mis à jour.',
+  'Coupon created.': 'Code promo créé.',
+  'Could not save coupon.': 'Impossible d’enregistrer le code promo.',
+  'Coupon deleted.': 'Code promo supprimé.',
+  'Could not delete coupon.': 'Impossible de supprimer le code promo.',
+  'Supplier updated.': 'Fournisseur mis à jour.',
+  'Supplier added.': 'Fournisseur ajouté.',
+  'Could not save supplier.': 'Impossible d’enregistrer le fournisseur.',
+  'Could not update supplier.': 'Impossible de mettre à jour le fournisseur.',
+  'Shipping rule updated.': 'Règle de livraison mise à jour.',
+  'Shipping rule created.': 'Règle de livraison créée.',
+  'Could not save shipping rule.': 'Impossible d’enregistrer la règle de livraison.',
+  'Shipping rule removed.': 'Règle de livraison retirée.',
+  'Could not remove shipping rule.': 'Impossible de retirer la règle de livraison.',
+  'Supplier fulfilment updated.': 'Préparation fournisseur mise à jour.',
+  'Could not update fulfilment.': 'Impossible de mettre à jour la préparation.',
+  'Could not update message.': 'Impossible de mettre à jour le message.',
+  'Message updated.': 'Message mis à jour.',
+  'Message deleted.': 'Message supprimé.',
+  'Could not delete message.': 'Impossible de supprimer le message.',
+  'Category updated.': 'Catégorie mise à jour.',
+  'Category created.': 'Catégorie créée.',
+  'Could not save category.': 'Impossible d’enregistrer la catégorie.',
+  'Category deleted.': 'Catégorie supprimée.',
+  'Could not delete category.': 'Impossible de supprimer la catégorie.',
+};
+
 export default function AdminConsole() {
   const supabase = useMemo(() => {
     const u = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -165,8 +209,11 @@ export default function AdminConsole() {
 
   const toast = useCallback((kind: ToastItem['kind'], message: string) => {
     const id = ++toastSeq.current;
-    setToasts((list) => [...list.slice(-4), { id, kind, message }]);
-  }, []);
+    /* Static toast texts are localized through TOAST_FR; messages that do
+       not match (dynamic or server-provided) fall back as-is. */
+    const text = lang === 'fr' ? (TOAST_FR[message] ?? message) : message;
+    setToasts((list) => [...list.slice(-4), { id, kind, message: text }]);
+  }, [lang]);
   const dismissToast = useCallback((id: number) => setToasts((list) => list.filter((t) => t.id !== id)), []);
 
   const confirm = useCallback((opts: ConfirmOptions) => new Promise<boolean>((resolve) => {
@@ -226,7 +273,7 @@ export default function AdminConsole() {
           setAccessDenied(true);
           return;
         }
-        setError(b.error || 'Could not load dashboard.');
+        setError(b.error || (lang === 'fr' ? 'Impossible de charger le tableau de bord.' : 'Could not load dashboard.'));
         if (b.mfaRequired) setTab('security');
         return;
       }
@@ -236,9 +283,9 @@ export default function AdminConsole() {
       setUserEmail(b.admin?.email || '');
       applySettingsFromRows(b.settings);
     } catch {
-      setError('Connection error. Please try again.');
+      setError(lang === 'fr' ? 'Erreur de connexion. Veuillez réessayer.' : 'Connection error. Please try again.');
     }
-  }, [applySettingsFromRows]);
+  }, [applySettingsFromRows, lang]);
 
   const reload = useCallback(async () => {
     setLoading(true);
@@ -286,13 +333,13 @@ export default function AdminConsole() {
       setMfaPending(true);
       setTab('security');
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not start MFA verification.');
+      setError(e instanceof Error ? e.message : (lang === 'fr' ? 'Impossible de démarrer la vérification MFA.' : 'Could not start MFA verification.'));
     }
   }, [supabase, load]);
 
   useEffect(() => {
     if (!supabase) {
-      setError('Supabase is not configured for this deployment.');
+      setError(lang === 'fr' ? 'Supabase n’est pas configuré pour ce déploiement.' : 'Supabase is not configured for this deployment.');
       return;
     }
     supabase.auth.getSession().then(async ({ data: s }) => {
@@ -304,7 +351,7 @@ export default function AdminConsole() {
         if (access === 'admin') await startMfa();
         else if (access === 'customer') { setSessionAlive(true); setAccessDenied(true); }
       } catch {
-        setError('Could not verify account access. Please try again.');
+        setError(lang === 'fr' ? 'Impossible de vérifier l’accès au compte. Veuillez réessayer.' : 'Could not verify account access. Please try again.');
       }
     });
   }, [supabase, startMfa, checkAdminAccess]);
@@ -365,7 +412,7 @@ export default function AdminConsole() {
     const { data: result, error: e2 } = await supabase.auth.signInWithPassword({ email, password });
     if (e2) {
       setBusy(false);
-      setError('Sign-in failed. Check your email and password.');
+      setError(lang === 'fr' ? 'Échec de la connexion. Vérifiez votre e-mail et votre mot de passe.' : 'Sign-in failed. Check your email and password.');
       return;
     }
     setUserEmail(result.user.email || '');
@@ -389,13 +436,13 @@ export default function AdminConsole() {
         setAccessDenied(true);
         return;
       }
-      setError('Your session expired. Please sign in again.');
+      setError(lang === 'fr' ? 'Votre session a expiré. Veuillez vous reconnecter.' : 'Your session expired. Please sign in again.');
     } catch {
       /* Fail closed: never leave an unverified session behind. */
       await supabase.auth.signOut().catch(() => {});
       setSessionAlive(false);
       setBusy(false);
-      setError('Could not verify account access. Please try again.');
+      setError(lang === 'fr' ? 'Impossible de vérifier l’accès au compte. Veuillez réessayer.' : 'Could not verify account access. Please try again.');
     }
   }
 
@@ -524,9 +571,11 @@ export default function AdminConsole() {
   async function deleteProduct(form: ProductForm) {
     if (!form.id) return;
     const ok = await confirm({
-      title: 'Delete this product?',
-      message: `“${form.title_en || form.slug}” will be permanently removed unless it appears in past orders — in that case it is archived instead.`,
-      confirmLabel: 'Delete product',
+      title: lang === 'fr' ? 'Supprimer ce produit ?' : 'Delete this product?',
+      message: lang === 'fr'
+        ? `« ${form.title_en || form.slug} » sera définitivement supprimé, sauf s’il apparaît dans d’anciennes commandes — il sera alors archivé.`
+        : `“${form.title_en || form.slug}” will be permanently removed unless it appears in past orders — in that case it is archived instead.`,
+      confirmLabel: lang === 'fr' ? 'Supprimer le produit' : 'Delete product',
       danger: true,
     });
     if (!ok) return;
@@ -567,7 +616,7 @@ export default function AdminConsole() {
   }
 
   async function saveSettings(keys: Array<keyof SettingsState>) {
-    const errs = validateSettings(settings);
+    const errs = validateSettings(settings, lang);
     if (Object.keys(errs).length) {
       const first = keys.find((k) => errs[k]);
       toast('error', errs[first || Object.keys(errs)[0]] || 'Check the highlighted settings.');
@@ -594,16 +643,20 @@ export default function AdminConsole() {
     }
     if (next === settings.base_currency) return;
     const ok = await confirm({
-      title: `Convert accounting currency to ${next}?`,
-      message: `Every product price, cost, shipping fee, free-shipping threshold and fixed-amount coupon will be converted from ${settings.base_currency} to ${next} at the current market rate, in one atomic operation. This cannot be undone automatically.`,
-      confirmLabel: `Convert to ${next}`,
+      title: lang === 'fr' ? `Convertir la devise comptable en ${next} ?` : `Convert accounting currency to ${next}?`,
+      message: lang === 'fr'
+        ? `Chaque prix produit, coût, frais de port, seuil de port gratuit et coupon à montant fixe sera converti de ${settings.base_currency} vers ${next} au taux de marché actuel, en une opération atomique. Cette action ne peut pas être annulée automatiquement.`
+        : `Every product price, cost, shipping fee, free-shipping threshold and fixed-amount coupon will be converted from ${settings.base_currency} to ${next} at the current market rate, in one atomic operation. This cannot be undone automatically.`,
+      confirmLabel: lang === 'fr' ? `Convertir en ${next}` : `Convert to ${next}`,
       danger: true,
     });
     if (!ok) return;
     setConverting(true);
     try {
       const res = await api('/api/admin/settings', 'POST', { base_currency: next });
-      toast('success', `Accounting currency converted from ${res.previous_currency} to ${res.base_currency} at rate ${Number(res.rate).toFixed(4)}.`);
+      toast('success', lang === 'fr'
+        ? `Devise comptable convertie de ${res.previous_currency} vers ${res.base_currency} au taux ${Number(res.rate).toFixed(4)}.`
+        : `Accounting currency converted from ${res.previous_currency} to ${res.base_currency} at rate ${Number(res.rate).toFixed(4)}.`);
       await load();
     } catch (e) {
       toast('error', e instanceof Error ? e.message : 'Could not convert the accounting currency.');
@@ -653,7 +706,7 @@ export default function AdminConsole() {
   }
 
   async function deleteCoupon(row: { id: string; code: string }) {
-    const ok = await confirm({ title: 'Delete this coupon?', message: `Coupon ${row.code} will be removed. Existing redemptions stay recorded.`, confirmLabel: 'Delete coupon', danger: true });
+    const ok = await confirm({ title: lang === 'fr' ? 'Supprimer ce code promo ?' : 'Delete this coupon?', message: lang === 'fr' ? `Le code promo ${row.code} sera retiré. Les utilisations existantes restent enregistrées.` : `Coupon ${row.code} will be removed. Existing redemptions stay recorded.`, confirmLabel: lang === 'fr' ? 'Supprimer le code promo' : 'Delete coupon', danger: true });
     if (!ok) return;
     setBusy(true);
     try {
@@ -699,15 +752,19 @@ export default function AdminConsole() {
     const next = row.status === 'active' ? 'paused' : 'active';
     if (next === 'paused') {
       const ok = await confirm({
-        title: `Pause ${row.name}?`,
-        message: 'Physical products and shipping zones that depend on this supplier will be deactivated so customers cannot order what cannot be fulfilled.',
-        confirmLabel: 'Pause supplier',
+        title: lang === 'fr' ? `Mettre ${row.name} en pause ?` : `Pause ${row.name}?`,
+        message: lang === 'fr'
+          ? 'Les produits physiques et les zones de livraison qui dépendent de ce fournisseur seront désactivés pour que les clients ne puissent pas commander ce qui ne peut pas être préparé.'
+          : 'Physical products and shipping zones that depend on this supplier will be deactivated so customers cannot order what cannot be fulfilled.',
+        confirmLabel: lang === 'fr' ? 'Mettre en pause' : 'Pause supplier',
       });
       if (!ok) return;
     }
     try {
       await api('/api/admin/suppliers', 'PATCH', { id: row.id, status: next });
-      toast('success', `Supplier ${next === 'active' ? 'activated' : 'paused'}.`);
+      toast('success', lang === 'fr'
+        ? `Fournisseur ${next === 'active' ? 'activé' : 'mis en pause'}.`
+        : `Supplier ${next === 'active' ? 'activated' : 'paused'}.`);
       await load();
     } catch (e) {
       toast('error', e instanceof Error ? e.message : 'Could not update supplier.');
@@ -747,7 +804,7 @@ export default function AdminConsole() {
   }
 
   async function removeShippingZone(row: { id: string; name: string }) {
-    const ok = await confirm({ title: `Remove “${row.name}”?`, message: 'Customers shipping to these countries will need another active rule at checkout.', confirmLabel: 'Remove rule', danger: true });
+    const ok = await confirm({ title: lang === 'fr' ? `Retirer « ${row.name} » ?` : `Remove “${row.name}”?`, message: lang === 'fr' ? 'Les clients livrés dans ces pays devront disposer d’une autre règle active au paiement.' : 'Customers shipping to these countries will need another active rule at checkout.', confirmLabel: lang === 'fr' ? 'Retirer la règle' : 'Remove rule', danger: true });
     if (!ok) return;
     setBusy(true);
     try {
@@ -797,7 +854,7 @@ export default function AdminConsole() {
   }
 
   async function deleteMessage(id: string) {
-    const ok = await confirm({ title: 'Delete this message?', message: 'The contact request will be permanently removed.', confirmLabel: 'Delete message', danger: true });
+    const ok = await confirm({ title: lang === 'fr' ? 'Supprimer ce message ?' : 'Delete this message?', message: lang === 'fr' ? 'La demande de contact sera définitivement supprimée.' : 'The contact request will be permanently removed.', confirmLabel: lang === 'fr' ? 'Supprimer le message' : 'Delete message', danger: true });
     if (!ok) return;
     try {
       await api('/api/admin/contact-requests', 'DELETE', { id });
@@ -813,7 +870,9 @@ export default function AdminConsole() {
     try {
       if (id) await api('/api/admin/categories', 'PATCH', { id, changes: payload });
       else await api('/api/admin/categories', 'POST', payload);
-      toast('success', id ? 'Category updated.' : 'Category created.');
+      toast('success', lang === 'fr'
+        ? (id ? 'Catégorie mise à jour.' : 'Catégorie créée.')
+        : (id ? 'Category updated.' : 'Category created.'));
       await load();
     } catch (e) {
       toast('error', e instanceof Error ? e.message : 'Could not save category.');
@@ -822,7 +881,7 @@ export default function AdminConsole() {
   }
 
   async function deleteCategory(row: { id: string; name_en: string }) {
-    const ok = await confirm({ title: `Delete “${row.name_en}”?`, message: 'Categories still used by products cannot be deleted.', confirmLabel: 'Delete category', danger: true });
+    const ok = await confirm({ title: lang === 'fr' ? `Supprimer « ${row.name_en} » ?` : `Delete “${row.name_en}”?`, message: lang === 'fr' ? 'Les catégories encore utilisées par des produits ne peuvent pas être supprimées.' : 'Categories still used by products cannot be deleted.', confirmLabel: lang === 'fr' ? 'Supprimer la catégorie' : 'Delete category', danger: true });
     if (!ok) return;
     try {
       await api('/api/admin/categories', 'DELETE', { id: row.id });
@@ -874,15 +933,15 @@ export default function AdminConsole() {
           <section className="adm-login-art">
             <div>
               <a className="adm-wordmark" href="/">assa<span>vendo</span>®</a>
-              <h2>Run the store from one calm, complete workspace.</h2>
-              <p>Catalogue, orders, supplier hand-offs, promotions and business rules — bilingual, auditable and built for the way you actually operate.</p>
+              <h2>{lang === 'fr' ? 'Gérez la boutique depuis un espace calme et complet.' : 'Run the store from one calm, complete workspace.'}</h2>
+              <p>{lang === 'fr' ? 'Catalogue, commandes, transmissions fournisseurs, promotions et règles commerciales — bilingue, auditable et conçu pour votre fonctionnement réel.' : 'Catalogue, orders, supplier hand-offs, promotions and business rules — bilingual, auditable and built for the way you actually operate.'}</p>
               <ul className="adm-login-points">
-                <li><Check size={16} aria-hidden="true" /> Order, payment and fulfilment statuses tracked independently</li>
-                <li><Check size={16} aria-hidden="true" /> Dual-language listings with volume tiers and digital files</li>
-                <li><Check size={16} aria-hidden="true" /> Two-step verification required for every administrator</li>
+                <li><Check size={16} aria-hidden="true" /> {lang === 'fr' ? 'Statuts de commande, de paiement et de préparation suivis indépendamment' : 'Order, payment and fulfilment statuses tracked independently'}</li>
+                <li><Check size={16} aria-hidden="true" /> {lang === 'fr' ? 'Annonces bilingues avec paliers de volume et fichiers numériques' : 'Dual-language listings with volume tiers and digital files'}</li>
+                <li><Check size={16} aria-hidden="true" /> {lang === 'fr' ? 'Vérification en deux étapes exigée pour chaque administrateur' : 'Two-step verification required for every administrator'}</li>
               </ul>
             </div>
-            <div className="adm-login-art-foot">Assavendo store administration · protected access</div>
+            <div className="adm-login-art-foot">{lang === 'fr' ? 'Administration de la boutique Assavendo · accès protégé' : 'Assavendo store administration · protected access'}</div>
           </section>
           <section className="adm-login-card-wrap">
             <div className="adm-login-card">
@@ -890,71 +949,79 @@ export default function AdminConsole() {
               {accessDenied ? (
                 <>
                   <div className="adm-login-lock"><ShieldAlert size={22} /></div>
-                  <div className="eyebrow">Customer account</div>
-                  <h1>Administrator access only.</h1>
+                  <div className="eyebrow">{lang === 'fr' ? 'Compte client' : 'Customer account'}</div>
+                  <h1>{lang === 'fr' ? 'Accès administrateur uniquement.' : 'Administrator access only.'}</h1>
                   <p className="adm-lede">
-                    {userEmail ? <><b>{userEmail}</b></> : 'This account'}{' '}
+                    {userEmail ? <><b>{userEmail}</b></> : (lang === 'fr' ? 'Ce compte' : 'This account')}{' '}
                     {sessionAlive
-                      ? 'is signed in as a customer and doesn’t have access to the store administration. Continue to your customer account, or sign out.'
-                      : 'doesn’t have administrator access — the sign-in was rejected and no session was kept, so you are not signed in anywhere. To use your customer account, sign in from the storefront.'}
+                      ? (lang === 'fr' ? 'est connecté en tant que client et n’a pas accès à l’administration de la boutique. Continuez vers votre compte client, ou déconnectez-vous.' : 'is signed in as a customer and doesn’t have access to the store administration. Continue to your customer account, or sign out.')
+                      : (lang === 'fr' ? 'n’a pas accès à l’administration — la connexion a été refusée et aucune session n’a été conservée, vous n’êtes connecté nulle part. Pour utiliser votre compte client, connectez-vous depuis la boutique.' : 'doesn’t have administrator access — the sign-in was rejected and no session was kept, so you are not signed in anywhere. To use your customer account, sign in from the storefront.')}
                   </p>
                   <div className="adm-login-form">
                     <Btn variant="primary" icon={<ArrowRight size={15} />} onClick={goToAccount}>
-                      {sessionAlive ? 'Continue to my account' : 'Go to customer sign-in'}
+                      {sessionAlive ? (lang === 'fr' ? 'Continuer vers mon compte' : 'Continue to my account') : (lang === 'fr' ? 'Aller à la connexion client' : 'Go to customer sign-in')}
                     </Btn>
                     <Btn variant="secondary" onClick={() => void switchAccount()}>
-                      {sessionAlive ? 'Sign out' : 'Use another account'}
+                      {sessionAlive ? (lang === 'fr' ? 'Se déconnecter' : 'Sign out') : (lang === 'fr' ? 'Utiliser un autre compte' : 'Use another account')}
                     </Btn>
                   </div>
                 </>
               ) : (totp || mfaPending) ? (
                 <>
                   <div className="adm-login-lock"><ShieldCheck size={22} /></div>
-                  <div className="eyebrow">Multi-factor verification</div>
-                  <h1>Confirm it’s you.</h1>
+                  <div className="eyebrow">{lang === 'fr' ? 'Vérification multi-facteurs' : 'Multi-factor verification'}</div>
+                  <h1>{lang === 'fr' ? 'Confirmez que c’est vous.' : 'Confirm it’s you.'}</h1>
                   <p className="adm-lede">
                     {totp?.qr
-                      ? 'Scan this QR code in your authenticator app, then confirm with the current six-digit code.'
-                      : 'Enter the current six-digit code from your authenticator to continue.'}
+                      ? (lang === 'fr' ? 'Scannez ce code QR dans votre application d’authentification, puis confirmez avec le code à six chiffres actuel.' : 'Scan this QR code in your authenticator app, then confirm with the current six-digit code.')
+                      : (lang === 'fr' ? 'Saisissez le code à six chiffres actuel de votre authentificateur pour continuer.' : 'Enter the current six-digit code from your authenticator to continue.')}
                   </p>
                   {totp?.qr && (
                     <>
-                      <div className="adm-mfa-qr"><img src={totp.qr} alt="Authenticator enrollment QR code" /></div>
-                      <div className="adm-secret"><span>Manual setup key</span><code>{totp.secret}</code></div>
+                      <div className="adm-mfa-qr"><img src={totp.qr} alt={lang === 'fr' ? 'Code QR d’enrollment de l’authentificateur' : 'Authenticator enrollment QR code'} /></div>
+                      <div className="adm-secret"><span>{lang === 'fr' ? 'Clé de configuration manuelle' : 'Manual setup key'}</span><code>{totp.secret}</code></div>
                     </>
                   )}
                   <form className="adm-login-form" onSubmit={verifyMfa}>
-                    <div className="field"><label htmlFor="adm-otp">Six-digit code</label></div>
+                    <div className="field"><label htmlFor="adm-otp">{lang === 'fr' ? 'Code à six chiffres' : 'Six-digit code'}</label></div>
                     <input id="adm-otp" className="adm-otp" inputMode="numeric" autoComplete="one-time-code" maxLength={8} required placeholder="000 000" value={otp} onChange={(e) => setOtp(e.target.value)} />
-                    <Btn type="submit" variant="primary" loading={busy} icon={<ArrowRight size={15} />}>{busy ? 'Verifying…' : 'Verify and continue'}</Btn>
-                    <Btn variant="secondary" onClick={() => void switchAccount()}>Cancel sign-in</Btn>
+                    <Btn type="submit" variant="primary" loading={busy} icon={<ArrowRight size={15} />}>{busy ? (lang === 'fr' ? 'Vérification…' : 'Verifying…') : (lang === 'fr' ? 'Vérifier et continuer' : 'Verify and continue')}</Btn>
+                    <Btn variant="secondary" onClick={() => void switchAccount()}>{lang === 'fr' ? 'Annuler la connexion' : 'Cancel sign-in'}</Btn>
                   </form>
                 </>
               ) : (
                 <>
                   <div className="adm-login-lock"><LockKeyhole size={22} /></div>
-                  <div className="eyebrow">Store administration</div>
-                  <h1>Welcome back.</h1>
-                  <p className="adm-lede">Sign in with your administrator account. A verified authenticator step is required.</p>
+                  <div className="eyebrow">{lang === 'fr' ? 'Administration de la boutique' : 'Store administration'}</div>
+                  <h1>{lang === 'fr' ? 'Bon retour.' : 'Welcome back.'}</h1>
+                  <p className="adm-lede">{lang === 'fr' ? 'Connectez-vous avec votre compte administrateur. Une étape d’authentification vérifiée est exigée.' : 'Sign in with your administrator account. A verified authenticator step is required.'}</p>
                   <form className="adm-login-form" onSubmit={signIn}>
                     <div className="field">
-                      <label htmlFor="adm-email">Email</label>
+                      <label htmlFor="adm-email">{lang === 'fr' ? 'E-mail' : 'Email'}</label>
                       <input id="adm-email" className="input" type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} />
                     </div>
                     <div className="field">
-                      <label htmlFor="adm-password">Password</label>
+                      <label htmlFor="adm-password">{lang === 'fr' ? 'Mot de passe' : 'Password'}</label>
                       <input id="adm-password" className="input" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
                     </div>
-                    <Btn type="submit" variant="primary" loading={busy} icon={!busy ? <ArrowRight size={15} /> : undefined}>{busy ? 'Signing in…' : 'Sign in'}</Btn>
+                    <Btn type="submit" variant="primary" loading={busy} icon={!busy ? <ArrowRight size={15} /> : undefined}>{busy ? (lang === 'fr' ? 'Connexion…' : 'Signing in…') : (lang === 'fr' ? 'Se connecter' : 'Sign in')}</Btn>
                   </form>
                 </>
               )}
               {error && <div style={{ marginTop: 12 }}><Alert kind="error">{error}</Alert></div>}
-              <a className="adm-back-store" href="/"><ArrowLeft size={13} aria-hidden="true" /> Back to storefront</a>
+              <a className="adm-back-store" href="/"><ArrowLeft size={13} aria-hidden="true" /> {lang === 'fr' ? 'Retour à la boutique' : 'Back to storefront'}</a>
               <div className="adm-login-foot">
                 <ShieldCheck size={14} aria-hidden="true" />
-                <span>Only accounts granted the administrator role can access this workspace. Sessions expire automatically.</span>
+                <span>{lang === 'fr' ? 'Seuls les comptes dotés du rôle administrateur peuvent accéder à cet espace. Les sessions expirent automatiquement.' : 'Only accounts granted the administrator role can access this workspace. Sessions expire automatically.'}</span>
               </div>
+              <button
+                type="button"
+                className="adm-link-btn"
+                style={{ marginTop: 12, fontSize: 12.5 }}
+                onClick={() => setLang(lang === 'fr' ? 'en' : 'fr')}
+              >
+                <Languages size={14} aria-hidden="true" /> {lang === 'fr' ? 'English' : 'Français'}
+              </button>
             </div>
           </section>
         </main>
@@ -972,10 +1039,10 @@ export default function AdminConsole() {
       <div className="adm">
         <div className="adm-app">
           {drawerOpen && <div className="adm-sidebar-backdrop" onClick={() => setDrawerOpen(false)} aria-hidden="true" />}
-          <aside className={`adm-sidebar${drawerOpen ? ' open' : ''}`} id="adm-sidebar" aria-label="Administration navigation">
+          <aside className={`adm-sidebar${drawerOpen ? ' open' : ''}`} id="adm-sidebar" aria-label={lang === 'fr' ? 'Navigation d’administration' : 'Administration navigation'}>
             <div className="adm-side-head">
               <a className="adm-wordmark" href="/">assa<span>vendo</span>®</a>
-              <button type="button" className="adm-side-close" onClick={() => setDrawerOpen(false)} aria-label="Close navigation">
+              <button type="button" className="adm-side-close" onClick={() => setDrawerOpen(false)} aria-label={lang === 'fr' ? 'Fermer la navigation' : 'Close navigation'}>
                 <X size={20} />
               </button>
             </div>
@@ -1003,7 +1070,7 @@ export default function AdminConsole() {
             <div className="adm-side-foot">
               <div className="adm-side-user">
                 <div className="adm-avatar">{(userEmail || 'A').slice(0, 1).toUpperCase()}</div>
-                <div><b>{userEmail || 'Administrator'}</b><span>Administrator</span></div>
+                <div><b>{userEmail || (lang === 'fr' ? 'Administrateur' : 'Administrator')}</b><span>{lang === 'fr' ? 'Administrateur' : 'Administrator'}</span></div>
               </div>
               <button type="button" className="adm-side-link" onClick={() => void signOut()} style={{ width: '100%' }}>
                 <LogOut size={16} aria-hidden="true" /> Sign out
@@ -1018,7 +1085,7 @@ export default function AdminConsole() {
                 type="button"
                 className="adm-top-btn adm-menu-btn"
                 onClick={() => setDrawerOpen((v) => !v)}
-                aria-label="Open navigation"
+                aria-label={lang === 'fr' ? 'Ouvrir la navigation' : 'Open navigation'}
                 aria-expanded={drawerOpen}
                 aria-controls="adm-sidebar"
               >
@@ -1041,22 +1108,22 @@ export default function AdminConsole() {
                   <Languages size={16} aria-hidden="true" />
                   <span style={{ fontSize: 12, fontWeight: 700, letterSpacing: '.04em' }}>{lang.toUpperCase()}</span>
                 </button>
-                <button type="button" className="adm-top-btn" onClick={() => void reload()} aria-label="Refresh dashboard" title="Refresh dashboard">
+                <button type="button" className="adm-top-btn" onClick={() => void reload()} aria-label={lang === 'fr' ? 'Actualiser le tableau de bord' : 'Refresh dashboard'} title={lang === 'fr' ? 'Actualiser le tableau de bord' : 'Refresh dashboard'}>
                   <RefreshCw size={17} className={loading ? 'spin' : ''} />
                 </button>
-                <button type="button" className="adm-top-btn" onClick={() => void signOut()} aria-label="Sign out" title="Sign out">
+                <button type="button" className="adm-top-btn" onClick={() => void signOut()} aria-label={lang === 'fr' ? 'Se déconnecter' : 'Sign out'} title={lang === 'fr' ? 'Se déconnecter' : 'Sign out'}>
                   <LogOut size={17} />
                 </button>
               </div>
             </header>
 
             <div className="adm-content">
-              {loading && !data && <Alert kind="info">Loading store data…</Alert>}
+              {loading && !data && <Alert kind="info">{lang === 'fr' ? 'Chargement des données de la boutique…' : 'Loading store data…'}</Alert>}
               {error && (
                 <div style={{ marginBottom: 14 }}>
                   <Alert kind="error">
                     {error}
-                    <button type="button" onClick={() => setError('')} style={{ marginLeft: 8, textDecoration: 'underline' }}>Dismiss</button>
+                    <button type="button" onClick={() => setError('')} style={{ marginLeft: 8, textDecoration: 'underline' }}>{lang === 'fr' ? 'Ignorer' : 'Dismiss'}</button>
                   </Alert>
                 </div>
               )}
@@ -1092,15 +1159,15 @@ export default function AdminConsole() {
                   <div className="adm-toolbar">
                     <label className="adm-search" style={{ display: 'flex', alignItems: 'center', gap: 8, border: '1px solid var(--adm-line-2)', background: '#fff', borderRadius: 9, padding: '0 11px', height: 38 }}>
                       <Search size={16} aria-hidden="true" />
-                      <span className="sr-only">Search products</span>
-                      <input placeholder="Search products…" value={query} onChange={(e) => setQuery(e.target.value)} style={{ border: 0, outline: 'none', background: 'transparent', width: '100%', fontSize: 13.5 }} />
+                      <span className="sr-only">{lang === 'fr' ? 'Rechercher des produits' : 'Search products'}</span>
+                      <input placeholder={lang === 'fr' ? 'Rechercher des produits…' : 'Search products…'} value={query} onChange={(e) => setQuery(e.target.value)} style={{ border: 0, outline: 'none', background: 'transparent', width: '100%', fontSize: 13.5 }} />
                     </label>
-                    <span className="adm-count-label">{filteredProducts.length} item{filteredProducts.length === 1 ? '' : 's'}</span>
+                    <span className="adm-count-label">{lang === 'fr' ? `${filteredProducts.length} produit${filteredProducts.length === 1 ? '' : 's'}` : `${filteredProducts.length} item${filteredProducts.length === 1 ? '' : 's'}`}</span>
                   </div>
                   <div className="adm-table-wrap">
                     <table className="adm-table">
                       <thead>
-                        <tr><th>Product</th><th>Type</th><th className="cell-num">Base price</th><th className="cell-num">Stock</th><th>Status</th><th><span className="sr-only">Actions</span></th></tr>
+                        <tr><th>{lang === 'fr' ? 'Produit' : 'Product'}</th><th>{lang === 'fr' ? 'Type' : 'Type'}</th><th className="cell-num">{lang === 'fr' ? 'Prix de base' : 'Base price'}</th><th className="cell-num">Stock</th><th>{lang === 'fr' ? 'Statut' : 'Status'}</th><th><span className="sr-only">{lang === 'fr' ? 'Actions' : 'Actions'}</span></th></tr>
                       </thead>
                       <tbody>
                         {filteredProducts.map((p) => (
@@ -1110,19 +1177,19 @@ export default function AdminConsole() {
                               <span className="cell-sub">{p.title_fr} · /{p.slug}{p.sku ? ` · ${p.sku}` : ''}</span>
                             </td>
                             <td>
-                              <Chip tone="info">{titleCase(p.product_type || p.kind)}</Chip>
-                              {p.b2b_only && <span className="cell-sub">B2B only</span>}
+                              <Chip tone="info">{statusLabel(p.product_type || p.kind, lang)}</Chip>
+                              {p.b2b_only && <span className="cell-sub">{lang === 'fr' ? 'B2B uniquement' : 'B2B only'}</span>}
                             </td>
                             <td className="cell-num">{formatMoney(p.base_price_minor, p.base_currency)}</td>
                             <td className="cell-num">{p.track_inventory ? (p.inventory_count ?? 0) : '∞'}</td>
                             <td>
-                              <Chip tone={statusChipClass(p.status) as any}>{titleCase(p.status)}</Chip>
-                              {!p.visible && <span className="cell-sub">Hidden</span>}
+                              <Chip tone={statusChipClass(p.status) as any}>{statusLabel(p.status, lang)}</Chip>
+                              {!p.visible && <span className="cell-sub">{lang === 'fr' ? 'Masqué' : 'Hidden'}</span>}
                             </td>
                             <td>
                               <div className="adm-row-actions">
-                                <button type="button" className="adm-link-btn" onClick={() => setProduct(productToForm(p))}>Edit</button>
-                                {p.id && <button type="button" className="adm-link-btn" onClick={() => setCatalogFor(p)}>Catalog</button>}
+                                <button type="button" className="adm-link-btn" onClick={() => setProduct(productToForm(p))}>{lang === 'fr' ? 'Modifier' : 'Edit'}</button>
+                                {p.id && <button type="button" className="adm-link-btn" onClick={() => setCatalogFor(p)}>{lang === 'fr' ? 'Catalogue' : 'Catalog'}</button>}
                               </div>
                             </td>
                           </tr>
@@ -1132,9 +1199,13 @@ export default function AdminConsole() {
                     {filteredProducts.length === 0 && (
                       <Empty
                         icon={<Package size={20} />}
-                        title={query ? 'No products match your search' : 'Your catalogue is ready for its first listing.'}
-                        text={query ? 'Try another title, slug or SKU.' : 'Add a real product or service; no sample listings are preloaded.'}
-                        action={!query ? <Btn variant="accent" size="sm" icon={<Plus size={14} aria-hidden="true" />} onClick={() => setProduct(blankProduct(settings.base_currency))}>Add product</Btn> : undefined}
+                        title={query
+                          ? (lang === 'fr' ? 'Aucun produit ne correspond à votre recherche' : 'No products match your search')
+                          : (lang === 'fr' ? 'Votre catalogue est prêt pour sa première annonce.' : 'Your catalogue is ready for its first listing.')}
+                        text={query
+                          ? (lang === 'fr' ? 'Essayez un autre titre, slug ou SKU.' : 'Try another title, slug or SKU.')
+                          : (lang === 'fr' ? 'Ajoutez un vrai produit ou service ; aucun exemple n’est préchargé.' : 'Add a real product or service; no sample listings are preloaded.')}
+                        action={!query ? <Btn variant="accent" size="sm" icon={<Plus size={14} aria-hidden="true" />} onClick={() => setProduct(blankProduct(settings.base_currency))}>{lang === 'fr' ? 'Ajouter un produit' : 'Add product'}</Btn> : undefined}
                       />
                     )}
                   </div>
@@ -1148,6 +1219,7 @@ export default function AdminConsole() {
                     <div className="adm-head-actions"><Btn variant="secondary" icon={<RefreshCw size={15} aria-hidden="true" />} onClick={() => void reload()} loading={loading}>{lang === 'fr' ? 'Actualiser' : 'Refresh'}</Btn></div>
                   </div>
                   <OrdersSection
+                    lang={lang}
                     orders={paidOrders}
                     busy={busy}
                     onUpdate={updateOrder}
@@ -1173,20 +1245,20 @@ export default function AdminConsole() {
                   </div>
                   <div className="adm-table-wrap">
                     <table className="adm-table">
-                      <thead><tr><th>Code</th><th>Discount</th><th>Scope</th><th>Limits</th><th>Period</th><th>Status</th><th><span className="sr-only">Actions</span></th></tr></thead>
+                      <thead><tr><th>Code</th><th>{lang === 'fr' ? 'Remise' : 'Discount'}</th><th>{lang === 'fr' ? 'Portée' : 'Scope'}</th><th>{lang === 'fr' ? 'Limites' : 'Limits'}</th><th>{lang === 'fr' ? 'Période' : 'Period'}</th><th>{lang === 'fr' ? 'Statut' : 'Status'}</th><th><span className="sr-only">{lang === 'fr' ? 'Actions' : 'Actions'}</span></th></tr></thead>
                       <tbody>
                         {data.coupons.map((c: any) => (
                           <tr key={c.id}>
                             <td><span className="cell-main">{c.code}</span><span className="cell-sub">{c.description_fr || c.description_en || '—'}</span></td>
                             <td>{c.kind === 'percentage' ? `${Number(c.value)}%` : formatMoney(c.value, c.currency || settings.base_currency)}</td>
-                            <td>{c.applies_to === 'all' ? 'All products' : titleCase(c.applies_to)}</td>
-                            <td>{c.max_redemptions ? `${c.max_redemptions} max` : '—'}{c.first_order_only ? ' · first order' : ''}</td>
-                            <td>{c.starts_at ? fmtDate(c.starts_at) : '…'} → {c.ends_at ? fmtDate(c.ends_at) : '∞'}</td>
-                            <td><Chip tone={c.active ? 'ok' : 'muted'}>{c.active ? 'Active' : 'Disabled'}</Chip></td>
+                            <td>{c.applies_to === 'all' ? (lang === 'fr' ? 'Tous les produits' : 'All products') : statusLabel(c.applies_to, lang)}</td>
+                            <td>{c.max_redemptions ? (lang === 'fr' ? `${c.max_redemptions} max` : `${c.max_redemptions} max`) : '—'}{c.first_order_only ? (lang === 'fr' ? ' · 1re commande' : ' · first order') : ''}</td>
+                            <td>{c.starts_at ? fmtDate(c.starts_at, lang) : '…'} → {c.ends_at ? fmtDate(c.ends_at, lang) : '∞'}</td>
+                            <td><Chip tone={c.active ? 'ok' : 'muted'}>{c.active ? (lang === 'fr' ? 'Actif' : 'Active') : (lang === 'fr' ? 'Désactivé' : 'Disabled')}</Chip></td>
                             <td>
                               <div className="adm-row-actions">
-                                <button type="button" className="adm-link-btn" onClick={() => setCouponOpen(couponToForm(c, settings.base_currency))}>Edit</button>
-                                <button type="button" className="adm-link-btn danger" onClick={() => void deleteCoupon(c)}>Delete</button>
+                                <button type="button" className="adm-link-btn" onClick={() => setCouponOpen(couponToForm(c, settings.base_currency))}>{lang === 'fr' ? 'Modifier' : 'Edit'}</button>
+                                <button type="button" className="adm-link-btn danger" onClick={() => void deleteCoupon(c)}>{lang === 'fr' ? 'Supprimer' : 'Delete'}</button>
                               </div>
                             </td>
                           </tr>
@@ -1194,7 +1266,7 @@ export default function AdminConsole() {
                       </tbody>
                     </table>
                     {!data.coupons.length && (
-                      <Empty icon={<Ticket size={20} />} title="No coupons yet" text="Create a promo code to offer a discount at checkout." action={<Btn variant="accent" size="sm" icon={<Plus size={14} aria-hidden="true" />} onClick={() => setCouponOpen(blankCoupon(settings.base_currency))}>Add coupon</Btn>} />
+                      <Empty icon={<Ticket size={20} />} title={lang === 'fr' ? 'Aucun code promo pour l’instant' : 'No coupons yet'} text={lang === 'fr' ? 'Créez un code promo pour proposer une remise au paiement.' : 'Create a promo code to offer a discount at checkout.'} action={<Btn variant="accent" size="sm" icon={<Plus size={14} aria-hidden="true" />} onClick={() => setCouponOpen(blankCoupon(settings.base_currency))}>{lang === 'fr' ? 'Ajouter un code promo' : 'Add coupon'}</Btn>} />
                     )}
                   </div>
                 </>
@@ -1212,19 +1284,19 @@ export default function AdminConsole() {
                   </div>
                   <div className="adm-table-wrap">
                     <table className="adm-table">
-                      <thead><tr><th>Supplier</th><th>Contact</th><th>Regions</th><th>SLA</th><th>Status</th><th><span className="sr-only">Actions</span></th></tr></thead>
+                      <thead><tr><th>{lang === 'fr' ? 'Fournisseur' : 'Supplier'}</th><th>Contact</th><th>{lang === 'fr' ? 'Régions' : 'Regions'}</th><th>SLA</th><th>{lang === 'fr' ? 'Statut' : 'Status'}</th><th><span className="sr-only">{lang === 'fr' ? 'Actions' : 'Actions'}</span></th></tr></thead>
                       <tbody>
                         {data.suppliers.map((s: any) => (
                           <tr key={s.id}>
-                            <td><span className="cell-main">{s.name}</span><span className="cell-sub">Secret: {s.api_secret_ref ? 'configured server-side' : 'not configured'}</span></td>
+                            <td><span className="cell-main">{s.name}</span><span className="cell-sub">{lang === 'fr' ? 'Secret : ' : 'Secret: '}{s.api_secret_ref ? (lang === 'fr' ? 'configuré côté serveur' : 'configured server-side') : (lang === 'fr' ? 'non configuré' : 'not configured')}</span></td>
                             <td>{s.contact_email || '—'}</td>
                             <td>{(Array.isArray(s.shipping_regions) ? s.shipping_regions : []).join(', ') || '—'}</td>
-                            <td>{s.sla_days != null ? `${s.sla_days} days` : '—'}</td>
-                            <td><Chip tone={statusChipClass(s.status) as any}>{titleCase(s.status)}</Chip></td>
+                            <td>{s.sla_days != null ? (lang === 'fr' ? `${s.sla_days} jours` : `${s.sla_days} days`) : '—'}</td>
+                            <td><Chip tone={statusChipClass(s.status) as any}>{statusLabel(s.status, lang)}</Chip></td>
                             <td>
                               <div className="adm-row-actions">
-                                <button type="button" className="adm-link-btn" onClick={() => setSupplierOpen({ id: s.id, name: s.name || '', contact_email: s.contact_email || '', shipping_regions: (Array.isArray(s.shipping_regions) ? s.shipping_regions : []).join(', '), sla_days: s.sla_days != null ? String(s.sla_days) : '', api_secret_ref: s.api_secret_ref || '', status: s.status || 'pending' })}>Edit</button>
-                                <button type="button" className="adm-link-btn" onClick={() => void toggleSupplier(s)}>{s.status === 'active' ? 'Pause' : 'Activate'}</button>
+                                <button type="button" className="adm-link-btn" onClick={() => setSupplierOpen({ id: s.id, name: s.name || '', contact_email: s.contact_email || '', shipping_regions: (Array.isArray(s.shipping_regions) ? s.shipping_regions : []).join(', '), sla_days: s.sla_days != null ? String(s.sla_days) : '', api_secret_ref: s.api_secret_ref || '', status: s.status || 'pending' })}>{lang === 'fr' ? 'Modifier' : 'Edit'}</button>
+                                <button type="button" className="adm-link-btn" onClick={() => void toggleSupplier(s)}>{s.status === 'active' ? (lang === 'fr' ? 'Mettre en pause' : 'Pause') : (lang === 'fr' ? 'Activer' : 'Activate')}</button>
                               </div>
                             </td>
                           </tr>
@@ -1232,7 +1304,7 @@ export default function AdminConsole() {
                       </tbody>
                     </table>
                     {!data.suppliers.length && (
-                      <Empty icon={<Truck size={20} />} title="No suppliers added" text="Add a vetted supplier; integration secrets stay outside the database." action={<Btn variant="accent" size="sm" icon={<Plus size={14} aria-hidden="true" />} onClick={() => setSupplierOpen(blankSupplier())}>Add supplier</Btn>} />
+                      <Empty icon={<Truck size={20} />} title={lang === 'fr' ? 'Aucun fournisseur ajouté' : 'No suppliers added'} text={lang === 'fr' ? 'Ajoutez un fournisseur validé ; les secrets d’intégration restent hors de la base de données.' : 'Add a vetted supplier; integration secrets stay outside the database.'} action={<Btn variant="accent" size="sm" icon={<Plus size={14} aria-hidden="true" />} onClick={() => setSupplierOpen(blankSupplier())}>{lang === 'fr' ? 'Ajouter un fournisseur' : 'Add supplier'}</Btn>} />
                     )}
                   </div>
                 </>
@@ -1251,24 +1323,24 @@ export default function AdminConsole() {
                   </div>
                   <div className="adm-table-wrap">
                     <table className="adm-table">
-                      <thead><tr><th>Order / destination</th><th>Supplier</th><th>Items</th><th>Status</th><th>Tracking</th><th><span className="sr-only">Actions</span></th></tr></thead>
+                      <thead><tr><th>{lang === 'fr' ? 'Commande / destination' : 'Order / destination'}</th><th>{lang === 'fr' ? 'Fournisseur' : 'Supplier'}</th><th>{lang === 'fr' ? 'Articles' : 'Items'}</th><th>{lang === 'fr' ? 'Statut' : 'Status'}</th><th>{lang === 'fr' ? 'Suivi' : 'Tracking'}</th><th><span className="sr-only">{lang === 'fr' ? 'Actions' : 'Actions'}</span></th></tr></thead>
                       <tbody>
                         {(data.fulfillments || []).map((f: any) => (
                           <tr key={f.id}>
-                            <td><span className="cell-main">{f.orders?.order_number || '#' + String(f.order_id).slice(0, 8).toUpperCase()}</span><span className="cell-sub">{f.orders?.shipping_country || '—'} · {fmtDate(f.created_at)}</span></td>
-                            <td>{f.suppliers?.name || 'Supplier'}</td>
+                            <td><span className="cell-main">{f.orders?.order_number || '#' + String(f.order_id).slice(0, 8).toUpperCase()}</span><span className="cell-sub">{f.orders?.shipping_country || '—'} · {fmtDate(f.created_at, lang)}</span></td>
+                            <td>{f.suppliers?.name || (lang === 'fr' ? 'Fournisseur' : 'Supplier')}</td>
                             <td style={{ maxWidth: 240 }}>{(f.items_snapshot || []).map((x: any) => `${x.title} ×${x.quantity}`).join(', ') || '—'}</td>
-                            <td><Chip tone={statusChipClass(f.status) as any}>{titleCase(f.status)}</Chip></td>
-                            <td>{f.tracking_url ? <a href={f.tracking_url} target="_blank" rel="noreferrer" className="adm-link-btn">{f.tracking_number || 'Track shipment'}</a> : f.tracking_number || '—'}</td>
+                            <td><Chip tone={statusChipClass(f.status) as any}>{statusLabel(f.status, lang)}</Chip></td>
+                            <td>{f.tracking_url ? <a href={f.tracking_url} target="_blank" rel="noreferrer" className="adm-link-btn">{f.tracking_number || (lang === 'fr' ? 'Suivre le colis' : 'Track shipment')}</a> : f.tracking_number || '—'}</td>
                             <td>
-                              <button type="button" className="adm-link-btn" onClick={() => setFulfillmentEdit({ id: f.id, status: f.status, supplier_order_ref: f.supplier_order_ref || '', tracking_number: f.tracking_number || '', tracking_url: f.tracking_url || '', last_error: f.last_error || '', orderNumber: f.orders?.order_number || '', supplierName: f.suppliers?.name || '' })}>Update</button>
+                              <button type="button" className="adm-link-btn" onClick={() => setFulfillmentEdit({ id: f.id, status: f.status, supplier_order_ref: f.supplier_order_ref || '', tracking_number: f.tracking_number || '', tracking_url: f.tracking_url || '', last_error: f.last_error || '', orderNumber: f.orders?.order_number || '', supplierName: f.suppliers?.name || '' })}>{lang === 'fr' ? 'Mettre à jour' : 'Update'}</button>
                             </td>
                           </tr>
                         ))}
                       </tbody>
                     </table>
                     {!data.fulfillments?.length && (
-                      <Empty icon={<Truck size={20} />} title="No supplier jobs yet" text="Verified paid physical orders will be queued here." />
+                      <Empty icon={<Truck size={20} />} title={lang === 'fr' ? 'Aucune tâche fournisseur pour l’instant' : 'No supplier jobs yet'} text={lang === 'fr' ? 'Les commandes physiques payées et vérifiées seront mises en file ici.' : 'Verified paid physical orders will be queued here.'} />
                     )}
                   </div>
                 </>
@@ -1296,19 +1368,19 @@ export default function AdminConsole() {
                   </div>
                   <div className="adm-table-wrap">
                     <table className="adm-table">
-                      <thead><tr><th>Zone</th><th>Supplier</th><th>Countries</th><th className="cell-num">Rate</th><th>Delivery</th><th>Status</th><th><span className="sr-only">Actions</span></th></tr></thead>
+                      <thead><tr><th>{lang === 'fr' ? 'Zone' : 'Zone'}</th><th>{lang === 'fr' ? 'Fournisseur' : 'Supplier'}</th><th>{lang === 'fr' ? 'Pays' : 'Countries'}</th><th className="cell-num">{lang === 'fr' ? 'Tarif' : 'Rate'}</th><th>{lang === 'fr' ? 'Livraison' : 'Delivery'}</th><th>{lang === 'fr' ? 'Statut' : 'Status'}</th><th><span className="sr-only">{lang === 'fr' ? 'Actions' : 'Actions'}</span></th></tr></thead>
                       <tbody>
                         {data.shippingZones.map((z: any) => (
                           <tr key={z.id}>
                             <td><span className="cell-main">{z.name}</span></td>
-                            <td>{data.suppliers.find((s: any) => s.id === z.supplier_id)?.name || 'Unknown supplier'}</td>
+                            <td>{data.suppliers.find((s: any) => s.id === z.supplier_id)?.name || (lang === 'fr' ? 'Fournisseur inconnu' : 'Unknown supplier')}</td>
                             <td>{(z.country_codes || []).join(', ')}</td>
                             <td className="cell-num">
                               {formatMoney(z.amount_minor, z.base_currency)}
-                              {z.free_shipping_threshold_minor ? <span className="cell-sub">Free from {formatMoney(z.free_shipping_threshold_minor, z.base_currency)}</span> : null}
+                              {z.free_shipping_threshold_minor ? <span className="cell-sub">{lang === 'fr' ? `Gratuit dès ${formatMoney(z.free_shipping_threshold_minor, z.base_currency)}` : `Free from ${formatMoney(z.free_shipping_threshold_minor, z.base_currency)}`}</span> : null}
                             </td>
-                            <td>{z.min_delivery_days}–{z.max_delivery_days} days</td>
-                            <td><Chip tone={z.active ? 'ok' : 'muted'}>{z.active ? 'Active' : 'Draft'}</Chip></td>
+                            <td>{lang === 'fr' ? `${z.min_delivery_days}–${z.max_delivery_days} jours` : `${z.min_delivery_days}–${z.max_delivery_days} days`}</td>
+                            <td><Chip tone={z.active ? 'ok' : 'muted'}>{z.active ? (lang === 'fr' ? 'Active' : 'Active') : (lang === 'fr' ? 'Brouillon' : 'Draft')}</Chip></td>
                             <td>
                               <div className="adm-row-actions">
                                 <button type="button" className="adm-link-btn" onClick={() => setZoneOpen({
@@ -1317,8 +1389,8 @@ export default function AdminConsole() {
                                   amount: minorToMajor(z.amount_minor, z.base_currency).toFixed(2),
                                   free_shipping_threshold: z.free_shipping_threshold_minor ? minorToMajor(z.free_shipping_threshold_minor, z.base_currency).toFixed(2) : '',
                                   min_delivery_days: String(z.min_delivery_days ?? 0), max_delivery_days: String(z.max_delivery_days ?? 0), active: z.active !== false,
-                                })}>Edit</button>
-                                <button type="button" className="adm-link-btn danger" onClick={() => void removeShippingZone(z)}>Remove</button>
+                                })}>{lang === 'fr' ? 'Modifier' : 'Edit'}</button>
+                                <button type="button" className="adm-link-btn danger" onClick={() => void removeShippingZone(z)}>{lang === 'fr' ? 'Retirer' : 'Remove'}</button>
                               </div>
                             </td>
                           </tr>
@@ -1326,7 +1398,7 @@ export default function AdminConsole() {
                       </tbody>
                     </table>
                     {!data.shippingZones.length && (
-                      <Empty icon={<PackageCheck size={20} />} title="No shipping zones configured" text="Add a supplier and destination zone before accepting physical orders." />
+                      <Empty icon={<PackageCheck size={20} />} title={lang === 'fr' ? 'Aucune zone de livraison configurée' : 'No shipping zones configured'} text={lang === 'fr' ? 'Ajoutez un fournisseur et une zone de destination avant d’accepter des commandes physiques.' : 'Add a supplier and destination zone before accepting physical orders.'} />
                     )}
                   </div>
                 </>
@@ -1367,6 +1439,7 @@ export default function AdminConsole() {
 
         {product && (
           <ProductModal
+            lang={lang}
             form={product}
             setForm={setProduct}
             suppliers={data.suppliers}
@@ -1382,6 +1455,7 @@ export default function AdminConsole() {
 
         {catalogFor && (
           <CatalogPanel
+            lang={lang}
             product={catalogFor}
             onClose={() => setCatalogFor(null)}
             onChanged={() => void load()}
@@ -1390,6 +1464,7 @@ export default function AdminConsole() {
 
         {orderDetail && (
           <OrderDetailModal
+            lang={lang}
             order={orderDetail}
             onClose={() => setOrderDetail(null)}
             onUpdated={() => void load()}
@@ -1398,6 +1473,7 @@ export default function AdminConsole() {
 
         {couponOpen && (
           <CouponModal
+            lang={lang}
             form={couponOpen}
             setForm={setCouponOpen}
             products={data.products}
@@ -1411,6 +1487,7 @@ export default function AdminConsole() {
 
         {fulfillmentEdit && (
           <FulfillmentModal
+            lang={lang}
             form={fulfillmentEdit}
             setForm={setFulfillmentEdit}
             busy={busy}
@@ -1421,6 +1498,7 @@ export default function AdminConsole() {
 
         {zoneOpen && (
           <ZoneModal
+            lang={lang}
             form={zoneOpen}
             setForm={setZoneOpen}
             suppliers={data.suppliers}
@@ -1433,6 +1511,7 @@ export default function AdminConsole() {
 
         {supplierOpen && (
           <SupplierModal
+            lang={lang}
             form={supplierOpen}
             setForm={setSupplierOpen}
             busy={busy}
@@ -1443,6 +1522,7 @@ export default function AdminConsole() {
 
         {categoryOpen && (
           <CategoriesPanel
+            lang={lang}
             categories={data.categories}
             onClose={() => setCategoryOpen(false)}
             onSave={saveCategory}
@@ -1450,11 +1530,15 @@ export default function AdminConsole() {
           />
         )}
 
-        {auditOpen && <AuditPanel rows={data.audit || []} onClose={() => setAuditOpen(false)} />}
+        {auditOpen && <AuditPanel lang={lang} rows={data.audit || []} onClose={() => setAuditOpen(false)} />}
 
         {confirmState && (
           <ConfirmDialog
-            options={confirmState}
+            options={{
+              ...confirmState,
+              cancelLabel: confirmState.cancelLabel || (lang === 'fr' ? 'Annuler' : 'Cancel'),
+              confirmLabel: confirmState.confirmLabel || (lang === 'fr' ? 'Confirmer' : 'Confirm'),
+            }}
             onCancel={() => { confirmState.resolve(false); setConfirmState(null); }}
             onConfirm={() => { confirmState.resolve(true); setConfirmState(null); }}
           />
@@ -1494,23 +1578,26 @@ function OverviewTab({
   const stats = data.stats;
   const activeSuppliers = data.suppliers.filter((s: any) => s.status === 'active').length;
   const paidAny = data.orders.some((o) => o.payment_status === 'paid');
+  const fr = lang === 'fr';
   const checklist: Array<{ ok: boolean; title: string; text: string; action?: { label: string; fn: () => void } }> = [
     {
       ok: stats.products > 0,
-      title: stats.products ? 'Catalogue populated' : 'Add your first product',
-      text: stats.products ? `${stats.publishedProducts} item${stats.publishedProducts === 1 ? '' : 's'} published.` : 'The storefront stays empty until products are published.',
-      action: !stats.products ? { label: 'Add', fn: onAddProduct } : undefined,
+      title: stats.products ? (fr ? 'Catalogue renseigné' : 'Catalogue populated') : (fr ? 'Ajoutez votre premier produit' : 'Add your first product'),
+      text: stats.products
+        ? (fr ? `${stats.publishedProducts} article${stats.publishedProducts === 1 ? '' : 's'} publié${stats.publishedProducts === 1 ? '' : 's'}.` : `${stats.publishedProducts} item${stats.publishedProducts === 1 ? '' : 's'} published.`)
+        : (fr ? 'La boutique reste vide tant que des produits ne sont pas publiés.' : 'The storefront stays empty until products are published.'),
+      action: !stats.products ? { label: fr ? 'Ajouter' : 'Add', fn: onAddProduct } : undefined,
     },
     {
       ok: activeSuppliers > 0,
-      title: 'Active fulfilment supplier',
-      text: activeSuppliers > 0 ? 'Physical orders can be routed.' : 'Required before publishing physical products.',
-      action: activeSuppliers === 0 ? { label: 'Suppliers', fn: () => onGo('suppliers') } : undefined,
+      title: fr ? 'Fournisseur d’expédition actif' : 'Active fulfilment supplier',
+      text: activeSuppliers > 0 ? (fr ? 'Les commandes physiques peuvent être routées.' : 'Physical orders can be routed.') : (fr ? 'Requis avant de publier des produits physiques.' : 'Required before publishing physical products.'),
+      action: activeSuppliers === 0 ? { label: fr ? 'Fournisseurs' : 'Suppliers', fn: () => onGo('suppliers') } : undefined,
     },
     {
       ok: paidAny,
-      title: 'Payments confirmed',
-      text: paidAny ? 'Stripe webhook is delivering paid orders.' : 'Configure Stripe keys and the signed webhook.',
+      title: fr ? 'Paiements confirmés' : 'Payments confirmed',
+      text: paidAny ? (fr ? 'Le webhook Stripe diffuse les commandes payées.' : 'Stripe webhook is delivering paid orders.') : (fr ? 'Configurez les clés Stripe et le webhook signé.' : 'Configure Stripe keys and the signed webhook.'),
     },
   ];
 
@@ -1530,32 +1617,32 @@ function OverviewTab({
 
       <div className="adm-stats">
         <div className="adm-stat">
-          <div className="adm-stat-top">Paid revenue (30d) <TrendingUp size={16} aria-hidden="true" /></div>
+          <div className="adm-stat-top">{fr ? 'Revenus payés (30 j)' : 'Paid revenue (30d)'} <TrendingUp size={16} aria-hidden="true" /></div>
           <strong>{formatMoney(stats.revenue30BaseMinor, baseCurrency)}</strong>
-          <span>confirmed payments, base currency</span>
+          <span>{fr ? 'paiements confirmés, devise de référence' : 'confirmed payments, base currency'}</span>
         </div>
         <div className="adm-stat">
-          <div className="adm-stat-top">Paid orders <ClipboardList size={16} aria-hidden="true" /></div>
+          <div className="adm-stat-top">{fr ? 'Commandes payées' : 'Paid orders'} <ClipboardList size={16} aria-hidden="true" /></div>
           <strong>{stats.paidOrders}</strong>
-          <span>of {stats.orders} order{stats.orders === 1 ? '' : 's'} total</span>
+          <span>{fr ? `sur ${stats.orders} commande${stats.orders === 1 ? '' : 's'} au total` : `of ${stats.orders} order${stats.orders === 1 ? '' : 's'} total`}</span>
         </div>
         <div className="adm-stat">
-          <div className="adm-stat-top">Products <Package size={16} aria-hidden="true" /></div>
+          <div className="adm-stat-top">{fr ? 'Produits' : 'Products'} <Package size={16} aria-hidden="true" /></div>
           <strong>{stats.products}</strong>
-          <span>{stats.publishedProducts} published</span>
+          <span>{fr ? `${stats.publishedProducts} publiés` : `${stats.publishedProducts} published`}</span>
         </div>
         <div className="adm-stat">
-          <div className="adm-stat-top">Customers <Users size={16} aria-hidden="true" /></div>
+          <div className="adm-stat-top">{fr ? 'Clients' : 'Customers'} <Users size={16} aria-hidden="true" /></div>
           <strong>{stats.customers}</strong>
-          <span>registered profiles</span>
+          <span>{fr ? 'profils enregistrés' : 'registered profiles'}</span>
         </div>
       </div>
 
       <div className="adm-grid-main">
         <section className="adm-card">
           <div className="adm-card-head">
-            <div><h2>Recent orders</h2><p>The latest checkout activity.</p></div>
-            <button type="button" className="adm-link-btn" onClick={() => onGo('orders')}>All orders <ArrowRight size={14} aria-hidden="true" /></button>
+            <div><h2>{fr ? 'Commandes récentes' : 'Recent orders'}</h2><p>{fr ? 'Dernières activités de paiement.' : 'The latest checkout activity.'}</p></div>
+            <button type="button" className="adm-link-btn" onClick={() => onGo('orders')}>{fr ? 'Toutes les commandes' : 'All orders'} <ArrowRight size={14} aria-hidden="true" /></button>
           </div>
           <div className="adm-card-section">
             {data.orders.slice(0, 6).length ? (
@@ -1563,21 +1650,21 @@ function OverviewTab({
                 <button key={o.id} type="button" className="adm-recent-row" style={{ width: '100%', textAlign: 'left' }} onClick={() => onOpenOrder(o)}>
                   <div>
                     <b>{o.order_number || '#' + o.id.slice(0, 8).toUpperCase()}</b>
-                    <span>{fmtDate(o.created_at, 'en', true)}{o.customer_email ? ` · ${o.customer_email}` : ''}</span>
+                    <span>{fmtDate(o.created_at, lang, true)}{o.customer_email ? ` · ${o.customer_email}` : ''}</span>
                   </div>
-                  <Chip tone={statusChipClass(o.payment_status) as any}>{titleCase(o.payment_status)}</Chip>
+                  <Chip tone={statusChipClass(o.payment_status) as any}>{statusLabel(o.payment_status, lang)}</Chip>
                   <strong>{formatMoney(o.display_total_minor ?? o.total_minor, o.display_currency || o.base_currency)}</strong>
                 </button>
               ))
             ) : (
-              <Empty icon={<ClipboardList size={20} />} title="No orders yet" text="Confirmed purchases will appear here." />
+              <Empty icon={<ClipboardList size={20} />} title={fr ? 'Aucune commande pour l’instant' : 'No orders yet'} text={fr ? 'Les achats confirmés apparaîtront ici.' : 'Confirmed purchases will appear here.'} />
             )}
           </div>
         </section>
 
         <section className="adm-card">
           <div className="adm-card-head">
-            <div><h2>Readiness checklist</h2><p>Key items before taking live orders.</p></div>
+            <div><h2>{fr ? 'Checklist de préparation' : 'Readiness checklist'}</h2><p>{fr ? 'Points clés avant de recevoir des commandes en direct.' : 'Key items before taking live orders.'}</p></div>
             <ShieldCheck size={18} aria-hidden="true" style={{ color: '#89769b' }} />
           </div>
           <div className="adm-card-section">
@@ -1596,21 +1683,21 @@ function OverviewTab({
 
       <div className="adm-grid-2">
         <section className="adm-card">
-          <div className="adm-card-head"><div><h2>Operational pulse</h2><p>Live status across messages, suppliers and shipping.</p></div></div>
+          <div className="adm-card-head"><div><h2>{fr ? 'Pouls opérationnel' : 'Operational pulse'}</h2><p>{fr ? 'État en direct des messages, fournisseurs et livraisons.' : 'Live status across messages, suppliers and shipping.'}</p></div></div>
           <div className="adm-card-section">
             <dl className="adm-kv">
-              <dt>New messages</dt>
+              <dt>{fr ? 'Nouveaux messages' : 'New messages'}</dt>
               <dd>
-                {stats.newMessages > 0 ? <Chip tone="brand">{stats.newMessages} awaiting reply</Chip> : <span style={{ color: 'var(--adm-ink-3)' }}>None — inbox is clear</span>}
-                {requests.length > 0 && <button type="button" className="adm-link-btn" style={{ marginLeft: 10 }} onClick={() => onGo('messages')}>Open inbox <ChevronRight size={13} aria-hidden="true" /></button>}
+                {stats.newMessages > 0 ? <Chip tone="brand">{fr ? `${stats.newMessages} en attente de réponse` : `${stats.newMessages} awaiting reply`}</Chip> : <span style={{ color: 'var(--adm-ink-3)' }}>{fr ? 'Aucun — la boîte est vide' : 'None — inbox is clear'}</span>}
+                {requests.length > 0 && <button type="button" className="adm-link-btn" style={{ marginLeft: 10 }} onClick={() => onGo('messages')}>{fr ? 'Ouvrir la boîte' : 'Open inbox'} <ChevronRight size={13} aria-hidden="true" /></button>}
               </dd>
-              <dt>Fulfilment queue</dt>
-              <dd>{stats.pendingFulfilment > 0 ? <Chip tone="warn">{stats.pendingFulfilment} paid order{stats.pendingFulfilment === 1 ? '' : 's'} waiting</Chip> : <span style={{ color: 'var(--adm-ink-3)' }}>No paid orders awaiting supplier hand-off</span>}</dd>
-              <dt>Suppliers</dt>
-              <dd>{stats.activeSuppliers} active / {data.suppliers.length} total</dd>
-              <dt>Shipping zones</dt>
-              <dd>{stats.activeZones} active / {data.shippingZones.length} total</dd>
-              <dt>Accounting currency</dt>
+              <dt>{fr ? 'File de préparation' : 'Fulfilment queue'}</dt>
+              <dd>{stats.pendingFulfilment > 0 ? <Chip tone="warn">{fr ? `${stats.pendingFulfilment} commande${stats.pendingFulfilment === 1 ? '' : 's'} payée${stats.pendingFulfilment === 1 ? '' : 's'} en attente` : `${stats.pendingFulfilment} paid order${stats.pendingFulfilment === 1 ? '' : 's'} waiting`}</Chip> : <span style={{ color: 'var(--adm-ink-3)' }}>{fr ? 'Aucune commande payée en attente de transmission fournisseur' : 'No paid orders awaiting supplier hand-off'}</span>}</dd>
+              <dt>{fr ? 'Fournisseurs' : 'Suppliers'}</dt>
+              <dd>{fr ? `${stats.activeSuppliers} actifs / ${data.suppliers.length} au total` : `${stats.activeSuppliers} active / ${data.suppliers.length} total`}</dd>
+              <dt>{fr ? 'Zones de livraison' : 'Shipping zones'}</dt>
+              <dd>{fr ? `${stats.activeZones} actives / ${data.shippingZones.length} au total` : `${stats.activeZones} active / ${data.shippingZones.length} total`}</dd>
+              <dt>{fr ? 'Devise comptable' : 'Accounting currency'}</dt>
               <dd>{baseCurrency}</dd>
             </dl>
           </div>
@@ -1618,14 +1705,16 @@ function OverviewTab({
 
         <section className="adm-card">
           <div className="adm-card-head">
-            <div><h2>Payment integration</h2><p>Checkout remains safe until live keys are configured.</p></div>
+            <div><h2>{fr ? 'Intégration des paiements' : 'Payment integration'}</h2><p>{fr ? 'Le paiement reste sécurisé tant que les clés en direct ne sont pas configurées.' : 'Checkout remains safe until live keys are configured.'}</p></div>
             <Globe2 size={18} aria-hidden="true" style={{ color: '#89769b' }} />
           </div>
           <div className="adm-card-section">
             <p style={{ fontSize: 13, color: 'var(--adm-ink-2)', lineHeight: 1.6, marginBottom: 12 }}>
-              Stripe keys and the signed webhook are configured in Vercel environment variables. Orders are marked paid only when the verified webhook confirms payment.
+              {fr
+                ? 'Les clés Stripe et le webhook signé sont configurés dans les variables d’environnement Vercel. Les commandes ne sont marquées payées que lorsque le webhook vérifié confirme le paiement.'
+                : 'Stripe keys and the signed webhook are configured in Vercel environment variables. Orders are marked paid only when the verified webhook confirms payment.'}
             </p>
-            {dirty && <Alert kind="warn">You have unsaved store settings.</Alert>}
+            {dirty && <Alert kind="warn">{fr ? 'Vous avez des réglages non enregistrés.' : 'You have unsaved store settings.'}</Alert>}
           </div>
         </section>
       </div>
@@ -1638,16 +1727,19 @@ function OverviewTab({
 /* ========================================================================== */
 
 function OrdersSection({
+  lang,
   orders,
   busy,
   onUpdate,
   onOpen,
 }: {
+  lang: AdminLang;
   orders: OrderRow[];
   busy: boolean;
   onUpdate: (id: string, changes: Record<string, unknown>) => Promise<void>;
   onOpen: (o: OrderRow) => void;
 }) {
+  const fr = lang === 'fr';
   const [status, setStatus] = useState<'all' | 'awaiting' | 'paid' | 'unpaid' | 'cancelled' | 'refunded'>('all');
   const [q, setQ] = useState('');
 
@@ -1674,18 +1766,18 @@ function OrdersSection({
   }, [orders, status, q]);
 
   const segments: Array<[typeof status, string, number]> = [
-    ['all', 'All', counts.all],
-    ['awaiting', 'To fulfil', counts.awaiting],
-    ['paid', 'Paid', counts.paid],
-    ['unpaid', 'Unpaid', counts.unpaid],
-    ['refunded', 'Refunded', counts.refunded],
-    ['cancelled', 'Cancelled', counts.cancelled],
+    ['all', fr ? 'Tous' : 'All', counts.all],
+    ['awaiting', fr ? 'À préparer' : 'To fulfil', counts.awaiting],
+    ['paid', fr ? 'Payées' : 'Paid', counts.paid],
+    ['unpaid', fr ? 'Impayées' : 'Unpaid', counts.unpaid],
+    ['refunded', fr ? 'Remboursées' : 'Refunded', counts.refunded],
+    ['cancelled', fr ? 'Annulées' : 'Cancelled', counts.cancelled],
   ];
 
   return (
     <>
       <div className="adm-toolbar">
-        <div className="adm-segment" role="group" aria-label="Filter orders by status">
+        <div className="adm-segment" role="group" aria-label={fr ? 'Filtrer les commandes par statut' : 'Filter orders by status'}>
           {segments.map(([value, label, count]) => (
             <button key={value} type="button" aria-pressed={status === value} onClick={() => setStatus(value)}>
               {label} <span className="n">{count}</span>
@@ -1694,15 +1786,15 @@ function OrdersSection({
         </div>
         <label style={{ display: 'flex', alignItems: 'center', gap: 8, border: '1px solid var(--adm-line-2)', background: '#fff', borderRadius: 9, padding: '0 11px', height: 38, flex: '1 1 200px', maxWidth: 320 }}>
           <Search size={15} aria-hidden="true" />
-          <span className="sr-only">Search orders</span>
-          <input placeholder="Order number, email, country…" value={q} onChange={(e) => setQ(e.target.value)} style={{ border: 0, outline: 'none', background: 'transparent', width: '100%', fontSize: 13.5 }} />
+          <span className="sr-only">{fr ? 'Rechercher des commandes' : 'Search orders'}</span>
+          <input placeholder={fr ? 'Numéro de commande, e-mail, pays…' : 'Order number, email, country…'} value={q} onChange={(e) => setQ(e.target.value)} style={{ border: 0, outline: 'none', background: 'transparent', width: '100%', fontSize: 13.5 }} />
         </label>
-        <span className="adm-count-label">{filtered.length} of {orders.length}</span>
+        <span className="adm-count-label">{fr ? `${filtered.length} sur ${orders.length}` : `${filtered.length} of ${orders.length}`}</span>
       </div>
       <div className="adm-table-wrap">
         <table className="adm-table">
           <thead>
-            <tr><th>Order</th><th>Date</th><th className="cell-num">Amount</th><th>Ship to</th><th>Payment</th><th>Fulfilment</th><th>Status</th><th><span className="sr-only">Open</span></th></tr>
+            <tr><th>{fr ? 'Commande' : 'Order'}</th><th>{fr ? 'Date' : 'Date'}</th><th className="cell-num">{fr ? 'Montant' : 'Amount'}</th><th>{fr ? 'Livré à' : 'Ship to'}</th><th>{fr ? 'Paiement' : 'Payment'}</th><th>{fr ? 'Préparation' : 'Fulfilment'}</th><th>{fr ? 'Statut' : 'Status'}</th><th><span className="sr-only">{fr ? 'Ouvrir' : 'Open'}</span></th></tr>
           </thead>
           <tbody>
             {filtered.map((o) => (
@@ -1711,33 +1803,33 @@ function OrdersSection({
                   <span className="cell-main">{o.order_number || '#' + o.id.slice(0, 8).toUpperCase()}</span>
                   <span className="cell-sub">{o.customer_email || '—'}{o.locale ? ` · ${o.locale.toUpperCase()}` : ''}</span>
                 </td>
-                <td>{fmtDate(o.created_at, 'en', true)}</td>
+                <td>{fmtDate(o.created_at, lang, true)}</td>
                 <td className="cell-num">{formatMoney(o.display_total_minor ?? o.total_minor, o.display_currency || o.base_currency)}</td>
-                <td>{o.shipping_country || '—'}{Number(o.shipping_total_minor) ? <span className="cell-sub">{formatMoney(o.shipping_total_minor ?? 0, o.base_currency)} shipping</span> : null}</td>
-                <td><Chip tone={statusChipClass(o.payment_status) as any}>{titleCase(o.payment_status)}</Chip></td>
+                <td>{o.shipping_country || '—'}{Number(o.shipping_total_minor) ? <span className="cell-sub">{formatMoney(o.shipping_total_minor ?? 0, o.base_currency)} {fr ? 'frais de port' : 'shipping'}</span> : null}</td>
+                <td><Chip tone={statusChipClass(o.payment_status) as any}>{statusLabel(o.payment_status, lang)}</Chip></td>
                 <td>
                   <select
                     className="select select-sm"
-                    aria-label={`Fulfilment status for order ${o.order_number || o.id.slice(0, 8)}`}
+                    aria-label={fr ? `Statut de préparation de la commande ${o.order_number || o.id.slice(0, 8)}` : `Fulfilment status for order ${o.order_number || o.id.slice(0, 8)}`}
                     value={o.fulfillment_status}
                     onChange={(e) => void onUpdate(o.id, { fulfillmentStatus: e.target.value })}
                     disabled={busy}
                   >
-                    {FULFILLMENT_STATUSES.map((s) => <option key={s} value={s}>{titleCase(s)}</option>)}
+                    {FULFILLMENT_STATUSES.map((s) => <option key={s} value={s}>{statusLabel(s, lang)}</option>)}
                   </select>
                 </td>
                 <td>
                   <select
                     className="select select-sm"
-                    aria-label={`Order status for order ${o.order_number || o.id.slice(0, 8)}`}
+                    aria-label={fr ? `Statut de la commande ${o.order_number || o.id.slice(0, 8)}` : `Order status for order ${o.order_number || o.id.slice(0, 8)}`}
                     value={o.status}
                     onChange={(e) => void onUpdate(o.id, { status: e.target.value })}
                     disabled={busy}
                   >
-                    {ORDER_STATUSES.filter((s) => s !== 'paid' || o.payment_status === 'paid').map((s) => <option key={s} value={s}>{titleCase(s)}</option>)}
+                    {ORDER_STATUSES.filter((s) => s !== 'paid' || o.payment_status === 'paid').map((s) => <option key={s} value={s}>{statusLabel(s, lang)}</option>)}
                   </select>
                 </td>
-                <td><button type="button" className="adm-link-btn" onClick={() => onOpen(o)}>Open</button></td>
+                <td><button type="button" className="adm-link-btn" onClick={() => onOpen(o)}>{fr ? 'Ouvrir' : 'Open'}</button></td>
               </tr>
             ))}
           </tbody>
@@ -1745,8 +1837,8 @@ function OrdersSection({
         {filtered.length === 0 && (
           <Empty
             icon={<ClipboardList size={20} />}
-            title={orders.length ? 'No orders match these filters' : 'No orders recorded'}
-            text={orders.length ? 'Try another status or clear the search.' : 'Orders will appear after the verified checkout webhook is configured.'}
+            title={orders.length ? (fr ? 'Aucune commande ne correspond à ces filtres' : 'No orders match these filters') : (fr ? 'Aucune commande enregistrée' : 'No orders recorded')}
+            text={orders.length ? (fr ? 'Essayez un autre statut ou effacez la recherche.' : 'Try another status or clear the search.') : (fr ? 'Les commandes apparaîtront après la configuration du webhook de paiement vérifié.' : 'Orders will appear after the verified checkout webhook is configured.')}
           />
         )}
       </div>
@@ -1787,34 +1879,34 @@ function SecurityTab({
         <section className="adm-card adm-card-pad" style={{ textAlign: 'center' }}>
           {totp?.qr && (
             <>
-              <div className="adm-mfa-qr"><img src={totp.qr} alt="Authenticator enrollment QR code" /></div>
-              <b style={{ display: 'block', fontSize: 16 }}>Scan this QR code</b>
-              <p style={{ fontSize: 13, color: 'var(--adm-ink-2)', margin: '6px 0 4px' }}>Add it to an authenticator app, then enter the six-digit code below.</p>
-              <div className="adm-secret"><span>Manual setup key</span><code>{totp.secret}</code></div>
+              <div className="adm-mfa-qr"><img src={totp.qr} alt={lang === 'fr' ? 'Code QR d’enrollment de l’authentificateur' : 'Authenticator enrollment QR code'} /></div>
+              <b style={{ display: 'block', fontSize: 16 }}>{lang === 'fr' ? 'Scannez ce code QR' : 'Scan this QR code'}</b>
+              <p style={{ fontSize: 13, color: 'var(--adm-ink-2)', margin: '6px 0 4px' }}>{lang === 'fr' ? 'Ajoutez-le à une application d’authentification, puis saisissez le code à six chiffres ci-dessous.' : 'Add it to an authenticator app, then enter the six-digit code below.'}</p>
+              <div className="adm-secret"><span>{lang === 'fr' ? 'Clé de configuration manuelle' : 'Manual setup key'}</span><code>{totp.secret}</code></div>
             </>
           )}
           {!totp?.qr && (
             <>
               <div className="adm-login-lock" style={{ margin: '0 auto 12px' }}><ShieldCheck size={22} /></div>
-              <b style={{ display: 'block', fontSize: 16 }}>Authenticator verified</b>
-              <p style={{ fontSize: 13, color: 'var(--adm-ink-2)', margin: '6px 0 0' }}>Your session is protected with multi-factor verification.</p>
+              <b style={{ display: 'block', fontSize: 16 }}>{lang === 'fr' ? 'Authentificateur vérifié' : 'Authenticator verified'}</b>
+              <p style={{ fontSize: 13, color: 'var(--adm-ink-2)', margin: '6px 0 0' }}>{lang === 'fr' ? 'Votre session est protégée par une vérification multi-facteurs.' : 'Your session is protected with multi-factor verification.'}</p>
             </>
           )}
           {totp?.qr && (
             <form onSubmit={onVerify} style={{ display: 'grid', gap: 10, marginTop: 14, maxWidth: 260, marginLeft: 'auto', marginRight: 'auto' }}>
-              <label htmlFor="sec-otp" className="sr-only">Six-digit code</label>
+              <label htmlFor="sec-otp" className="sr-only">{lang === 'fr' ? 'Code à six chiffres' : 'Six-digit code'}</label>
               <input id="sec-otp" className="adm-otp" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9 ]{6,8}" maxLength={8} required placeholder="000 000" value={otp} onChange={(e) => setOtp(e.target.value)} />
-              <Btn type="submit" variant="primary" loading={busy} icon={!busy ? <ArrowRight size={15} aria-hidden="true" /> : undefined}>{busy ? 'Verifying…' : 'Verify and continue'}</Btn>
+              <Btn type="submit" variant="primary" loading={busy} icon={!busy ? <ArrowRight size={15} aria-hidden="true" /> : undefined}>{busy ? (lang === 'fr' ? 'Vérification…' : 'Verifying…') : (lang === 'fr' ? 'Vérifier et continuer' : 'Verify and continue')}</Btn>
             </form>
           )}
         </section>
         <section className="adm-card">
-          <div className="adm-card-head"><div><h2>Session details</h2><p>What this workspace currently holds.</p></div></div>
+          <div className="adm-card-head"><div><h2>{lang === 'fr' ? 'Détails de la session' : 'Session details'}</h2><p>{lang === 'fr' ? 'Ce que contient actuellement cet espace de travail.' : 'What this workspace currently holds.'}</p></div></div>
           <div className="adm-card-section">
             <dl className="adm-kv">
-              <dt>Administrator</dt><dd>{data.admin?.email || '—'}</dd>
-              <dt>Two-step verification</dt><dd>{totp?.qr ? 'Enrollment pending' : 'Verified (TOTP)'}</dd>
-              <dt>Recent audit entries</dt><dd>{(data.audit || []).length}</dd>
+              <dt>{lang === 'fr' ? 'Administrateur' : 'Administrator'}</dt><dd>{data.admin?.email || '—'}</dd>
+              <dt>{lang === 'fr' ? 'Vérification en deux étapes' : 'Two-step verification'}</dt><dd>{totp?.qr ? (lang === 'fr' ? 'Inscription en attente' : 'Enrollment pending') : (lang === 'fr' ? 'Vérifié (TOTP)' : 'Verified (TOTP)')}</dd>
+              <dt>{lang === 'fr' ? 'Entrées d’audit récentes' : 'Recent audit entries'}</dt><dd>{(data.audit || []).length}</dd>
             </dl>
             <p style={{ fontSize: 12.5, color: 'var(--adm-ink-3)', marginTop: 12, lineHeight: 1.55 }}>
               Sensitive changes (products, settings, orders, suppliers) are recorded in the audit log on the recent entries panel.

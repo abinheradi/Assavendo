@@ -2,6 +2,8 @@
 
 import { Save } from 'lucide-react';
 import { minorToMajor } from '../../../lib/money';
+import type { AdminLang } from '../i18n';
+import { statusLabel } from '../labels';
 import { COUPON_APPLIES, PRODUCT_TYPES, type Row } from '../types';
 import { Btn, Modal, Switch, toLocalInput } from '../ui';
 
@@ -63,7 +65,15 @@ export function couponToForm(c: Row, baseCurrency: string): CouponForm {
   };
 }
 
+const APPLIES_FR: Record<string, string> = {
+  all: 'Tous les produits',
+  product_types: 'Types de produits sélectionnés',
+  categories: 'Catégories sélectionnées',
+  products: 'Produits sélectionnés',
+};
+
 export function CouponModal({
+  lang,
   form,
   setForm,
   products,
@@ -73,6 +83,7 @@ export function CouponModal({
   onClose,
   onSave,
 }: {
+  lang: AdminLang;
   form: CouponForm;
   setForm: (f: CouponForm) => void;
   products: Row[];
@@ -82,21 +93,24 @@ export function CouponModal({
   onClose: () => void;
   onSave: (e: React.FormEvent) => void;
 }) {
+  const fr = lang === 'fr';
   const set = (patch: Partial<CouponForm>) => setForm({ ...form, ...patch });
   const toggle = (list: string[], value: string) => (list.includes(value) ? list.filter((x) => x !== value) : [...list, value]);
 
   return (
     <Modal
-      eyebrow="Promotion"
-      title={form.id ? 'Edit coupon' : 'Add coupon'}
-      desc="Percentage or fixed-amount discount with scope, limits and validity window."
+      eyebrow={fr ? 'Promotion' : 'Promotion'}
+      title={form.id ? (fr ? 'Modifier le code promo' : 'Edit coupon') : (fr ? 'Ajouter un code promo' : 'Add coupon')}
+      desc={fr
+        ? 'Remise en pourcentage ou montant fixe avec portée, limites et fenêtre de validité.'
+        : 'Percentage or fixed-amount discount with scope, limits and validity window.'}
       onClose={onClose}
       size="md"
       footer={
         <>
-          <Btn variant="secondary" onClick={onClose}>Cancel</Btn>
+          <Btn variant="secondary" onClick={onClose}>{fr ? 'Annuler' : 'Cancel'}</Btn>
           <Btn variant="primary" icon={<Save size={15} aria-hidden="true" />} loading={busy} onClick={(e) => onSave(e as unknown as React.FormEvent)}>
-            {busy ? 'Saving…' : 'Save coupon'}
+            {busy ? (fr ? 'Enregistrement…' : 'Saving…') : (fr ? 'Enregistrer le code promo' : 'Save coupon')}
           </Btn>
         </>
       }
@@ -110,57 +124,57 @@ export function CouponModal({
             ) : (
               <input id="cp-code" className="input" required pattern="[A-Za-z0-9_-]{3,32}" value={form.code} onChange={(e) => set({ code: e.target.value.toUpperCase() })} />
             )}
-            <span className="hint">3–32 characters: letters, digits, underscore or hyphen.</span>
+            <span className="hint">{fr ? '3 à 32 caractères : lettres, chiffres, underscore ou tiret.' : '3–32 characters: letters, digits, underscore or hyphen.'}</span>
           </div>
           <div className="field">
-            <label htmlFor="cp-kind">Discount kind</label>
+            <label htmlFor="cp-kind">{fr ? 'Type de remise' : 'Discount kind'}</label>
             <select id="cp-kind" className="select" value={form.kind} onChange={(e) => set({ kind: e.target.value })}>
-              <option value="percentage">Percentage (%)</option>
-              <option value="fixed_amount">Fixed amount</option>
+              <option value="percentage">{fr ? 'Pourcentage (%)' : 'Percentage (%)'}</option>
+              <option value="fixed_amount">{fr ? 'Montant fixe' : 'Fixed amount'}</option>
             </select>
           </div>
           <div className="field">
-            <label htmlFor="cp-value">{form.kind === 'percentage' ? 'Percent off' : `Amount off (${form.currency || baseCurrency})`}</label>
+            <label htmlFor="cp-value">{form.kind === 'percentage' ? (fr ? 'Remise en %' : 'Percent off') : (fr ? `Remise en (${form.currency || baseCurrency})` : `Amount off (${form.currency || baseCurrency})`)}</label>
             <input id="cp-value" className="input" required type="number" min="0.01" max={form.kind === 'percentage' ? 100 : undefined} step="0.01" value={form.value} onChange={(e) => set({ value: e.target.value })} />
           </div>
           {form.kind === 'fixed_amount' && (
             <div className="field">
-              <label htmlFor="cp-currency">Currency</label>
+              <label htmlFor="cp-currency">{fr ? 'Devise' : 'Currency'}</label>
               <input id="cp-currency" className="input" maxLength={3} value={form.currency || baseCurrency} onChange={(e) => set({ currency: e.target.value.toUpperCase() })} />
             </div>
           )}
           <div className="field">
-            <label htmlFor="cp-applies">Applies to</label>
+            <label htmlFor="cp-applies">{fr ? 'S’applique à' : 'Applies to'}</label>
             <select id="cp-applies" className="select" value={form.applies_to} onChange={(e) => set({ applies_to: e.target.value })}>
-              {COUPON_APPLIES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+              {COUPON_APPLIES.map(([v, l]) => <option key={v} value={v}>{fr ? (APPLIES_FR[v] ?? l) : l}</option>)}
             </select>
           </div>
           <div className="field">
-            <label htmlFor="cp-min">Minimum subtotal ({baseCurrency})</label>
+            <label htmlFor="cp-min">{fr ? `Sous-total minimum (${baseCurrency})` : `Minimum subtotal (${baseCurrency})`}</label>
             <input id="cp-min" className="input" type="number" min="0" step="0.01" value={form.min_subtotal} onChange={(e) => set({ min_subtotal: e.target.value })} />
           </div>
           <div className="field">
-            <label htmlFor="cp-max">Maximum discount ({baseCurrency})</label>
+            <label htmlFor="cp-max">{fr ? `Remise maximale (${baseCurrency})` : `Maximum discount (${baseCurrency})`}</label>
             <input id="cp-max" className="input" type="number" min="0" step="0.01" value={form.max_discount} onChange={(e) => set({ max_discount: e.target.value })} />
           </div>
           <div className="field">
-            <label htmlFor="cp-max-red">Max redemptions</label>
+            <label htmlFor="cp-max-red">{fr ? 'Utilisations max' : 'Max redemptions'}</label>
             <input id="cp-max-red" className="input" type="number" min="1" step="1" value={form.max_redemptions} onChange={(e) => set({ max_redemptions: e.target.value })} />
           </div>
           <div className="field">
-            <label htmlFor="cp-max-cust">Max per customer</label>
+            <label htmlFor="cp-max-cust">{fr ? 'Max par client' : 'Max per customer'}</label>
             <input id="cp-max-cust" className="input" type="number" min="1" step="1" value={form.max_per_customer} onChange={(e) => set({ max_per_customer: e.target.value })} />
           </div>
           <div className="field">
-            <label htmlFor="cp-start">Starts at</label>
+            <label htmlFor="cp-start">{fr ? 'Début' : 'Starts at'}</label>
             <input id="cp-start" className="input" type="datetime-local" value={form.starts_at} onChange={(e) => set({ starts_at: e.target.value })} />
           </div>
           <div className="field">
-            <label htmlFor="cp-end">Ends at</label>
+            <label htmlFor="cp-end">{fr ? 'Fin' : 'Ends at'}</label>
             <input id="cp-end" className="input" type="datetime-local" value={form.ends_at} onChange={(e) => set({ ends_at: e.target.value })} />
           </div>
           <div className="field span-2">
-            <label htmlFor="cp-desc-en">Description — English</label>
+            <label htmlFor="cp-desc-en">{fr ? 'Description — Anglais' : 'Description — English'}</label>
             <input id="cp-desc-en" className="input" maxLength={200} value={form.description_en} onChange={(e) => set({ description_en: e.target.value })} />
           </div>
           <div className="field span-2">
@@ -171,12 +185,12 @@ export function CouponModal({
 
         {form.applies_to === 'product_types' && (
           <>
-            <div className="adm-section-title"><h3>Eligible product types</h3></div>
+            <div className="adm-section-title"><h3>{fr ? 'Types de produits éligibles' : 'Eligible product types'}</h3></div>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px 18px' }}>
               {PRODUCT_TYPES.map(([value, label]) => (
                 <label key={value} className="adm-check" style={{ alignItems: 'center' }}>
                   <input type="checkbox" checked={form.product_types.includes(value)} onChange={() => set({ product_types: toggle(form.product_types, value) })} />
-                  <span>{label}</span>
+                  <span>{fr ? statusLabel(value, lang) : label}</span>
                 </label>
               ))}
             </div>
@@ -185,7 +199,7 @@ export function CouponModal({
 
         {form.applies_to === 'categories' && (
           <>
-            <div className="adm-section-title"><h3>Eligible categories</h3></div>
+            <div className="adm-section-title"><h3>{fr ? 'Catégories éligibles' : 'Eligible categories'}</h3></div>
             {categories.length ? (
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px 18px' }}>
                 {categories.map((c) => (
@@ -196,14 +210,14 @@ export function CouponModal({
                 ))}
               </div>
             ) : (
-              <p className="modal-note">No categories exist yet. Create them from Products → Categories.</p>
+              <p className="modal-note">{fr ? 'Aucune catégorie pour l’instant. Créez-les depuis Produits → Catégories.' : 'No categories exist yet. Create them from Products → Categories.'}</p>
             )}
           </>
         )}
 
         {form.applies_to === 'products' && (
           <>
-            <div className="adm-section-title"><h3>Eligible products</h3></div>
+            <div className="adm-section-title"><h3>{fr ? 'Produits éligibles' : 'Eligible products'}</h3></div>
             {products.length ? (
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: '8px 16px', maxHeight: 220, overflowY: 'auto' }}>
                 {products.map((p) => (
@@ -214,18 +228,20 @@ export function CouponModal({
                 ))}
               </div>
             ) : (
-              <p className="modal-note">No products exist yet.</p>
+              <p className="modal-note">{fr ? 'Aucun produit pour l’instant.' : 'No products exist yet.'}</p>
             )}
           </>
         )}
 
-        <div className="adm-section-title"><h3>Behaviour</h3></div>
+        <div className="adm-section-title"><h3>{fr ? 'Comportement' : 'Behaviour'}</h3></div>
         <div style={{ display: 'grid', gap: 12 }}>
-          <Switch checked={form.active} onChange={(v) => set({ active: v })} label="Active" />
-          <Switch checked={form.stackable_with_tiers} onChange={(v) => set({ stackable_with_tiers: v })} label="Stacks with volume tiers" />
-          <Switch checked={form.first_order_only} onChange={(v) => set({ first_order_only: v })} label="First order only" />
+          <Switch checked={form.active} onChange={(v) => set({ active: v })} label={fr ? 'Actif' : 'Active'} />
+          <Switch checked={form.stackable_with_tiers} onChange={(v) => set({ stackable_with_tiers: v })} label={fr ? 'Cumulable avec les paliers de volume' : 'Stacks with volume tiers'} />
+          <Switch checked={form.first_order_only} onChange={(v) => set({ first_order_only: v })} label={fr ? 'Première commande uniquement' : 'First order only'} />
         </div>
-        <p className="modal-note">When targeting product types, categories or products, eligible lines are matched at cart level. Fixed-amount coupons only apply in their currency.</p>
+        <p className="modal-note">{fr
+          ? 'Sur les types de produits, catégories ou produits ciblés, les lignes éligibles sont appariées au niveau du panier. Les coupons à montant fixe ne s’appliquent que dans leur devise.'
+          : 'When targeting product types, categories or products, eligible lines are matched at cart level. Fixed-amount coupons only apply in their currency.'}</p>
       </form>
     </Modal>
   );

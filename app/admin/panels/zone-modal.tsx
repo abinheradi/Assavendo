@@ -1,6 +1,7 @@
 'use client';
 
 import { Save } from 'lucide-react';
+import type { AdminLang } from '../i18n';
 import type { Row } from '../types';
 import { Alert, Btn, Modal, Switch } from '../ui';
 
@@ -24,6 +25,7 @@ export function blankZone(supplierId: string): ZoneForm {
 }
 
 export function ZoneModal({
+  lang,
   form,
   setForm,
   suppliers,
@@ -32,6 +34,7 @@ export function ZoneModal({
   onClose,
   onSave,
 }: {
+  lang: AdminLang;
   form: ZoneForm;
   setForm: (f: ZoneForm) => void;
   suppliers: Row[];
@@ -40,6 +43,7 @@ export function ZoneModal({
   onClose: () => void;
   onSave: (e: React.FormEvent) => void;
 }) {
+  const fr = lang === 'fr';
   const set = (patch: Partial<ZoneForm>) => setForm({ ...form, ...patch });
   const activeSuppliers = suppliers.filter((s) => s.status === 'active');
   const countries = form.country_codes.split(/[\s,]+/).map((c) => c.trim().toUpperCase()).filter(Boolean);
@@ -50,16 +54,18 @@ export function ZoneModal({
 
   return (
     <Modal
-      eyebrow="Delivery rule"
-      title={form.id ? 'Edit shipping zone' : 'Add shipping zone'}
-      desc="A supplier-specific price and delivery window for a set of destination countries."
+      eyebrow={fr ? 'Règle de livraison' : 'Delivery rule'}
+      title={form.id ? (fr ? 'Modifier la zone de livraison' : 'Edit shipping zone') : (fr ? 'Ajouter une zone de livraison' : 'Add shipping zone')}
+      desc={fr
+        ? 'Un prix et un délai de livraison spécifiques à un fournisseur pour un ensemble de pays de destination.'
+        : 'A supplier-specific price and delivery window for a set of destination countries.'}
       onClose={onClose}
       size="sm"
       footer={
         <>
-          <Btn variant="secondary" onClick={onClose}>Cancel</Btn>
+          <Btn variant="secondary" onClick={onClose}>{fr ? 'Annuler' : 'Cancel'}</Btn>
           <Btn variant="primary" icon={<Save size={15} aria-hidden="true" />} loading={busy} onClick={(e) => onSave(e as unknown as React.FormEvent)}>
-            {busy ? 'Saving…' : 'Save shipping rule'}
+            {busy ? (fr ? 'Enregistrement…' : 'Saving…') : (fr ? 'Enregistrer la règle' : 'Save shipping rule')}
           </Btn>
         </>
       }
@@ -67,43 +73,43 @@ export function ZoneModal({
       <form onSubmit={onSave}>
         <div style={{ display: 'grid', gap: 14 }}>
           <div className="field">
-            <label htmlFor="zm-name">Zone name</label>
+            <label htmlFor="zm-name">{fr ? 'Nom de la zone' : 'Zone name'}</label>
             <input id="zm-name" className="input" required minLength={2} maxLength={120} value={form.name} onChange={(e) => set({ name: e.target.value })} />
           </div>
           <div className="field">
-            <label htmlFor="zm-supplier">Fulfilment supplier</label>
+            <label htmlFor="zm-supplier">{fr ? 'Fournisseur d’expédition' : 'Fulfilment supplier'}</label>
             <select id="zm-supplier" className="select" required value={form.supplier_id} onChange={(e) => set({ supplier_id: e.target.value })}>
-              <option value="">Choose a supplier</option>
+              <option value="">{fr ? 'Choisir un fournisseur' : 'Choose a supplier'}</option>
               {activeSuppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
             </select>
-            {activeSuppliers.length === 0 && <span className="hint">Add and activate a supplier first.</span>}
+            {activeSuppliers.length === 0 && <span className="hint">{fr ? 'Ajoutez et activez d’abord un fournisseur.' : 'Add and activate a supplier first.'}</span>}
           </div>
           <div className="field">
-            <label htmlFor="zm-countries">Destination ISO country codes</label>
+            <label htmlFor="zm-countries">{fr ? 'Codes pays ISO de destination' : 'Destination ISO country codes'}</label>
             <input id="zm-countries" className="input" required placeholder="FR, BE, DE" value={form.country_codes} onChange={(e) => set({ country_codes: e.target.value.toUpperCase() })} />
-            <span className="hint">Comma-separated; one rule should cover only countries with the same charge and delivery time.</span>
-            {badCountries.length > 0 && <span className="err">Invalid codes: {badCountries.join(', ')}</span>}
+            <span className="hint">{fr ? 'Séparés par des virgules ; une règle ne doit couvrir que des pays ayant le même tarif et le même délai.' : 'Comma-separated; one rule should cover only countries with the same charge and delivery time.'}</span>
+            {badCountries.length > 0 && <span className="err">{fr ? 'Codes invalides : ' : 'Invalid codes: '}{badCountries.join(', ')}</span>}
           </div>
           <div className="adm-form-grid">
             <div className="field">
-              <label htmlFor="zm-amount">Shipping fee ({baseCurrency})</label>
+              <label htmlFor="zm-amount">{fr ? `Frais de port (${baseCurrency})` : `Shipping fee (${baseCurrency})`}</label>
               <input id="zm-amount" className="input" required type="number" min="0" step="0.01" value={form.amount} onChange={(e) => set({ amount: e.target.value })} />
             </div>
             <div className="field">
-              <label htmlFor="zm-free">Free shipping from ({baseCurrency})</label>
-              <input id="zm-free" className="input" type="number" min="0" step="0.01" value={form.free_shipping_threshold} onChange={(e) => set({ free_shipping_threshold: e.target.value })} placeholder="Never" />
+              <label htmlFor="zm-free">{fr ? `Port gratuit dès (${baseCurrency})` : `Free shipping from (${baseCurrency})`}</label>
+              <input id="zm-free" className="input" type="number" min="0" step="0.01" value={form.free_shipping_threshold} onChange={(e) => set({ free_shipping_threshold: e.target.value })} placeholder={fr ? 'Jamais' : 'Never'} />
             </div>
             <div className="field">
-              <label htmlFor="zm-min">Minimum business days</label>
+              <label htmlFor="zm-min">{fr ? 'Délai minimum (jours ouvrés)' : 'Minimum business days'}</label>
               <input id="zm-min" className="input" required type="number" min="0" max="365" step="1" value={form.min_delivery_days} onChange={(e) => set({ min_delivery_days: e.target.value })} />
             </div>
             <div className="field">
-              <label htmlFor="zm-max">Maximum business days</label>
+              <label htmlFor="zm-max">{fr ? 'Délai maximum (jours ouvrés)' : 'Maximum business days'}</label>
               <input id="zm-max" className="input" required type="number" min="0" max="365" step="1" value={form.max_delivery_days} onChange={(e) => set({ max_delivery_days: e.target.value })} />
             </div>
           </div>
-          {rangeInvalid && <Alert kind="error">Maximum business days cannot be less than the minimum.</Alert>}
-          <Switch checked={form.active} onChange={(v) => set({ active: v })} label="Activate this shipping rule" />
+          {rangeInvalid && <Alert kind="error">{fr ? 'Le délai maximum ne peut pas être inférieur au minimum.' : 'Maximum business days cannot be less than the minimum.'}</Alert>}
+          <Switch checked={form.active} onChange={(v) => set({ active: v })} label={fr ? 'Activer cette règle de livraison' : 'Activate this shipping rule'} />
         </div>
       </form>
     </Modal>
