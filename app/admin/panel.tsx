@@ -6,7 +6,7 @@ import { formatMoney, majorToMinor, minorToMajor } from '../../lib/money';
 import {
   ArrowLeft, ArrowRight, Check, ChevronRight, ClipboardList, Globe2, Inbox, LayoutDashboard, LockKeyhole, LogOut, Mail,
   Menu, Package, PackageCheck, Plus, RefreshCw, Save, Search, Settings, ShieldAlert, ShieldCheck, Ticket, TrendingUp, Truck,
-  Users, X, Languages,
+  Users, X, Languages, BrainCircuit,
 } from 'lucide-react';
 import {
   DEFAULT_SETTINGS, FULFILLMENT_STATUSES, MESSAGE_STATUSES, ORDER_STATUSES,
@@ -29,6 +29,7 @@ import { FulfillmentModal, type FulfillmentForm } from './panels/fulfillment-mod
 import { SettingsPanel } from './panels/settings';
 import { MessagesPanel } from './panels/messages';
 import { CustomersPanel } from './panels/customers';
+import { AiPanel } from './panels/ai';
 import { type AdminLang, persistAdminLang, readStoredAdminLang } from './i18n';
 import { statusLabel } from './labels';
 
@@ -52,6 +53,7 @@ function navGroups(lang: AdminLang): Array<{ label: string; items: Array<[TabId,
       items: [
         ['coupons', fr ? 'Codes promo' : 'Coupons', Ticket],
         ['customers', fr ? 'Clients' : 'Customers', Users],
+        ['ai', fr ? 'Automatisation IA' : 'AI automation', BrainCircuit],
       ],
     },
     {
@@ -81,6 +83,7 @@ function tabMeta(lang: AdminLang): Record<TabId, { eyebrow: string; title: strin
       messages: { eyebrow: 'Demandes de contact diagnostic', title: 'Messages', lede: 'Demandes envoyées depuis les pages de problèmes, les résultats de tests et la page de contact. Chacune porte le problème ou l’outil qui l’a déclenchée.' },
       coupons: { eyebrow: 'Promotions', title: 'Codes promo', lede: 'Remises en pourcentage ou montant fixe, limitées à des produits, catégories ou types de produits.' },
       customers: { eyebrow: 'Répertoire clients', title: 'Clients', lede: 'Profils enregistrés et acheteurs invités, avec nombre de commandes et revenus confirmés.' },
+      ai: { eyebrow: 'IA & automatisation', title: 'Automatisation IA', lede: 'Vos comptes IA travaillent ensemble : le fournisseur prêt est utilisé, et en cas de panne ou de crédit épuisé un autre prend le relais. Recherche de produits selon vos fournisseurs et brouillons à relire.' },
       suppliers: { eyebrow: 'Réseau de partenaires', title: 'Fournisseurs', lede: 'Enregistrer les fournisseurs et les régions qu’ils peuvent livrer.' },
       fulfillment: { eyebrow: 'Opérations de dropshipping', title: 'Préparation fournisseur', lede: 'Les articles physiques payés sont regroupés en tâches fournisseur ; mettez à jour les références et le suivi au fil de l’eau.' },
       shipping: { eyebrow: 'Politiques d’expédition', title: 'Zones de livraison', lede: 'Définir un prix et un délai de livraison par fournisseur et par zone de destination.' },
@@ -95,6 +98,7 @@ function tabMeta(lang: AdminLang): Record<TabId, { eyebrow: string; title: strin
     messages: { eyebrow: 'Diagnostic contact requests', title: 'Messages', lede: 'Requests sent from the problem pages, the test results and the contact page. Each one carries the problem or the tool that triggered it.' },
     coupons: { eyebrow: 'Promotions', title: 'Coupons', lede: 'Percentage or fixed-amount discounts, scoped to products, categories or product types.' },
     customers: { eyebrow: 'Customer directory', title: 'Customers', lede: 'Registered profiles and guest buyers, with order counts and confirmed revenue.' },
+    ai: { eyebrow: 'AI & automation', title: 'AI automation', lede: 'Your AI accounts work together: the ready provider is used and, on failure or exhausted credit, another takes over. Product research per supplier with drafts to review.' },
     suppliers: { eyebrow: 'Partner network', title: 'Suppliers', lede: 'Record suppliers and the regions they can fulfil to.' },
     fulfillment: { eyebrow: 'Drop-ship operations', title: 'Supplier fulfilment', lede: 'Paid physical order items are grouped into supplier jobs; update references and tracking as they progress.' },
     shipping: { eyebrow: 'Fulfilment policies', title: 'Shipping zones', lede: 'Set a supplier-specific price and delivery window for each destination zone.' },
@@ -1274,6 +1278,10 @@ export default function AdminConsole() {
 
               {tab === 'customers' && (
                 <CustomersPanel lang={lang} customers={data.customers || []} baseCurrency={settings.base_currency} onOpenOrders={() => selectTab('orders')} />
+              )}
+
+              {tab === 'ai' && (
+                <AiPanel lang={lang} onOpenProducts={() => selectTab('products')} />
               )}
 
               {tab === 'suppliers' && (
