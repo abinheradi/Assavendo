@@ -6,7 +6,7 @@ import { formatMoney, majorToMinor, minorToMajor } from '../../lib/money';
 import {
   ArrowLeft, ArrowRight, Check, ChevronRight, ClipboardList, Globe2, Inbox, LayoutDashboard, LockKeyhole, LogOut, Mail,
   Menu, Package, PackageCheck, Plus, RefreshCw, Save, Search, Settings, ShieldAlert, ShieldCheck, Ticket, TrendingUp, Truck,
-  Users, X,
+  Users, X, Languages,
 } from 'lucide-react';
 import {
   DEFAULT_SETTINGS, FULFILLMENT_STATUSES, MESSAGE_STATUSES, ORDER_STATUSES,
@@ -29,54 +29,78 @@ import { FulfillmentModal, type FulfillmentForm } from './panels/fulfillment-mod
 import { SettingsPanel } from './panels/settings';
 import { MessagesPanel } from './panels/messages';
 import { CustomersPanel } from './panels/customers';
+import { type AdminLang, persistAdminLang, readStoredAdminLang } from './i18n';
 
-const NAV_GROUPS: Array<{ label: string; items: Array<[TabId, string, typeof LayoutDashboard]> }> = [
-  {
-    label: 'Store',
-    items: [
-      ['overview', 'Overview', LayoutDashboard],
-      ['orders', 'Orders', ClipboardList],
-      ['products', 'Products', Package],
-      ['messages', 'Messages', Inbox],
-    ],
-  },
-  {
-    label: 'Growth',
-    items: [
-      ['coupons', 'Coupons', Ticket],
-      ['customers', 'Customers', Users],
-    ],
-  },
-  {
-    label: 'Operations',
-    items: [
-      ['suppliers', 'Suppliers', Truck],
-      ['shipping', 'Shipping zones', PackageCheck],
-      ['fulfillment', 'Fulfilment', Truck],
-    ],
-  },
-  {
-    label: 'Configuration',
-    items: [
-      ['settings', 'Store settings', Settings],
-      ['security', 'Security', ShieldCheck],
-    ],
-  },
-];
+/* Sidebar navigation and page-head metadata are localized together so the
+   sidebar, the topbar title and the page head never disagree on language.
+   Table bodies, filters and modals remain English (see PR notes). */
+function navGroups(lang: AdminLang): Array<{ label: string; items: Array<[TabId, string, typeof LayoutDashboard]> }> {
+  const fr = lang === 'fr';
+  return [
+    {
+      label: fr ? 'Boutique' : 'Store',
+      items: [
+        ['overview', fr ? 'Aperçu' : 'Overview', LayoutDashboard],
+        ['orders', fr ? 'Commandes' : 'Orders', ClipboardList],
+        ['products', fr ? 'Produits' : 'Products', Package],
+        ['messages', fr ? 'Messages' : 'Messages', Inbox],
+      ],
+    },
+    {
+      label: fr ? 'Croissance' : 'Growth',
+      items: [
+        ['coupons', fr ? 'Codes promo' : 'Coupons', Ticket],
+        ['customers', fr ? 'Clients' : 'Customers', Users],
+      ],
+    },
+    {
+      label: fr ? 'Opérations' : 'Operations',
+      items: [
+        ['suppliers', fr ? 'Fournisseurs' : 'Suppliers', Truck],
+        ['shipping', fr ? 'Zones de livraison' : 'Shipping zones', PackageCheck],
+        ['fulfillment', fr ? 'Expéditions' : 'Fulfilment', Truck],
+      ],
+    },
+    {
+      label: fr ? 'Configuration' : 'Configuration',
+      items: [
+        ['settings', fr ? 'Réglages' : 'Store settings', Settings],
+        ['security', fr ? 'Sécurité' : 'Security', ShieldCheck],
+      ],
+    },
+  ];
+}
 
-const TAB_META: Record<TabId, { eyebrow: string; title: string; lede: string }> = {
-  overview: { eyebrow: 'Store overview', title: 'Your store, at a glance.', lede: 'Live figures from verified orders and the catalogue.' },
-  products: { eyebrow: 'Catalogue management', title: 'Products', lede: 'Create and manage bilingual products, services and digital goods.' },
-  orders: { eyebrow: 'Orders & customer care', title: 'Orders', lede: 'Payment, fulfilment and order statuses are tracked separately. Paid orders come from verified Stripe webhooks.' },
-  messages: { eyebrow: 'Diagnostic contact requests', title: 'Messages', lede: 'Requests sent from the problem pages, the test results and the contact page. Each one carries the problem or the tool that triggered it.' },
-  coupons: { eyebrow: 'Promotions', title: 'Coupons', lede: 'Percentage or fixed-amount discounts, scoped to products, categories or product types.' },
-  customers: { eyebrow: 'Customer directory', title: 'Customers', lede: 'Registered profiles and guest buyers, with order counts and confirmed revenue.' },
-  suppliers: { eyebrow: 'Partner network', title: 'Suppliers', lede: 'Record suppliers and the regions they can fulfil to.' },
-  fulfillment: { eyebrow: 'Drop-ship operations', title: 'Supplier fulfilment', lede: 'Paid physical order items are grouped into supplier jobs; update references and tracking as they progress.' },
-  shipping: { eyebrow: 'Fulfilment policies', title: 'Shipping zones', lede: 'Set a supplier-specific price and delivery window for each destination zone.' },
-  settings: { eyebrow: 'Business rules', title: 'Store settings', lede: 'Foundational defaults for pricing, display, checkout, tax and fulfilment.' },
-  security: { eyebrow: 'Account protection', title: 'Security check', lede: 'Administrator access requires a verified time-based authenticator (TOTP).' },
-};
+function tabMeta(lang: AdminLang): Record<TabId, { eyebrow: string; title: string; lede: string }> {
+  if (lang === 'fr') {
+    return {
+      overview: { eyebrow: 'Vue d’ensemble', title: 'Votre boutique en un coup d’œil.', lede: 'Chiffres en direct issus des commandes vérifiées et du catalogue.' },
+      products: { eyebrow: 'Gestion du catalogue', title: 'Produits', lede: 'Créer et gérer des produits, services et biens numériques bilingues.' },
+      orders: { eyebrow: 'Commandes & service client', title: 'Commandes', lede: 'Paiement, expédition et statuts de commande suivis séparément. Les commandes payées proviennent des webhooks Stripe vérifiés.' },
+      messages: { eyebrow: 'Demandes de contact diagnostic', title: 'Messages', lede: 'Demandes envoyées depuis les pages de problèmes, les résultats de tests et la page de contact. Chacune porte le problème ou l’outil qui l’a déclenchée.' },
+      coupons: { eyebrow: 'Promotions', title: 'Codes promo', lede: 'Remises en pourcentage ou montant fixe, limitées à des produits, catégories ou types de produits.' },
+      customers: { eyebrow: 'Répertoire clients', title: 'Clients', lede: 'Profils enregistrés et acheteurs invités, avec nombre de commandes et revenus confirmés.' },
+      suppliers: { eyebrow: 'Réseau de partenaires', title: 'Fournisseurs', lede: 'Enregistrer les fournisseurs et les régions qu’ils peuvent livrer.' },
+      fulfillment: { eyebrow: 'Opérations de dropshipping', title: 'Préparation fournisseur', lede: 'Les articles physiques payés sont regroupés en tâches fournisseur ; mettez à jour les références et le suivi au fil de l’eau.' },
+      shipping: { eyebrow: 'Politiques d’expédition', title: 'Zones de livraison', lede: 'Définir un prix et un délai de livraison par fournisseur et par zone de destination.' },
+      settings: { eyebrow: 'Règles commerciales', title: 'Réglages de la boutique', lede: 'Valeurs par défaut pour les prix, l’affichage, le paiement, la taxe et l’expédition.' },
+      security: { eyebrow: 'Protection du compte', title: 'Vérification de sécurité', lede: 'L’accès administrateur exige un authentifieur temporel (TOTP) vérifié.' },
+    };
+  }
+  return {
+    overview: { eyebrow: 'Store overview', title: 'Your store, at a glance.', lede: 'Live figures from verified orders and the catalogue.' },
+    products: { eyebrow: 'Catalogue management', title: 'Products', lede: 'Create and manage bilingual products, services and digital goods.' },
+    orders: { eyebrow: 'Orders & customer care', title: 'Orders', lede: 'Payment, fulfilment and order statuses are tracked separately. Paid orders come from verified Stripe webhooks.' },
+    messages: { eyebrow: 'Diagnostic contact requests', title: 'Messages', lede: 'Requests sent from the problem pages, the test results and the contact page. Each one carries the problem or the tool that triggered it.' },
+    coupons: { eyebrow: 'Promotions', title: 'Coupons', lede: 'Percentage or fixed-amount discounts, scoped to products, categories or product types.' },
+    customers: { eyebrow: 'Customer directory', title: 'Customers', lede: 'Registered profiles and guest buyers, with order counts and confirmed revenue.' },
+    suppliers: { eyebrow: 'Partner network', title: 'Suppliers', lede: 'Record suppliers and the regions they can fulfil to.' },
+    fulfillment: { eyebrow: 'Drop-ship operations', title: 'Supplier fulfilment', lede: 'Paid physical order items are grouped into supplier jobs; update references and tracking as they progress.' },
+    shipping: { eyebrow: 'Fulfilment policies', title: 'Shipping zones', lede: 'Set a supplier-specific price and delivery window for each destination zone.' },
+    settings: { eyebrow: 'Business rules', title: 'Store settings', lede: 'Foundational defaults for pricing, display, checkout, tax and fulfilment.' },
+    security: { eyebrow: 'Account protection', title: 'Security check', lede: 'Administrator access requires a verified time-based authenticator (TOTP).' },
+  };
+}
 
 export default function AdminConsole() {
   const supabase = useMemo(() => {
@@ -102,6 +126,14 @@ export default function AdminConsole() {
      without it the login form would re-render as if nothing happened. */
   const [mfaPending, setMfaPending] = useState(false);
   const [tab, setTab] = useState<TabId>('overview');
+  /* Admin interface language. Starts as 'en' so hydration matches the
+     prerendered shell, then applies the stored/cookie preference. */
+  const [lang, setLangState] = useState<AdminLang>('en');
+  useEffect(() => { setLangState(readStoredAdminLang()); }, []);
+  const setLang = useCallback((next: AdminLang) => {
+    setLangState(next);
+    persistAdminLang(next);
+  }, []);
   const [query, setQuery] = useState('');
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
@@ -930,7 +962,7 @@ export default function AdminConsole() {
     );
   }
 
-  const meta = TAB_META[tab];
+  const meta = tabMeta(lang)[tab];
   const paidOrders = (data.orders ?? []) as OrderRow[];
   const pendingFulfilment = paidOrders.filter((o) => o.payment_status === 'paid' && (o.fulfillment_status === 'unfulfilled' || o.fulfillment_status === 'partial')).length;
   const newMessages = requests.filter((r) => r.status === 'new').length;
@@ -947,7 +979,7 @@ export default function AdminConsole() {
                 <X size={20} />
               </button>
             </div>
-            {NAV_GROUPS.map((group) => (
+            {navGroups(lang).map((group) => (
               <div key={group.label}>
                 <div className="adm-nav-group-title">{group.label}</div>
                 <nav className="adm-nav-group" aria-label={group.label}>
@@ -997,7 +1029,18 @@ export default function AdminConsole() {
                 <span>{meta.eyebrow}</span>
               </div>
               <div className="adm-top-actions">
-                <span className="adm-live"><i aria-hidden="true" /> Store workspace</span>
+                <span className="adm-live"><i aria-hidden="true" /> {lang === 'fr' ? 'Espace boutique' : 'Store workspace'}</span>
+                <button
+                  type="button"
+                  className="adm-top-btn"
+                  style={{ width: 'auto', padding: '0 10px', gap: 6 }}
+                  onClick={() => setLang(lang === 'fr' ? 'en' : 'fr')}
+                  aria-label={lang === 'fr' ? 'Passer l’interface en anglais' : 'Switch the interface to French'}
+                  title={lang === 'fr' ? 'English' : 'Français'}
+                >
+                  <Languages size={16} aria-hidden="true" />
+                  <span style={{ fontSize: 12, fontWeight: 700, letterSpacing: '.04em' }}>{lang.toUpperCase()}</span>
+                </button>
                 <button type="button" className="adm-top-btn" onClick={() => void reload()} aria-label="Refresh dashboard" title="Refresh dashboard">
                   <RefreshCw size={17} className={loading ? 'spin' : ''} />
                 </button>
@@ -1020,6 +1063,7 @@ export default function AdminConsole() {
 
               {tab === 'overview' && (
                 <OverviewTab
+                  lang={lang}
                   data={data}
                   requests={requests}
                   baseCurrency={settings.base_currency}
@@ -1041,8 +1085,8 @@ export default function AdminConsole() {
                       <p>{meta.lede}</p>
                     </div>
                     <div className="adm-head-actions">
-                      <Btn variant="secondary" icon={<Settings size={15} aria-hidden="true" />} onClick={() => setCategoryOpen(true)}>Categories</Btn>
-                      <Btn variant="accent" icon={<Plus size={16} aria-hidden="true" />} onClick={() => setProduct(blankProduct(settings.base_currency))}>Add product</Btn>
+                      <Btn variant="secondary" icon={<Settings size={15} aria-hidden="true" />} onClick={() => setCategoryOpen(true)}>{lang === 'fr' ? 'Catégories' : 'Categories'}</Btn>
+                      <Btn variant="accent" icon={<Plus size={16} aria-hidden="true" />} onClick={() => setProduct(blankProduct(settings.base_currency))}>{lang === 'fr' ? 'Ajouter un produit' : 'Add product'}</Btn>
                     </div>
                   </div>
                   <div className="adm-toolbar">
@@ -1101,7 +1145,7 @@ export default function AdminConsole() {
                 <>
                   <div className="adm-head">
                     <div><div className="adm-eyebrow">{meta.eyebrow}</div><h1>{meta.title}</h1><p>{meta.lede}</p></div>
-                    <div className="adm-head-actions"><Btn variant="secondary" icon={<RefreshCw size={15} aria-hidden="true" />} onClick={() => void reload()} loading={loading}>Refresh</Btn></div>
+                    <div className="adm-head-actions"><Btn variant="secondary" icon={<RefreshCw size={15} aria-hidden="true" />} onClick={() => void reload()} loading={loading}>{lang === 'fr' ? 'Actualiser' : 'Refresh'}</Btn></div>
                   </div>
                   <OrdersSection
                     orders={paidOrders}
@@ -1114,6 +1158,7 @@ export default function AdminConsole() {
 
               {tab === 'messages' && (
                 <MessagesPanel
+                  lang={lang}
                   requests={requests}
                   onUpdate={updateMessageAndReload}
                   onDelete={deleteMessage}
@@ -1124,7 +1169,7 @@ export default function AdminConsole() {
                 <>
                   <div className="adm-head">
                     <div><div className="adm-eyebrow">{meta.eyebrow}</div><h1>{meta.title}</h1><p>{meta.lede}</p></div>
-                    <div className="adm-head-actions"><Btn variant="accent" icon={<Plus size={16} aria-hidden="true" />} onClick={() => setCouponOpen(blankCoupon(settings.base_currency))}>Add coupon</Btn></div>
+                    <div className="adm-head-actions"><Btn variant="accent" icon={<Plus size={16} aria-hidden="true" />} onClick={() => setCouponOpen(blankCoupon(settings.base_currency))}>{lang === 'fr' ? 'Ajouter un code promo' : 'Add coupon'}</Btn></div>
                   </div>
                   <div className="adm-table-wrap">
                     <table className="adm-table">
@@ -1156,14 +1201,14 @@ export default function AdminConsole() {
               )}
 
               {tab === 'customers' && (
-                <CustomersPanel customers={data.customers || []} baseCurrency={settings.base_currency} onOpenOrders={() => selectTab('orders')} />
+                <CustomersPanel lang={lang} customers={data.customers || []} baseCurrency={settings.base_currency} onOpenOrders={() => selectTab('orders')} />
               )}
 
               {tab === 'suppliers' && (
                 <>
                   <div className="adm-head">
                     <div><div className="adm-eyebrow">{meta.eyebrow}</div><h1>{meta.title}</h1><p>{meta.lede}</p></div>
-                    <div className="adm-head-actions"><Btn variant="accent" icon={<Plus size={16} aria-hidden="true" />} onClick={() => setSupplierOpen(blankSupplier())}>Add supplier</Btn></div>
+                    <div className="adm-head-actions"><Btn variant="accent" icon={<Plus size={16} aria-hidden="true" />} onClick={() => setSupplierOpen(blankSupplier())}>{lang === 'fr' ? 'Ajouter un fournisseur' : 'Add supplier'}</Btn></div>
                   </div>
                   <div className="adm-table-wrap">
                     <table className="adm-table">
@@ -1197,10 +1242,12 @@ export default function AdminConsole() {
                 <>
                   <div className="adm-head">
                     <div><div className="adm-eyebrow">{meta.eyebrow}</div><h1>{meta.title}</h1><p>{meta.lede}</p></div>
-                    <div className="adm-head-actions"><Btn variant="secondary" icon={<RefreshCw size={15} aria-hidden="true" />} onClick={() => void reload()} loading={loading}>Refresh</Btn></div>
+                    <div className="adm-head-actions"><Btn variant="secondary" icon={<RefreshCw size={15} aria-hidden="true" />} onClick={() => void reload()} loading={loading}>{lang === 'fr' ? 'Actualiser' : 'Refresh'}</Btn></div>
                   </div>
                   <div style={{ marginBottom: 14 }}>
-                    <Alert kind="warn">This queue creates an auditable hand-off. Automatic submission to supplier APIs is not enabled until a supplier adapter and credentials are verified.</Alert>
+                    <Alert kind="warn">{lang === 'fr'
+                      ? 'Cette file crée une transmission traçable. La soumission automatique aux API fournisseurs n’est pas activée tant qu’un adaptateur fournisseur et ses identifiants ne sont pas vérifiés.'
+                      : 'This queue creates an auditable hand-off. Automatic submission to supplier APIs is not enabled until a supplier adapter and credentials are verified.'}</Alert>
                   </div>
                   <div className="adm-table-wrap">
                     <table className="adm-table">
@@ -1238,12 +1285,14 @@ export default function AdminConsole() {
                         disabled={!data.suppliers.some((s: any) => s.status === 'active')}
                         onClick={() => setZoneOpen(blankZone(data.suppliers.find((s: any) => s.status === 'active')?.id || ''))}
                       >
-                        Add zone
+                        {lang === 'fr' ? 'Ajouter une zone' : 'Add zone'}
                       </Btn>
                     </div>
                   </div>
                   <div style={{ marginBottom: 14 }}>
-                    <Alert kind="info">Rules are stored in the accounting currency ({settings.base_currency}). Countries without an active matching rule are rejected at physical checkout.</Alert>
+                    <Alert kind="info">{lang === 'fr'
+                      ? `Les règles sont enregistrées dans la devise comptable (${settings.base_currency}). Les pays sans règle active correspondante sont refusés au paiement des produits physiques.`
+                      : `Rules are stored in the accounting currency (${settings.base_currency}). Countries without an active matching rule are rejected at physical checkout.`}</Alert>
                   </div>
                   <div className="adm-table-wrap">
                     <table className="adm-table">
@@ -1285,6 +1334,7 @@ export default function AdminConsole() {
 
               {tab === 'settings' && (
                 <SettingsPanel
+                  lang={lang}
                   settings={settings}
                   dirtyKeys={dirtyKeys}
                   lastUpdate={lastSettingsUpdate(data.settings)}
@@ -1299,6 +1349,7 @@ export default function AdminConsole() {
 
               {tab === 'security' && (
                 <SecurityTab
+                  lang={lang}
                   data={data}
                   totp={totp}
                   otp={otp}
@@ -1419,6 +1470,7 @@ export default function AdminConsole() {
 /* ========================================================================== */
 
 function OverviewTab({
+  lang,
   data,
   requests,
   baseCurrency,
@@ -1428,6 +1480,7 @@ function OverviewTab({
   onGo,
   dirty,
 }: {
+  lang: AdminLang;
   data: DashboardData;
   requests: MessageRow[];
   baseCurrency: string;
@@ -1465,13 +1518,13 @@ function OverviewTab({
     <>
       <div className="adm-head">
         <div>
-          <div className="adm-eyebrow">Store overview</div>
-          <h1>Your store, at a glance.</h1>
-          <p>Live figures from verified orders and the catalogue.</p>
+          <div className="adm-eyebrow">{lang === 'fr' ? 'Vue d’ensemble' : 'Store overview'}</div>
+          <h1>{lang === 'fr' ? 'Votre boutique en un coup d’œil.' : 'Your store, at a glance.'}</h1>
+          <p>{lang === 'fr' ? 'Chiffres en direct issus des commandes vérifiées et du catalogue.' : 'Live figures from verified orders and the catalogue.'}</p>
         </div>
         <div className="adm-head-actions">
-          <Btn variant="secondary" icon={<RefreshCw size={15} aria-hidden="true" />} onClick={onRefresh}>Refresh</Btn>
-          <Btn variant="accent" icon={<Plus size={16} aria-hidden="true" />} onClick={onAddProduct}>Add product</Btn>
+          <Btn variant="secondary" icon={<RefreshCw size={15} aria-hidden="true" />} onClick={onRefresh}>{lang === 'fr' ? 'Actualiser' : 'Refresh'}</Btn>
+          <Btn variant="accent" icon={<Plus size={16} aria-hidden="true" />} onClick={onAddProduct}>{lang === 'fr' ? 'Ajouter un produit' : 'Add product'}</Btn>
         </div>
       </div>
 
@@ -1706,6 +1759,7 @@ function OrdersSection({
 /* ========================================================================== */
 
 function SecurityTab({
+  lang,
   data,
   totp,
   otp,
@@ -1714,6 +1768,7 @@ function SecurityTab({
   onVerify,
   onOpenAudit,
 }: {
+  lang: AdminLang;
   data: DashboardData;
   totp: { qr: string; secret: string } | null;
   otp: string;
@@ -1725,8 +1780,8 @@ function SecurityTab({
   return (
     <>
       <div className="adm-head">
-        <div><div className="adm-eyebrow">Account protection</div><h1>Security check</h1><p>Administrator access requires a verified time-based authenticator (TOTP).</p></div>
-        <div className="adm-head-actions"><Btn variant="secondary" icon={<ClipboardList size={15} aria-hidden="true" />} onClick={onOpenAudit}>Audit log</Btn></div>
+        <div><div className="adm-eyebrow">{lang === 'fr' ? 'Protection du compte' : 'Account protection'}</div><h1>{lang === 'fr' ? 'Vérification de sécurité' : 'Security check'}</h1><p>{lang === 'fr' ? 'L’accès administrateur exige un authentifieur temporel (TOTP) vérifié.' : 'Administrator access requires a verified time-based authenticator (TOTP).'}</p></div>
+        <div className="adm-head-actions"><Btn variant="secondary" icon={<ClipboardList size={15} aria-hidden="true" />} onClick={onOpenAudit}>{lang === 'fr' ? 'Journal d’audit' : 'Audit log'}</Btn></div>
       </div>
       <div className="adm-grid-2">
         <section className="adm-card adm-card-pad" style={{ textAlign: 'center' }}>
