@@ -2,13 +2,13 @@
    and state transitions (success / failure / test / manual reset). Server-only. */
 
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { decryptSecret } from './crypto';
+import { decryptSecret, keyFingerprint } from './crypto';
 import { planFailureState } from './failures';
 import { envCandidatesForRow, findEnvKey, isOnCooldown, sortForDomain, toSafeProvider } from './presets';
 import type { AiDomain, AiFailure, AiProviderRow, AiProviderRuntime, SafeAiProvider } from './types';
 
 export const PROVIDER_COLUMNS =
-  'id,name,preset,protocol,base_url,model,api_key_env,api_key_enc,api_key_hint,domains,priority,enabled,status,status_detail,cooldown_until,last_used_at,last_checked_at,last_error,last_latency_ms,credits_remaining,success_count,fail_count,config,created_at,updated_at';
+  'id,name,preset,protocol,base_url,model,api_key_env,api_key_enc,api_key_hint,domains,priority,enabled,status,status_detail,cooldown_until,last_used_at,last_checked_at,last_error,last_latency_ms,credits_remaining,success_count,fail_count,requests_count,tokens_used,cost_usd,key_fingerprint,config,created_at,updated_at';
 
 export function resolveRuntime(row: AiProviderRow): AiProviderRuntime {
   let key: string | null = null;
@@ -24,8 +24,21 @@ export function resolveRuntime(row: AiProviderRow): AiProviderRuntime {
       source = 'env';
     }
   }
+  // Effective availability: if the stored key is no longer the tested one (env var edited,
+  // secret rotated), the provider must be tested again before it is trusted as "ready".
+  let status: AiProviderRow['status'] = row.status;
+  let statusDetail = row.status_detail;
+  let cooldownUntil = row.cooldown_until;
+  if (key && row.key_fingerprint && row.status === 'ready' && keyFingerprint(key) !== row.key_fingerprint) {
+    status = 'untested';
+    statusDetail = 'The API key changed since the last successful test.';
+    cooldownUntil = null;
+  }
   return {
     ...row,
+    status,
+    status_detail: statusDetail,
+    cooldown_until: cooldownUntil,
     domains: Array.isArray(row.domains) ? row.domains : [],
     config: row.config && typeof row.config === 'object' ? row.config : {},
     key,
@@ -67,6 +80,9 @@ export function creditsApplicable(provider: Pick<AiProviderRuntime, 'preset' | '
   if (provider.preset === 'openrouter') return !isFreeModel(provider.preset, provider.model);
   return false;
 }
+export function creditsEndpointKnown(provider: Pick<AiProviderRuntime, 'preset' | 'protocol'>): boolean {
+  return provider.protocol === 'manus_agent' || provider.preset === 'deepseek' || provider.preset === 'openrouter';
+}
 
 export interface ProviderStateUpdate {
   status?: AiProviderRow['status'];
@@ -79,6 +95,10 @@ export interface ProviderStateUpdate {
   credits_remaining?: number | null;
   success_count?: number;
   fail_count?: number;
+  requests_count?: number;
+  tokens_used?: number;
+  cost_usd?: number;
+  key_fingerprint?: string | null;
 }
 
 export async function updateProviderState(supabase: SupabaseClient, id: string, patch: ProviderStateUpdate): Promise<void> {
@@ -87,12 +107,24 @@ export async function updateProviderState(supabase: SupabaseClient, id: string, 
   if (error) console.error('AI provider state update failed', error.message);
 }
 
+export interface UsageInfo {
+  /** One completion request (billed or not). */
+  requests?: number;
+  tokens?: number;
+  costUsd?: number;
+}
+
 export async function recordProviderSuccess(
   supabase: SupabaseClient,
   provider: AiProviderRow,
-  info: { latencyMs?: number; credits?: number | null; detail?: string | null },
+  info: { latencyMs?: number; credits?: number | null; detail?: string | null; usage?: UsageInfo; key?: string | null; countRequest?: boolean },
 ): Promise<void> {
   const nowIso = new Date().toISOString();
+  const usage = info.usage ?? {};
+  const requests = Number(provider.requests_count ?? 0) + (info.countRequest === false ? 0 : Math.max(1, Math.round(usage.requests ?? 1)));
+  const currentTokens = Number(provider.tokens_used ?? 0) || 0;
+  const currentCost = Number(provider.cost_usd ?? 0) || 0;
+  const key = info.key !== undefined ? info.key : null;
   await updateProviderState(supabase, provider.id, {
     status: 'ready',
     status_detail: info.detail ?? null,
@@ -103,6 +135,10 @@ export async function recordProviderSuccess(
     last_latency_ms: info.latencyMs ?? null,
     credits_remaining: info.credits !== undefined ? info.credits : (provider.credits_remaining as number | null) ?? null,
     success_count: Number(provider.success_count ?? 0) + 1,
+    requests_count: requests,
+    tokens_used: currentTokens + Math.max(0, Math.round(usage.tokens ?? 0)),
+    cost_usd: Math.round((currentCost + Math.max(0, Number(usage.costUsd ?? 0))) * 1e6) / 1e6,
+    ...(key ? { key_fingerprint: keyFingerprint(key) } : {}),
   });
 }
 
@@ -110,7 +146,7 @@ export async function recordProviderFailure(
   supabase: SupabaseClient,
   provider: AiProviderRow,
   failure: AiFailure,
-  extra: { latencyMs?: number } = {},
+  extra: { latencyMs?: number; countRequest?: boolean } = {},
 ): Promise<void> {
   const plan = planFailureState(failure);
   const nowIso = new Date().toISOString();
@@ -118,6 +154,7 @@ export async function recordProviderFailure(
     last_error: failure.message.slice(0, 500),
     last_used_at: nowIso,
     fail_count: Number(provider.fail_count ?? 0) + 1,
+    requests_count: Number(provider.requests_count ?? 0) + (extra.countRequest === false ? 0 : 1),
   };
   if (extra.latencyMs !== undefined) patch.last_latency_ms = extra.latencyMs;
   if (plan.status) patch.status = plan.status;
@@ -133,6 +170,7 @@ export async function resetProviderState(supabase: SupabaseClient, id: string): 
     status_detail: null,
     cooldown_until: null,
     last_error: null,
+    credits_remaining: null,
   });
 }
 

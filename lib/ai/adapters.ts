@@ -17,7 +17,7 @@ export interface ChatSuccess {
   content: string;
   model: string;
   latencyMs: number;
-  usage?: { prompt?: number; completion?: number };
+  usage?: { prompt?: number; completion?: number; costUsd?: number };
 }
 
 export interface AdapterFailure {
@@ -37,9 +37,21 @@ export interface CreditCheck {
 
 const DEFAULT_TIMEOUT_MS = 35_000;
 
+/** https anywhere, or plain http only for a loopback host (local Ollama, LM Studio, vLLM…). */
+export function isAllowedBaseUrl(base: string): boolean {
+  try {
+    const u = new URL(base);
+    if (u.protocol === 'https:') return Boolean(u.hostname);
+    if (u.protocol === 'http:') return ['localhost', '127.0.0.1', '::1', '[::1]'].includes(u.hostname.toLowerCase());
+    return false;
+  } catch {
+    return false;
+  }
+}
+
 export function chatEndpoint(provider: Pick<AiProviderRuntime, 'base_url' | 'protocol'>): string | null {
   const base = (provider.base_url || '').trim().replace(/\/+$/, '');
-  if (!/^https:\/\/[a-z0-9.-]+/i.test(base) && !/^http:\/\/localhost(:\d+)?$/i.test(base)) return null;
+  if (!base || !isAllowedBaseUrl(base)) return null;
   if (provider.protocol === 'manus_agent') return `${base}/v2`;
   if (/\/chat\/completions$/.test(base)) return base;
   return `${base}/chat/completions`;
@@ -70,12 +82,20 @@ function extractContent(json: unknown): string {
   if (Array.isArray(choices) && choices.length) {
     const message = (choices[0] as Record<string, unknown>)?.message as Record<string, unknown> | undefined;
     const content = message?.content;
-    if (typeof content === 'string') return content;
-    if (Array.isArray(content)) {
-      return content
+    let text = '';
+    if (typeof content === 'string') text = content;
+    else if (Array.isArray(content)) {
+      text = content
         .map((part) => (part && typeof part === 'object' && typeof (part as Record<string, unknown>).text === 'string' ? (part as Record<string, unknown>).text : ''))
         .join('');
     }
+    if (text.trim()) return text;
+    // Reasoning models (gpt-oss, qwen, deepseek…) may leave `content` empty while the
+    // usable text sits in `reasoning_content` / `reasoning`; use it as a last resort.
+    const reasoning = message?.reasoning_content ?? message?.reasoning;
+    if (typeof reasoning === 'string' && reasoning.trim()) return reasoning;
+    const refusal = message?.refusal;
+    if (typeof refusal === 'string' && refusal.trim()) return refusal;
   }
   const output = obj.output;
   if (typeof output === 'string') return output;
@@ -117,7 +137,7 @@ export async function testManusConnection(
   const label = `${provider.name} (Manus agent)`;
   if (!provider.key) return { ok: false, failure: { kind: 'config', message: `${provider.name}: no API key configured.` } };
   const base = (provider.base_url || '').trim().replace(/\/+$/, '');
-  if (!/^https:\/\//i.test(base)) return { ok: false, failure: { kind: 'config', message: `${provider.name}: invalid base URL.` } };
+  if (!isAllowedBaseUrl(base)) return { ok: false, failure: { kind: 'config', message: `${provider.name}: invalid base URL.` } };
   const result = await fetchWithTimeout(`${base}/v2/usage.availableCredits`, { headers: manusHeaders(provider.key) }, timeoutMs);
   const latencyMs = Date.now() - started;
   if ('error' in result) {
@@ -162,14 +182,21 @@ export async function chatCompletion(
     headers['HTTP-Referer'] = appUrl();
     headers['X-Title'] = 'Assavendo Admin';
   }
+  const cfg = (provider.config && typeof provider.config === 'object' ? provider.config : {}) as Record<string, unknown>;
+  const cfgMax = Number(cfg.max_tokens);
+  const maxTokens = opts.maxTokens ?? (Number.isFinite(cfgMax) && cfgMax > 0 ? Math.floor(cfgMax) : 1600);
   const body: Record<string, unknown> = {
     model,
     messages,
     temperature: opts.temperature ?? 0.4,
-    max_tokens: opts.maxTokens ?? 1600,
+    max_tokens: maxTokens,
     stream: false,
   };
   if (opts.jsonMode) body.response_format = { type: 'json_object' };
+  // Reasoning models spend part of the completion budget thinking; allow a tunable effort.
+  const effort = typeof cfg.reasoning_effort === 'string' ? cfg.reasoning_effort : '';
+  if (effort && ['low', 'medium', 'high', 'minimal'].includes(effort)) body.reasoning_effort = effort;
+  if (provider.preset === 'openrouter') body.usage = { include: true };
 
   const result = await fetchWithTimeout(
     endpoint,
@@ -217,13 +244,18 @@ export async function chatCompletion(
     };
   }
   const usage = (obj?.usage && typeof obj.usage === 'object' ? obj.usage : null) as Record<string, unknown> | null;
+  const cost = usage ? Number(usage.cost) : NaN;
   return {
     ok: true,
     content,
     model: typeof obj?.model === 'string' && obj.model ? obj.model : model,
     latencyMs,
     usage: usage
-      ? { prompt: Number(usage.prompt_tokens ?? 0) || undefined, completion: Number(usage.completion_tokens ?? 0) || undefined }
+      ? {
+          prompt: Number(usage.prompt_tokens ?? 0) || undefined,
+          completion: Number(usage.completion_tokens ?? 0) || undefined,
+          costUsd: Number.isFinite(cost) && cost >= 0 ? cost : undefined,
+        }
       : undefined,
   };
 }
@@ -271,11 +303,36 @@ export async function checkCredits(provider: AiProviderRuntime, timeoutMs = 12_0
   return null;
 }
 
-/** Resolves the provider whose credits can be checked before calls. */
-export function creditsApplicable(provider: Pick<AiProviderRuntime, 'preset' | 'protocol' | 'config'>): boolean {
-  if (provider.config && provider.config.check_credits === false) return false;
-  if (provider.config && provider.config.check_credits === true) return true;
-  return provider.preset === 'openrouter' || provider.preset === 'deepseek' || provider.protocol === 'manus_agent';
+/** Lists the model ids exposed by an OpenAI-compatible endpoint (best-effort, never throws). */
+export async function listProviderModels(provider: AiProviderRuntime, timeoutMs = 12_000): Promise<{ ok: true; models: string[] } | AdapterFailure> {
+  const label = `${provider.name}`;
+  if (!provider.key) return { ok: false, failure: { kind: 'config', message: `${provider.name}: no API key configured.` } };
+  const base = (provider.base_url || '').trim().replace(/\/+$/, '').replace(/\/chat\/completions$/, '');
+  if (!/^https?:\/\//i.test(base)) return { ok: false, failure: { kind: 'config', message: `${provider.name}: invalid base URL.` } };
+  const headers: Record<string, string> = { Accept: 'application/json', Authorization: `Bearer ${provider.key}` };
+  if (provider.preset === 'openrouter') {
+    headers['HTTP-Referer'] = appUrl();
+    headers['X-Title'] = 'Assavendo Admin';
+  }
+  const result = await fetchWithTimeout(`${base}/models`, { headers }, timeoutMs);
+  if ('error' in result) {
+    const failure = result.timedOut ? classifyTimeout(label) : classifyNetworkError(label, String((result.error as Error)?.message ?? 'unknown'));
+    return { ok: false, failure };
+  }
+  const raw = await result.res.text().catch(() => '');
+  let json: Record<string, unknown> | null = null;
+  try {
+    json = raw ? (JSON.parse(raw) as Record<string, unknown>) : null;
+  } catch {
+    json = null;
+  }
+  if (!result.res.ok || !json) return { ok: false, failure: classifyHttpFailure(result.res.status, raw, result.res.headers, label) };
+  const list = (Array.isArray(json.data) ? json.data : Array.isArray(json.models) ? json.models : Array.isArray(json) ? json : []) as Array<Record<string, unknown>>;
+  const models = list
+    .map((m) => (typeof m === 'string' ? m : typeof m?.id === 'string' ? m.id : typeof m?.name === 'string' ? m.name : ''))
+    .filter((m): m is string => Boolean(m))
+    .sort((a, b) => a.localeCompare(b));
+  return { ok: true, models: Array.from(new Set(models)).slice(0, 500) };
 }
 
 /* -------------------------------------------------------------------------- */
@@ -310,7 +367,7 @@ export async function createManusTask(
   const label = `${provider.name} (Manus agent)`;
   if (!provider.key) return { ok: false, failure: { kind: 'config', message: `${provider.name}: no API key configured.` } };
   const base = (provider.base_url || '').trim().replace(/\/+$/, '');
-  if (!/^https:\/\//i.test(base)) return { ok: false, failure: { kind: 'config', message: `${provider.name}: invalid base URL.` } };
+  if (!isAllowedBaseUrl(base)) return { ok: false, failure: { kind: 'config', message: `${provider.name}: invalid base URL.` } };
   const body: Record<string, unknown> = {
     message: { content: prompt },
     agent_profile: provider.model || 'standard',

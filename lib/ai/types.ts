@@ -48,6 +48,10 @@ export interface AiProviderRow {
   credits_remaining: number | string | null;
   success_count: number;
   fail_count: number;
+  requests_count: number;
+  tokens_used: number | string;
+  cost_usd: number | string;
+  key_fingerprint: string | null;
   config: Record<string, unknown>;
   created_at: string;
   updated_at: string;
@@ -81,6 +85,9 @@ export interface SafeAiProvider {
   credits_remaining: number | null;
   success_count: number;
   fail_count: number;
+  requests_count: number;
+  tokens_used: number;
+  cost_usd: number;
   has_key: boolean;
   key_source: 'stored' | 'env' | null;
   key_env: string | null;
@@ -111,6 +118,10 @@ export interface AiRunRow {
   trail: TrailEntry[];
   log: LogEntry[];
   drafts_created: number;
+  requests: number;
+  tokens_in: number;
+  tokens_out: number;
+  cost_usd: number | string;
   lock_epoch: number | null;
   started_at: string | null;
   finished_at: string | null;
@@ -159,6 +170,8 @@ export interface TrailEntry {
   kind?: string;
   error?: string;
   ms?: number;
+  tokens?: number;
+  cost_usd?: number;
 }
 
 export interface LogEntry {

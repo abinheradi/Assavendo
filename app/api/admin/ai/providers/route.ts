@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { badRequest, guardAdmin, UUID_RE } from '../../../../../lib/ai/guard';
-import { cleanEnvName, encryptSecret, canEncrypt, maskSecret } from '../../../../../lib/ai/crypto';
+import { cleanEnvName, encryptSecret, canEncrypt, maskSecret, keyFingerprint } from '../../../../../lib/ai/crypto';
 import { getPreset, envForPreset, PROVIDER_PRESETS, protocolForPreset } from '../../../../../lib/ai/presets';
 import { loadSafeProviders, PROVIDER_COLUMNS, resetProviderState } from '../../../../../lib/ai/registry';
 import { AI_DOMAINS } from '../../../../../lib/ai/types';
@@ -16,6 +16,7 @@ function cleanUrl(value: unknown): string | null {
   try {
     const u = new URL(s);
     if (u.protocol !== 'https:' && !(u.protocol === 'http:' && (u.hostname === 'localhost' || u.hostname === '127.0.0.1'))) return null;
+    if (u.username || u.password) return null;
     return u.toString().replace(/\/+$/, '');
   } catch {
     return null;
@@ -46,6 +47,19 @@ function cleanName(value: unknown): string | null {
   return s;
 }
 
+/** Whitelists the settings the automation actually reads, so free-form input cannot corrupt them. */
+function cleanConfig(value: unknown): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return out;
+  const raw = value as Record<string, unknown>;
+  if (raw.check_credits === true || raw.check_credits === false) out.check_credits = raw.check_credits;
+  const maxTokens = Number(raw.max_tokens);
+  if (Number.isFinite(maxTokens) && maxTokens >= 64) out.max_tokens = Math.min(32000, Math.floor(maxTokens));
+  const effort = String(raw.reasoning_effort ?? '').toLowerCase();
+  if (['low', 'medium', 'high', 'minimal'].includes(effort)) out.reasoning_effort = effort;
+  return out;
+}
+
 export async function POST(request: NextRequest) {
   const { c, r } = await guardAdmin();
   if (r) return r;
@@ -58,11 +72,8 @@ export async function POST(request: NextRequest) {
     if (!name) return badRequest('Enter a provider name (1 to 80 characters).');
     const protocol = preset.protocol;
     const baseUrl = cleanUrl(b.base_url ?? preset.base_url);
-    if (baseUrl === null) return badRequest('Base URL must be a valid https:// address.');
+    if (baseUrl === null) return badRequest('Base URL must be a valid https:// address (http:// is only accepted for localhost).');
     if (!baseUrl) return badRequest('Enter the API base URL.');
-    if (protocol === 'manus_agent' && !/^https:\/\/api\.manus\.ai$/i.test(baseUrl) && !/^https:\/\//i.test(baseUrl)) {
-      return badRequest('Manus base URL must use https.');
-    }
     const model = cleanModel(b.model ?? preset.default_model);
     if (model === null) return badRequest('Model name contains invalid characters.');
     if (protocol === 'openai_chat' && !model) return badRequest('Enter the model name to call.');
@@ -82,6 +93,7 @@ export async function POST(request: NextRequest) {
 
     let apiKeyEnc: string | null = null;
     let apiKeyHint: string | null = null;
+    let apiKeyFingerprint: string | null = null;
     const rawKey = typeof b.api_key === 'string' ? b.api_key.trim() : '';
     if (rawKey) {
       if (rawKey.length < 8 || rawKey.length > 400 || /\s/.test(rawKey)) return badRequest('That API key does not look valid.');
@@ -89,12 +101,10 @@ export async function POST(request: NextRequest) {
       apiKeyEnc = encryptSecret(rawKey);
       if (!apiKeyEnc) return badRequest('Could not encrypt the API key.');
       apiKeyHint = maskSecret(rawKey);
+      apiKeyFingerprint = keyFingerprint(rawKey);
     }
 
-    const config =
-      b.config && typeof b.config === 'object' && !Array.isArray(b.config)
-        ? JSON.parse(JSON.stringify(b.config).slice(0, 2000))
-        : {};
+    const config = cleanConfig(b.config);
 
     const { data, error } = await c.supabase
       .from('ai_providers')
@@ -107,6 +117,7 @@ export async function POST(request: NextRequest) {
         api_key_env: apiKeyEnv,
         api_key_enc: apiKeyEnc,
         api_key_hint: apiKeyHint,
+        key_fingerprint: apiKeyFingerprint,
         domains,
         priority: Math.round(priorityRaw),
         enabled,
@@ -150,7 +161,10 @@ export async function PATCH(request: NextRequest) {
     }
     if (b.base_url !== undefined) {
       const baseUrl = cleanUrl(b.base_url);
-      if (baseUrl === null || !baseUrl) return badRequest('Base URL must be a valid https:// address.');
+      if (baseUrl === null || !baseUrl) return badRequest('Base URL must be a valid https:// address (http:// is only accepted for localhost).');
+      if (row.protocol === 'manus_agent' && !/^https:\/\//i.test(baseUrl) && !/^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(baseUrl)) {
+        return badRequest('Manus base URL must use https.');
+      }
       patch.base_url = baseUrl;
     }
     if (b.model !== undefined) {
@@ -180,7 +194,10 @@ export async function PATCH(request: NextRequest) {
     }
     if (b.config !== undefined) {
       if (b.config && typeof b.config === 'object' && !Array.isArray(b.config)) {
-        patch.config = JSON.parse(JSON.stringify(b.config).slice(0, 2000));
+        // Merge with the stored settings so a partial update (e.g. only check_credits)
+        // never wipes max_tokens / reasoning_effort saved earlier.
+        const previous = (row.config && typeof row.config === 'object' ? row.config : {}) as Record<string, unknown>;
+        patch.config = cleanConfig({ ...previous, ...(b.config as Record<string, unknown>) });
       }
     }
     if (b.api_key !== undefined) {
@@ -189,6 +206,7 @@ export async function PATCH(request: NextRequest) {
         // Explicitly remove the stored key (fall back to env var if any).
         patch.api_key_enc = null;
         patch.api_key_hint = null;
+        patch.key_fingerprint = null;
         patch.status = 'untested';
         patch.status_detail = null;
         patch.cooldown_until = null;
@@ -200,6 +218,7 @@ export async function PATCH(request: NextRequest) {
         if (!enc) return badRequest('Could not encrypt the API key.');
         patch.api_key_enc = enc;
         patch.api_key_hint = maskSecret(rawKey);
+        patch.key_fingerprint = keyFingerprint(rawKey);
         patch.status = 'untested';
         patch.status_detail = null;
         patch.cooldown_until = null;

@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { guardAdmin } from '../../../../lib/ai/guard';
+import { guardAdmin, UUID_RE } from '../../../../lib/ai/guard';
 import { loadSafeProviders, domainOrder } from '../../../../lib/ai/registry';
 import { PROVIDER_PRESETS } from '../../../../lib/ai/presets';
 import { canEncrypt } from '../../../../lib/ai/crypto';
@@ -31,6 +31,10 @@ function trimRun(run: AiRunRow, full = false) {
     trail: full ? trail : trail.slice(-12),
     log: full ? log.slice(-60) : log.slice(-6),
     drafts_created: run.drafts_created,
+    requests: Number(run.requests ?? 0) || 0,
+    tokens_in: Number(run.tokens_in ?? 0) || 0,
+    tokens_out: Number(run.tokens_out ?? 0) || 0,
+    cost_usd: Number(run.cost_usd ?? 0) || 0,
     started_at: run.started_at,
     finished_at: run.finished_at,
     created_at: run.created_at,
@@ -57,6 +61,7 @@ export async function GET(request: Request) {
 
   try {
     if (runId) {
+      if (!UUID_RE.test(runId)) return NextResponse.json({ error: 'Run not found.' }, { status: 404 });
       const { data, error } = await c.supabase.from('ai_runs').select('*').eq('id', runId).maybeSingle();
       if (error || !data) return NextResponse.json({ error: 'Run not found.' }, { status: 404 });
       return NextResponse.json({ run: trimRun(data as AiRunRow, true) });
@@ -74,9 +79,25 @@ export async function GET(request: Request) {
     const settingMap = new Map<string, unknown>();
     for (const row of (settingsRes.data ?? []) as Array<{ key: string; value: unknown }>) settingMap.set(row.key, row.value);
 
+    // Roll-up of the runs already loaded (last 40) for the header statistics.
+    const stats = runs.reduce(
+      (acc, run) => {
+        acc.runs += 1;
+        acc.requests += Number(run.requests ?? 0) || 0;
+        acc.tokens += (Number(run.tokens_in ?? 0) || 0) + (Number(run.tokens_out ?? 0) || 0);
+        acc.cost_usd += Number(run.cost_usd ?? 0) || 0;
+        acc.drafts += Number(run.drafts_created ?? 0) || 0;
+        if (run.status === 'succeeded') acc.succeeded += 1;
+        if (run.status === 'failed') acc.failed += 1;
+        return acc;
+      },
+      { runs: 0, requests: 0, tokens: 0, cost_usd: 0, drafts: 0, succeeded: 0, failed: 0 },
+    );
+
     return NextResponse.json({
       providers,
       runs,
+      stats: { ...stats, cost_usd: Math.round(stats.cost_usd * 1e6) / 1e6 },
       order: {
         research: orderSummary(providers, 'research'),
         drafting: orderSummary(providers, 'drafting'),

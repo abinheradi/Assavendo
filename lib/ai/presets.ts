@@ -8,6 +8,8 @@ export interface ProviderPreset {
   protocol: AiProtocol;
   base_url: string;
   default_model: string;
+  /** Other models offered in the picker (default_model is always proposed first). */
+  suggested_models: string[];
   domains: AiDomain[];
   /** Vercel/Supabase environment variable names checked, in order, for the key. */
   env_names: string[];
@@ -16,8 +18,18 @@ export interface ProviderPreset {
   note: string;
 }
 
-const enc = (...names: string[]): string[] =>
-  names.flatMap((n) => [n, `AI_${n}`, `${n}_KEY`, `AI_${n}_KEY`]).filter((v, i, a) => a.indexOf(v) === i);
+/* Models have a short life: env names accept the common spellings people actually set
+   (OPENROUTER_API_KEY, OPENROUTER_KEY, AI_OPENROUTER_API_KEY, GROQ_KEY…). */
+const enc = (...names: string[]): string[] => {
+  const out: string[] = [];
+  for (const name of names) {
+    const base = name.replace(/_API_KEY$|_KEY$/, '');
+    for (const candidate of [name, `${base}_API_KEY`, `${base}_KEY`, `AI_${base}_API_KEY`, `AI_${base}_KEY`, `AI_${base}`]) {
+      if (!out.includes(candidate)) out.push(candidate);
+    }
+  }
+  return out;
+};
 
 export const PROVIDER_PRESETS: ProviderPreset[] = [
   {
@@ -26,6 +38,7 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     protocol: 'openai_chat',
     base_url: 'https://openrouter.ai/api/v1',
     default_model: 'openrouter/free',
+    suggested_models: ['openrouter/free'],
     domains: ['research', 'drafting'],
     env_names: enc('OPENROUTER_API_KEY'),
     key_hint: 'sk-or-v1-…',
@@ -37,36 +50,39 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     label: 'DeepSeek',
     protocol: 'openai_chat',
     base_url: 'https://api.deepseek.com',
-    default_model: 'deepseek-chat',
+    default_model: 'deepseek-v4-flash',
+    suggested_models: ['deepseek-v4-flash', 'deepseek-v4-pro', 'deepseek-chat'],
     domains: ['research', 'drafting'],
     env_names: enc('DEEPSEEK_API_KEY'),
     key_hint: 'sk-…',
     docs: 'platform.deepseek.com/api_keys',
-    note: 'Low-cost chat models; balance is checked before each call when the API exposes it.',
+    note: 'Low-cost models; balance is checked before each call. deepseek-chat is an alias kept for older accounts.',
   },
   {
     id: 'groq',
     label: 'Groq',
     protocol: 'openai_chat',
     base_url: 'https://api.groq.com/openai/v1',
-    default_model: 'llama-3.3-70b-versatile',
+    default_model: 'openai/gpt-oss-120b',
+    suggested_models: ['openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'qwen/qwen3.8-27b'],
     domains: ['research', 'drafting'],
     env_names: enc('GROQ_API_KEY'),
     key_hint: 'gsk_…',
     docs: 'console.groq.com/keys',
-    note: 'Very fast free-tier inference with generous rate limits.',
+    note: 'Very fast free-tier inference. Reasoning models: completion tokens include thinking, so budgets are raised automatically.',
   },
   {
     id: 'gemini',
     label: 'Google Gemini',
     protocol: 'openai_chat',
     base_url: 'https://generativelanguage.googleapis.com/v1beta/openai',
-    default_model: 'gemini-2.0-flash',
+    default_model: 'gemini-3.8-flash',
+    suggested_models: ['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-3.6-flash'],
     domains: ['research', 'drafting'],
-    env_names: enc('GEMINI_API_KEY', 'GOOGLE_API_KEY', 'GEMINI'),
+    env_names: enc('GEMINI_API_KEY', 'GOOGLE_API_KEY'),
     key_hint: 'AIza…',
     docs: 'aistudio.google.com/apikey',
-    note: 'OpenAI-compatible endpoint; free tier available in AI Studio.',
+    note: 'OpenAI-compatible endpoint; Google moves model ids often — use the model list button to see what your key can call.',
   },
   {
     id: 'mistral',
@@ -74,6 +90,7 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     protocol: 'openai_chat',
     base_url: 'https://api.mistral.ai/v1',
     default_model: 'mistral-small-latest',
+    suggested_models: ['mistral-small-latest', 'open-mistral-nemo', 'mistral-medium-latest'],
     domains: ['research', 'drafting'],
     env_names: enc('MISTRAL_API_KEY'),
     key_hint: '…',
@@ -85,24 +102,26 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     label: 'Together AI',
     protocol: 'openai_chat',
     base_url: 'https://api.together.xyz/v1',
-    default_model: 'meta-llama/Llama-3.3-70B-Instruct-Turbo-Free',
+    default_model: 'openai/gpt-oss-120b',
+    suggested_models: ['openai/gpt-oss-120b', 'meta-llama/Llama-3.3-70B-Instruct-Turbo'],
     domains: ['research', 'drafting'],
     env_names: enc('TOGETHER_API_KEY'),
     key_hint: '…',
     docs: 'api.together.xyz/settings/api-keys',
-    note: 'Several free “-Free” model endpoints are available.',
+    note: 'Prepaid account ($5–$15 minimum); free endpoints rotate — pick from the live model list.',
   },
   {
     id: 'cerebras',
     label: 'Cerebras',
     protocol: 'openai_chat',
     base_url: 'https://api.cerebras.ai/v1',
-    default_model: 'llama-3.3-70b',
+    default_model: 'gpt-oss-120b',
+    suggested_models: ['gpt-oss-120b', 'qwen-3.8-27b'],
     domains: ['research', 'drafting'],
     env_names: enc('CEREBRAS_API_KEY'),
     key_hint: 'csk-…',
     docs: 'cloud.cerebras.ai',
-    note: 'Free tier with very high tokens/second.',
+    note: 'Very high tokens/second; the free trial requires a verified payment method and gives $5 of credit.',
   },
   {
     id: 'sambanova',
@@ -110,35 +129,38 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     protocol: 'openai_chat',
     base_url: 'https://api.sambanova.ai/v1',
     default_model: 'Meta-Llama-3.3-70B-Instruct',
+    suggested_models: ['Meta-Llama-3.3-70B-Instruct', 'gpt-oss-120b', 'MiniMax-M2.7'],
     domains: ['research', 'drafting'],
     env_names: enc('SAMBANOVA_API_KEY'),
     key_hint: '…',
     docs: 'cloud.sambanova.ai/apis',
-    note: 'Free API tier on Llama models.',
+    note: 'Free API tier; model ids update regularly.',
   },
   {
     id: 'nvidia',
     label: 'NVIDIA NIM',
     protocol: 'openai_chat',
     base_url: 'https://integrate.api.nvidia.com/v1',
-    default_model: 'meta/llama-3.3-70b-instruct',
+    default_model: 'openai/gpt-oss-120b',
+    suggested_models: ['openai/gpt-oss-120b', 'moonshotai/kimi-k3.1-pro', 'deepseek-ai/deepseek-v3.2', 'moonshotai/kimi-k2-instruct'],
     domains: ['research', 'drafting'],
     env_names: enc('NVIDIA_API_KEY', 'NVIDIA_NIM_API_KEY'),
     key_hint: 'nvapi-…',
     docs: 'build.nvidia.com',
-    note: 'Free developer credits, OpenAI-compatible.',
+    note: 'Free hosted models for development and evaluation (rate-limited, ~40 req/min).',
   },
   {
     id: 'moonshot',
     label: 'Moonshot (Kimi)',
     protocol: 'openai_chat',
     base_url: 'https://api.moonshot.ai/v1',
-    default_model: 'kimi-k2-0905-preview',
+    default_model: 'kimi-k3',
+    suggested_models: ['kimi-k3', 'kimi-k2.6', 'kimi-k2.7-code'],
     domains: ['research', 'drafting'],
     env_names: enc('MOONSHOT_API_KEY'),
     key_hint: 'sk-…',
-    docs: 'platform.moonshot.ai',
-    note: 'Long-context models; free trial credits.',
+    docs: 'platform.kimi.ai',
+    note: 'Long-context models. The old moonshot-v1 and kimi-k2.5 ids were sunset on 31 August 2026.',
   },
   {
     id: 'qwen',
@@ -146,6 +168,7 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     protocol: 'openai_chat',
     base_url: 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1',
     default_model: 'qwen-plus',
+    suggested_models: ['qwen-plus', 'qwen-flash', 'qwen-max'],
     domains: ['research', 'drafting'],
     env_names: enc('DASHSCOPE_API_KEY', 'QWEN_API_KEY'),
     key_hint: 'sk-…',
@@ -158,6 +181,7 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     protocol: 'manus_agent',
     base_url: 'https://api.manus.ai',
     default_model: 'standard',
+    suggested_models: ['standard', 'lite', 'max'],
     domains: ['research'],
     env_names: enc('MANUS_API_KEY'),
     key_hint: '…',
@@ -170,6 +194,7 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     protocol: 'openai_chat',
     base_url: '',
     default_model: '',
+    suggested_models: [],
     domains: ['research', 'drafting'],
     env_names: [],
     key_hint: '…',
@@ -214,13 +239,21 @@ export function isOnCooldown(row: Pick<AiProviderRow, 'cooldown_until'>, now = D
   return Boolean(row.cooldown_until && new Date(row.cooldown_until).getTime() > now);
 }
 
+/** Effective availability: a cooldown/credit window that has elapsed is ready again. */
+function effectiveStatus(row: AiProviderRuntime, now: number): SafeAiProvider['status'] {
+  if (!row.enabled) return 'disabled';
+  if (!row.key) return 'needs_key';
+  if (row.status === 'exhausted') {
+    // An exhausted provider becomes eligible again once its reset window has passed.
+    if (row.cooldown_until && new Date(row.cooldown_until).getTime() <= now) return 'ready';
+    return 'exhausted';
+  }
+  if (row.status === 'cooldown') return isOnCooldown(row, now) ? 'cooldown' : 'ready';
+  return row.status;
+}
+
 export function toSafeProvider(row: AiProviderRuntime, now = Date.now()): SafeAiProvider {
-  let status: SafeAiProvider['status'];
-  if (!row.enabled) status = 'disabled';
-  else if (!row.key) status = 'needs_key';
-  else if (row.status === 'exhausted') status = 'exhausted';
-  else if (isOnCooldown(row, now)) status = 'cooldown';
-  else status = row.status;
+  const status = effectiveStatus(row, now);
   return {
     id: row.id,
     name: row.name,
@@ -240,8 +273,11 @@ export function toSafeProvider(row: AiProviderRuntime, now = Date.now()): SafeAi
     last_error: row.last_error,
     last_latency_ms: row.last_latency_ms,
     credits_remaining: row.credits_remaining === null || row.credits_remaining === undefined ? null : Number(row.credits_remaining),
-    success_count: row.success_count,
-    fail_count: row.fail_count,
+    success_count: Number(row.success_count ?? 0),
+    fail_count: Number(row.fail_count ?? 0),
+    requests_count: Number(row.requests_count ?? 0),
+    tokens_used: Number(row.tokens_used ?? 0) || 0,
+    cost_usd: Number(row.cost_usd ?? 0) || 0,
     has_key: Boolean(row.key),
     key_source: row.key_source,
     key_env: row.key_env_effective,

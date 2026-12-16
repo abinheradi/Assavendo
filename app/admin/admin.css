@@ -596,3 +596,10 @@
 /* AI automation */
 .adm-link-btn:disabled { opacity: 0.45; cursor: progress; text-decoration: none; }
 .adm .adm-stat strong span { font-variant-numeric: tabular-nums; }
+
+/* AI automation — advanced settings disclosure */
+.adm-details { border: 1px solid var(--adm-line, #e2ddd4); border-radius: 10px; padding: 10px 12px; }
+.adm-details > summary { cursor: pointer; font-weight: 600; font-size: 13px; color: var(--adm-ink-2, #4a453d); list-style: none; display: flex; align-items: center; gap: 6px; }
+.adm-details > summary::-webkit-details-marker { display: none; }
+.adm-details > summary::before { content: '▸'; font-size: 11px; color: var(--adm-ink-3, #8a8378); display: inline-block; transition: transform 0.15s ease; }
+.adm-details[open] > summary::before { transform: rotate(90deg); }

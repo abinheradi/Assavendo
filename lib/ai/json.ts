@@ -36,23 +36,80 @@ function scanBalanced(text: string): string | null {
   return null;
 }
 
-/** Extracts the first JSON object from a model reply. Returns null when nothing parses. */
+function scanBalancedArray(text: string): string | null {
+  const start = text.indexOf('[');
+  if (start < 0) return null;
+  let depth = 0;
+  let inString = false;
+  let escape = false;
+  for (let i = start; i < text.length; i++) {
+    const ch = text[i];
+    if (inString) {
+      if (escape) escape = false;
+      else if (ch === '\\') escape = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') inString = true;
+    else if (ch === '[') depth++;
+    else if (ch === ']') {
+      depth--;
+      if (depth === 0) return text.slice(start, i + 1);
+    }
+  }
+  return null;
+}
+
+/** Light repair for common LLM JSON slips: trailing commas, smart quotes as delimiters. */
+function repairJson(text: string): string {
+  return text
+    .replace(/,\s*([}\]])/g, '$1')
+    .replace(/[\u201c\u201d]/g, '"')
+    .replace(/[\u2018\u2019]/g, "'");
+}
+
+function tryParse(candidate: string): unknown {
+  try {
+    return JSON.parse(candidate);
+  } catch {
+    try {
+      return JSON.parse(repairJson(candidate));
+    } catch {
+      return undefined;
+    }
+  }
+}
+
+/** Extracts the first JSON object (or bare array) from a model reply. Returns null when nothing parses. */
 export function extractJsonObject(raw: string): Record<string, unknown> | null {
   if (!raw) return null;
-  const candidates: string[] = [];
   const stripped = stripFences(raw);
+  // A reply that starts (after prose) with an array must be read as an array, not as its first object.
+  const arrayFirst = (() => {
+    const a = stripped.indexOf('[');
+    const o = stripped.indexOf('{');
+    return a >= 0 && (o < 0 || a < o);
+  })();
+  if (arrayFirst) {
+    for (const candidate of [scanBalancedArray(stripped), scanBalancedArray(raw)].filter((v): v is string => Boolean(v))) {
+      const parsed = tryParse(candidate);
+      if (Array.isArray(parsed) && parsed.length) return { items: parsed };
+    }
+  }
+  const candidates: string[] = [];
   candidates.push(stripped);
   const balanced = scanBalanced(stripped);
   if (balanced) candidates.push(balanced);
   const balancedRaw = scanBalanced(raw);
   if (balancedRaw) candidates.push(balancedRaw);
   for (const candidate of candidates) {
-    try {
-      const parsed = JSON.parse(candidate);
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed as Record<string, unknown>;
-    } catch {
-      /* try next candidate */
-    }
+    const parsed = tryParse(candidate);
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed as Record<string, unknown>;
+  }
+  // Fallback: a top-level array anywhere in the reply (wrapped as { items }).
+  for (const candidate of [scanBalancedArray(stripped), scanBalancedArray(raw)].filter((v): v is string => Boolean(v))) {
+    const parsed = tryParse(candidate);
+    if (Array.isArray(parsed) && parsed.length) return { items: parsed };
   }
   return null;
 }

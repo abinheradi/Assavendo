@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Activity, Bot, BrainCircuit, ChevronUp, ExternalLink, FlaskConical,
+  Activity, Bot, BrainCircuit, ChevronUp, Coins, ExternalLink, FlaskConical,
   ListChecks, Loader2, Play, Plus, Power, RefreshCcw, RotateCcw, Save, Sparkles, Square,
   TriangleAlert, Wand2, Zap,
 } from 'lucide-react';
@@ -37,6 +37,9 @@ interface SafeProvider {
   credits_remaining: number | null;
   success_count: number;
   fail_count: number;
+  requests_count: number;
+  tokens_used: number;
+  cost_usd: number;
   has_key: boolean;
   key_source: 'stored' | 'env' | null;
   key_env: string | null;
@@ -91,6 +94,7 @@ interface Run {
     marginPercent: number;
     researchMode: string;
     draftMode: string;
+    audit?: boolean;
     language: string;
     supplierId: string | null;
     categoryId: string | null;
@@ -107,6 +111,10 @@ interface Run {
   trail: TrailEntry[];
   log: LogEntry[];
   drafts_created: number;
+  requests?: number;
+  tokens_in?: number;
+  tokens_out?: number;
+  cost_usd?: number;
   started_at: string | null;
   finished_at: string | null;
   created_at: string;
@@ -119,6 +127,7 @@ interface Preset {
   protocol: string;
   base_url: string;
   default_model: string;
+  suggested_models?: string[];
   domains: string[];
   env_names: string[];
   key_hint: string;
@@ -138,6 +147,7 @@ interface Meta {
 interface Overview {
   providers: SafeProvider[];
   runs: Run[];
+  stats?: { runs: number; requests: number; tokens: number; cost_usd: number; drafts: number; succeeded: number; failed: number };
   order: { research: Array<{ id: string; name: string; model: string; protocol: string; status: string; priority: number }>; drafting: Array<{ id: string; name: string; model: string; protocol: string; status: string; priority: number }> };
   meta: Meta;
 }
@@ -145,6 +155,7 @@ interface Overview {
 interface ProviderForm {
   id: string;
   preset: string;
+  protocol: string;
   name: string;
   base_url: string;
   model: string;
@@ -156,6 +167,9 @@ interface ProviderForm {
   has_stored_key: boolean;
   remove_key: boolean;
   key_hint: string | null;
+  check_credits: 'auto' | 'yes' | 'no';
+  max_tokens: string;
+  reasoning_effort: string;
 }
 
 const ACTIVE_STATUSES = ['queued', 'running', 'awaiting_agent'];
@@ -176,6 +190,7 @@ function blankProvider(presets: Preset[]): ProviderForm {
   return {
     id: '',
     preset: preset?.id ?? 'openrouter',
+    protocol: preset?.protocol ?? 'openai_chat',
     name: '',
     base_url: preset?.base_url ?? '',
     model: preset?.default_model ?? '',
@@ -187,6 +202,9 @@ function blankProvider(presets: Preset[]): ProviderForm {
     has_stored_key: false,
     remove_key: false,
     key_hint: null,
+    check_credits: 'auto',
+    max_tokens: '',
+    reasoning_effort: '',
   };
 }
 
@@ -194,6 +212,7 @@ function providerToForm(p: SafeProvider): ProviderForm {
   return {
     id: p.id,
     preset: p.preset,
+    protocol: p.protocol,
     name: p.name,
     base_url: p.base_url,
     model: p.model,
@@ -205,6 +224,9 @@ function providerToForm(p: SafeProvider): ProviderForm {
     has_stored_key: p.key_source === 'stored',
     remove_key: false,
     key_hint: p.key_hint,
+    check_credits: p.config?.check_credits === true ? 'yes' : p.config?.check_credits === false ? 'no' : 'auto',
+    max_tokens: p.config?.max_tokens ? String(p.config.max_tokens) : '',
+    reasoning_effort: typeof p.config?.reasoning_effort === 'string' ? p.config.reasoning_effort : '',
   };
 }
 
@@ -228,7 +250,9 @@ export function AiPanel({ lang, onOpenProducts }: { lang: AdminLang; onOpenProdu
   const [starting, setStarting] = useState(false);
   const [pollingRunId, setPollingRunId] = useState('');
   const [cancellingRunId, setCancellingRunId] = useState('');
-  const [showAdvanced, setShowAdvanced] = useState(false);
+  const [runAudit, setRunAudit] = useState(false);
+  const [modelsBusy, setModelsBusy] = useState(false);
+  const [modelOptions, setModelOptions] = useState<string[]>([]);
 
   /* New run form */
   const [runSupplier, setRunSupplier] = useState('');
@@ -326,6 +350,7 @@ export function AiPanel({ lang, onOpenProducts }: { lang: AdminLang; onOpenProdu
   /* ------------------------------ Providers ------------------------------ */
 
   function openAddProvider() {
+    setModelOptions([]);
     setProviderForm(blankProvider(data?.meta.presets ?? []));
   }
 
@@ -336,6 +361,7 @@ export function AiPanel({ lang, onOpenProducts }: { lang: AdminLang; onOpenProdu
     setProviderForm({
       ...providerForm,
       preset: preset.id,
+      protocol: preset.protocol,
       base_url: preset.base_url,
       model: preset.default_model,
       domains: preset.protocol === 'manus_agent' ? ['research'] : [...preset.domains],
@@ -351,6 +377,21 @@ export function AiPanel({ lang, onOpenProducts }: { lang: AdminLang; onOpenProdu
     setProviderForm({ ...providerForm, domains: next });
   }
 
+  async function listModels() {
+    if (!providerForm?.id) return;
+    setModelsBusy(true);
+    try {
+      const res = await api('/api/admin/ai/providers/test', 'POST', { id: providerForm.id, kind: 'models' });
+      const models: string[] = Array.isArray(res?.models) ? res.models : [];
+      setModelOptions(models);
+      toast(models.length ? 'success' : 'info', models.length ? `${uiText('modelsPicked')} (${models.length})` : uiText('modelsFail'));
+    } catch (error) {
+      toast('error', errorMessage(error, uiText('modelsFail')));
+    } finally {
+      setModelsBusy(false);
+    }
+  }
+
   async function saveProvider() {
     if (!providerForm) return;
     const body: Record<string, unknown> = {
@@ -361,6 +402,11 @@ export function AiPanel({ lang, onOpenProducts }: { lang: AdminLang; onOpenProdu
       domains: providerForm.domains,
       priority: Number(providerForm.priority),
       enabled: providerForm.enabled,
+      config: {
+        ...(providerForm.check_credits === 'yes' ? { check_credits: true } : providerForm.check_credits === 'no' ? { check_credits: false } : {}),
+        ...(providerForm.max_tokens.trim() && Number(providerForm.max_tokens) > 0 ? { max_tokens: Number(providerForm.max_tokens) } : {}),
+        ...(providerForm.reasoning_effort ? { reasoning_effort: providerForm.reasoning_effort } : {}),
+      },
     };
     if (providerForm.api_key_env.trim()) body.api_key_env = providerForm.api_key_env.trim();
     if (providerForm.remove_key) body.api_key = '';
@@ -460,6 +506,7 @@ export function AiPanel({ lang, onOpenProducts }: { lang: AdminLang; onOpenProdu
         language: runLanguage,
         researchMode: runResearchMode,
         draftMode: runDraftMode,
+        audit: runAudit,
       });
       toast('success', uiText('runStarted'));
       if (res?.run) setDetailRun(res.run as Run);
@@ -513,6 +560,17 @@ export function AiPanel({ lang, onOpenProducts }: { lang: AdminLang; onOpenProdu
   const readyProviders = providers.filter((p) => p.status === 'ready');
   const failovers = runs.reduce((sum, r) => sum + (r.trail ?? []).filter((t) => t.outcome === 'failed').length, 0);
   const draftsCreated = runs.reduce((sum, r) => sum + (r.drafts_created || 0), 0);
+  const usageTotals = data?.stats
+    ? { requests: data.stats.requests, tokens: data.stats.tokens, cost: data.stats.cost_usd }
+    : runs.reduce(
+        (acc, r) => {
+          acc.requests += Number(r.requests ?? 0) || 0;
+          acc.tokens += (Number(r.tokens_in ?? 0) || 0) + (Number(r.tokens_out ?? 0) || 0);
+          acc.cost += Number(r.cost_usd ?? 0) || 0;
+          return acc;
+        },
+        { requests: 0, tokens: 0, cost: 0 },
+      );
   const activeCount = activeRuns.length;
   const hasUsableProvider = providers.some((p) => p.enabled && p.has_key && p.status !== 'exhausted' && p.status !== 'error');
   const supplierName = (id: string | null) => data?.meta.suppliers.find((x) => x.id === id)?.name ?? null;
@@ -593,22 +651,30 @@ export function AiPanel({ lang, onOpenProducts }: { lang: AdminLang; onOpenProdu
             <div className="adm-stat">
               <div className="adm-stat-top"><span>{uiText('statsProviders')}</span><Zap size={16} aria-hidden="true" /></div>
               <strong>{readyProviders.length}<span style={{ fontSize: 15, color: 'var(--adm-ink-3)', fontWeight: 500 }}> / {providers.length}</span></strong>
-              <span>{fr ? 'fournisseurs prêts à répondre' : 'providers ready to answer'}</span>
+              <span>{uiText('statsProvidersSub')}</span>
             </div>
             <div className="adm-stat">
               <div className="adm-stat-top"><span>{uiText('statsRuns')}</span><Activity size={16} aria-hidden="true" /></div>
               <strong>{activeCount}</strong>
-              <span>{fr ? 'exécutions en file ou en cours' : 'runs queued or running'}</span>
+              <span>{uiText('statsRunsSub')}</span>
             </div>
             <div className="adm-stat">
               <div className="adm-stat-top"><span>{uiText('statsDrafts')}</span><Sparkles size={16} aria-hidden="true" /></div>
               <strong>{draftsCreated}</strong>
-              <span>{fr ? 'produits brouillons préparés par l’IA' : 'draft products prepared by AI'}</span>
+              <span>{uiText('statsDraftsSub')}</span>
             </div>
             <div className="adm-stat">
               <div className="adm-stat-top"><span>{uiText('statsFailovers')}</span><RotateCcw size={16} aria-hidden="true" /></div>
               <strong>{failovers}</strong>
-              <span>{fr ? 'tentatives échouées, basculées automatiquement' : 'failed attempts, switched automatically'}</span>
+              <span>{uiText('statsFailoversSub')}</span>
+            </div>
+            <div className="adm-stat">
+              <div className="adm-stat-top"><span>{uiText('statsUsage')}</span><Coins size={16} aria-hidden="true" /></div>
+              <strong>{usageTotals.requests}<span style={{ fontSize: 15, color: 'var(--adm-ink-3)', fontWeight: 500 }}> {uiText('statsUsageLine')}</span></strong>
+              <span>
+                {usageTotals.tokens.toLocaleString(fr ? 'fr-FR' : 'en-GB')} {uiText('statsUsageTokens')}
+                {usageTotals.cost > 0 ? ` · $${usageTotals.cost.toFixed(usageTotals.cost < 0.01 ? 4 : 2)}` : ''}
+              </span>
             </div>
           </div>
 
@@ -677,6 +743,11 @@ export function AiPanel({ lang, onOpenProducts }: { lang: AdminLang; onOpenProdu
                               {p.status === 'ready' && p.credits_remaining !== null && (
                                 <span className="cell-sub">{p.credits_remaining} {uiText('creditsLeft')}</span>
                               )}
+                              {(p.cost_usd > 0 || p.tokens_used > 0) && (
+                                <span className="cell-sub">
+                                  {p.cost_usd > 0 ? `$${p.cost_usd.toFixed(p.cost_usd < 0.01 ? 4 : 2)} · ` : ''}{p.tokens_used.toLocaleString(fr ? 'fr-FR' : 'en-GB')} {uiText('statsUsageTokens')} · {p.requests_count} {uiText('runRequests').toLowerCase()}
+                                </span>
+                              )}
                               {!p.enabled && <span className="cell-sub">{uiText('statusDisabled')}</span>}
                             </td>
                             <td>
@@ -692,7 +763,7 @@ export function AiPanel({ lang, onOpenProducts }: { lang: AdminLang; onOpenProdu
                                   {testingId === p.id ? <Loader2 size={13} className="spin" aria-hidden="true" /> : <FlaskConical size={13} aria-hidden="true" />}
                                   {testingId === p.id ? uiText('testInProgress') : uiText('actionTest')}
                                 </button>
-                                <button type="button" className="adm-link-btn" onClick={() => setProviderForm(providerToForm(p))}>{uiText('actionEdit')}</button>
+                                <button type="button" className="adm-link-btn" onClick={() => { setModelOptions([]); setProviderForm(providerToForm(p)); }}>{uiText('actionEdit')}</button>
                                 <button type="button" className="adm-link-btn" onClick={() => void toggleProvider(p)}>
                                   <Power size={13} aria-hidden="true" /> {p.enabled ? (fr ? 'Désactiver' : 'Disable') : (fr ? 'Activer' : 'Enable')}
                                 </button>
@@ -832,6 +903,20 @@ export function AiPanel({ lang, onOpenProducts }: { lang: AdminLang; onOpenProdu
                     <option value="ai">{uiText('fieldDraftModeAi')}</option>
                     <option value="raw">{uiText('fieldDraftModeRaw')}</option>
                   </select>
+                </div>
+                <div className="field">
+                  <label className="adm-check" style={{ alignItems: 'flex-start', marginTop: 4 }}>
+                    <input
+                      type="checkbox"
+                      checked={runAudit}
+                      disabled={runDraftMode === 'raw'}
+                      onChange={(e) => setRunAudit(e.target.checked)}
+                    />
+                    <span>
+                      {uiText('fieldAudit')}
+                      <span className="hint" style={{ display: 'block' }}>{uiText('fieldAuditHint')}</span>
+                    </span>
+                  </label>
                 </div>
               </div>
               <div className="field" style={{ marginBottom: 8 }}>
@@ -1000,8 +1085,25 @@ export function AiPanel({ lang, onOpenProducts }: { lang: AdminLang; onOpenProdu
               </div>
               <div className="field">
                 <label htmlFor="ai-pf-model">{uiText('fieldModel')}</label>
-                <input id="ai-pf-model" className="input" placeholder={selectedPreset?.default_model || 'model-id'} value={providerForm.model} onChange={(e) => setProviderForm({ ...providerForm, model: e.target.value })} />
-                <span className="hint">{uiText('fieldModelHint')}</span>
+                <div style={{ display: 'flex', gap: 6 }}>
+                  <input id="ai-pf-model" className="input" list="ai-model-options" placeholder={selectedPreset?.default_model || 'model-id'} value={providerForm.model} onChange={(e) => setProviderForm({ ...providerForm, model: e.target.value })} />
+                  {providerForm.id && providerForm.protocol !== 'manus_agent' && (
+                    <Btn variant="secondary" size="sm" loading={modelsBusy} disabled={!providerForm.has_stored_key} onClick={() => void listModels()}>
+                      {modelsBusy ? uiText('modelsLoading') : uiText('modelsList')}
+                    </Btn>
+                  )}
+                </div>
+                <datalist id="ai-model-options">
+                  {Array.from(new Set([...(modelOptions ?? []), ...(selectedPreset?.suggested_models ?? [])])).map((m) => (
+                    <option key={m} value={m} />
+                  ))}
+                </datalist>
+                <span className="hint">
+                  {uiText('fieldModelHint')}
+                  {(selectedPreset?.suggested_models ?? []).length > 0 && (
+                    <> · <b>{uiText('presetDefaultModel')}:</b> {(selectedPreset?.suggested_models ?? []).slice(0, 3).join(', ')}</>
+                  )}
+                </span>
               </div>
             </div>
 
@@ -1077,6 +1179,36 @@ export function AiPanel({ lang, onOpenProducts }: { lang: AdminLang; onOpenProdu
               />
               <span>{uiText('fieldEnabled')}</span>
             </label>
+
+            <details className="adm-details">
+              <summary>{uiText('fieldAdvanced')}</summary>
+              <div className="adm-form-grid" style={{ marginTop: 10 }}>
+                <div className="field">
+                  <label htmlFor="ai-pf-credits">{uiText('fieldCheckCredits')}</label>
+                  <select id="ai-pf-credits" className="select" value={providerForm.check_credits} onChange={(e) => setProviderForm({ ...providerForm, check_credits: e.target.value === 'yes' ? 'yes' : e.target.value === 'no' ? 'no' : 'auto' })}>
+                    <option value="auto">{uiText('optAuto')}</option>
+                    <option value="yes">{uiText('optYes')}</option>
+                    <option value="no">{uiText('optNo')}</option>
+                  </select>
+                </div>
+                <div className="field">
+                  <label htmlFor="ai-pf-maxtok">{uiText('fieldMaxTokens')}</label>
+                  <input id="ai-pf-maxtok" className="input" type="number" min={64} max={32000} step={64} placeholder="1600" value={providerForm.max_tokens} onChange={(e) => setProviderForm({ ...providerForm, max_tokens: e.target.value })} />
+                  <span className="hint">{uiText('fieldMaxTokensHint')}</span>
+                </div>
+                {providerForm.protocol !== 'manus_agent' && (
+                  <div className="field">
+                    <label htmlFor="ai-pf-effort">{uiText('fieldReasoningEffort')}</label>
+                    <select id="ai-pf-effort" className="select" value={providerForm.reasoning_effort} onChange={(e) => setProviderForm({ ...providerForm, reasoning_effort: e.target.value })}>
+                      <option value="">{uiText('optDefault')}</option>
+                      <option value="low">low</option>
+                      <option value="medium">medium</option>
+                      <option value="high">high</option>
+                    </select>
+                  </div>
+                )}
+              </div>
+            </details>
 
             <p className="modal-note">
               {fr
@@ -1165,6 +1297,16 @@ export function AiPanel({ lang, onOpenProducts }: { lang: AdminLang; onOpenProdu
                 </dd>
                 <dt>{uiText('runDraftsCreated')}</dt>
                 <dd>{detailRun.drafts_created || 0}</dd>
+                <dt>{uiText('runRequests')}</dt>
+                <dd>{detailRun.requests ?? 0}</dd>
+                <dt>{uiText('tokIn')} / {uiText('tokOut')}</dt>
+                <dd>{(detailRun.tokens_in ?? 0).toLocaleString(fr ? 'fr-FR' : 'en-GB')} / {(detailRun.tokens_out ?? 0).toLocaleString(fr ? 'fr-FR' : 'en-GB')}</dd>
+                {detailRun.cost_usd !== undefined && detailRun.cost_usd !== null && detailRun.cost_usd > 0 && (
+                  <>
+                    <dt>{uiText('runCost')}</dt>
+                    <dd>${Number(detailRun.cost_usd).toFixed(Number(detailRun.cost_usd) < 0.01 ? 4 : 2)}</dd>
+                  </>
+                )}
                 {detailRun.started_at && (
                   <>
                     <dt>{uiText('runDate')}</dt>
