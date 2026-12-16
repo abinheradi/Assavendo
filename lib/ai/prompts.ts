@@ -72,8 +72,9 @@ export function buildResearchMessages(input: ResearchPromptInput): ChatMessage[]
     '- category_slug must be one of the slugs provided, or null.',
     `- Return between 1 and ${input.count} candidates, the most relevant first.`,
     `- Titles and summaries must be written in ${fr ? 'French' : 'English'}.`,
-    '- Reply with ONE JSON object and nothing else (no markdown, no commentary) using exactly this shape:',
+    '- Reply with ONE JSON object and nothing else (no markdown, no commentary, no code fence) using exactly this shape:',
     RESEARCH_JSON_SHAPE,
+    '- The reply must be valid JSON parseable by JSON.parse: double quotes only, no trailing comma.',
   ].join('\n');
 
   const lines: string[] = [];
@@ -161,6 +162,7 @@ export function buildManusResearchPrompt(input: ResearchPromptInput): string {
   lines.push(`- Write title and summary in ${fr ? 'French' : 'English'}; specs is a short list of technical/commercial details.`);
   lines.push('- Do not ask the user questions: if a detail is missing, use null and finish the task.');
   lines.push('- Finish with the structured output result once your candidate list is complete.');
+  lines.push('- If structured output is not available, end with ONE JSON object {"summary":"…","candidates":[…]} as the final message, with no markdown fence.');
   return lines.join('\n');
 }
 
@@ -182,7 +184,8 @@ export function buildDraftMessages(
     `- suggested_price: retail price suggestion as a number in ${ctx.currency}, only if the cost is unknown; otherwise null.`,
     '- category_slug must be one of the provided slugs or null.',
     '- Keep the exact same order and 1-based "index" as the candidates.',
-    '- Reply with ONE JSON object and nothing else (no markdown, no commentary):',
+    '- French copy uses proper French typography (apostrophes, accents). Do not translate brand names.',
+    '- Reply with ONE JSON object and nothing else (no markdown, no commentary, no code fence):',
     '{"drafts": [{"index": 1, "title_en": "", "title_fr": "", "short_description_en": "", "short_description_fr": "", "description_en": "", "description_fr": "", "tags": [""], "sku": null, "unit_label": "unit", "category_slug": null, "suggested_price": null, "image_url": null}]}',
   ].join('\n');
   const payload = candidates.map((c, i) => ({
@@ -211,9 +214,184 @@ export function buildDraftMessages(
   ];
 }
 
+export interface AuditCandidate {
+  title: string;
+  summary: string;
+  specs: string;
+  cost_price: number | null;
+  currency: string | null;
+  moq: number | null;
+  source_url: string | null;
+  supplier_name?: string | null;
+}
+
+export interface AuditDraft {
+  index: number;
+  title_en: string;
+  title_fr: string;
+  short_description_en: string;
+  short_description_fr: string;
+  description_en: string;
+  description_fr: string;
+  tags: string[];
+  sku: string | null;
+  unit_label: string;
+  suggested_price: number | null;
+  category_slug: string | null;
+  image_url: string | null;
+  raw: Record<string, unknown>;
+}
+
+/** Self-review prompt: a second provider checks the drafts before rows are created. */
+export function buildAuditMessages(
+  candidates: Array<{ candidate: ResearchCandidate; draft: DraftItem }>,
+  ctx: { currency: string; categories: CategoryOption[] },
+): ChatMessage[] {
+  const system = [
+    'You are the quality reviewer for Assavendo, a bilingual (French/English) e-commerce store.',
+    'You receive research candidates and the product drafts prepared from them. Check every draft for:',
+    '- factual claims, certifications, warranties, measurements or brand names that are NOT supported by the candidate (hallucinations) — remove them;',
+    '- a missing or wrong translation between the English and French fields;',
+    '- HTML or markdown markup, keyword stuffing, ALL CAPS titles, empty or duplicated copy;',
+    '- tags or a category that do not match the product;',
+    '- a missing title_en/title_fr/short_description_en/fr/description_en/fr.',
+    'Rewrite only what is needed; keep good copy untouched and never add new facts.',
+    'Rules:',
+    `- suggested_price is a retail price in ${ctx.currency} (number) or null when the cost is known.`,
+    '- category_slug must be one of the provided slugs or null.',
+    '- Keep the exact same 1-based "index" as the drafts you receive, same order, same count.',
+    '- Reply with ONE JSON object and nothing else (no markdown, no commentary, no code fence):',
+    '{"drafts": [{"index": 1, "title_en": "", "title_fr": "", "short_description_en": "", "short_description_fr": "", "description_en": "", "description_fr": "", "tags": [""], "sku": null, "unit_label": "unit", "category_slug": null, "suggested_price": null, "image_url": null, "changes": "short note or empty"}]}',
+  ].join('\n');
+  const payload = candidates.map((entry, i) => ({
+    index: i + 1,
+    candidate: {
+      title: entry.candidate.title,
+      summary: entry.candidate.summary,
+      specs: entry.candidate.specs,
+      cost_price: entry.candidate.cost_price,
+      currency: entry.candidate.currency,
+      moq: entry.candidate.moq,
+      source_url: entry.candidate.source_url,
+    },
+    draft: {
+      title_en: entry.draft.title_en,
+      title_fr: entry.draft.title_fr,
+      short_description_en: entry.draft.short_description_en,
+      short_description_fr: entry.draft.short_description_fr,
+      description_en: entry.draft.description_en,
+      description_fr: entry.draft.description_fr,
+      tags: entry.draft.tags,
+      sku: entry.draft.sku,
+      unit_label: entry.draft.unit_label,
+      category_slug: entry.draft.category_slug,
+      suggested_price: entry.draft.suggested_price,
+      image_url: entry.draft.image_url,
+    },
+  }));
+  const user = [
+    'Available categories (slug — English / French):',
+    categoryBlock(ctx.categories),
+    `Items to review (JSON): ${JSON.stringify(payload)}`,
+  ].join('\n\n');
+  return [
+    { role: 'system', content: system },
+    { role: 'user', content: user },
+  ];
+}
+
+export interface AuditResult {
+  drafts: AuditDraft[];
+  changes: string[];
+}
+
+/** Tolerant audit parsing: invalid fields fall back to the original draft value. */
+export function normalizeAuditResult(raw: Record<string, unknown> | null, originals: DraftItem[]): AuditResult | null {
+  if (!raw) return null;
+  const list = pickArray(raw, ['drafts', 'products', 'items', 'results']);
+  if (!list.length) return null;
+  const byIndex = new Map<number, Record<string, unknown>>();
+  const positional: Record<string, unknown>[] = [];
+  for (const entry of list) {
+    if (!entry || typeof entry !== 'object') continue;
+    const item = entry as Record<string, unknown>;
+    positional.push(item);
+    const idx = asNumber(item.index ?? item.id);
+    if (idx !== null && idx >= 1) byIndex.set(Math.floor(idx), item);
+  }
+  const changes: string[] = [];
+  const drafts: AuditDraft[] = originals.map((orig, i) => {
+    const item = (byIndex.get(i + 1) ?? positional[i] ?? {}) as Record<string, unknown>;
+    const change = plainText(item.changes ?? item.change ?? item.note, 200);
+    if (change) changes.push(`${orig.title_en.slice(0, 60)}: ${change}`);
+    const titleEn = plainText(item.title_en, 90) || orig.title_en;
+    const titleFr = plainText(item.title_fr, 90) || orig.title_fr;
+    const shortEn = plainText(item.short_description_en, 160) || orig.short_description_en;
+    const shortFr = plainText(item.short_description_fr, 160) || orig.short_description_fr;
+    const descEn = plainText(item.description_en, 4000) || orig.description_en;
+    const descFr = plainText(item.description_fr, 4000) || orig.description_fr;
+    const tags = asStringList(item.tags, 8, 40);
+    const unitRaw = asString(item.unit_label ?? item.unit, 20).toLowerCase().replace(/[^a-z]/g, '');
+    const UNITS = ['unit', 'piece', 'pack', 'set', 'license', 'month', 'hour', 'project', 'download', 'bundle'];
+    const suggested = asNumber(item.suggested_price ?? item.price);
+    return {
+      index: i + 1,
+      title_en: titleEn,
+      title_fr: titleFr,
+      short_description_en: shortEn,
+      short_description_fr: shortFr,
+      description_en: descEn,
+      description_fr: descFr,
+      tags: tags.length ? tags : orig.tags,
+      sku: asString(item.sku, 60) || orig.sku,
+      unit_label: UNITS.includes(unitRaw) ? unitRaw : orig.unit_label,
+      suggested_price: suggested !== null && suggested > 0 ? Math.round(suggested * 100) / 100 : orig.suggested_price,
+      category_slug: cleanSlug(item.category_slug ?? item.category, 80) ?? orig.category_slug,
+      image_url: asUrl(item.image_url ?? item.image) ?? orig.image_url,
+      raw: item,
+    };
+  });
+  return { drafts, changes };
+}
+
+
 /* -------------------------------------------------------------------------- */
 /* Normalisers                                                                */
 /* -------------------------------------------------------------------------- */
+
+/** Strips HTML tags/entities that some models wrap around plain-text copy. */
+function plainText(value: unknown, max = 4000): string {
+  const s = asString(value, max * 2);
+  if (!s) return '';
+  if (!/[<&]/.test(s)) return s.slice(0, max);
+  return s
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/p>/gi, '\n\n')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+    .slice(0, max);
+}
+
+function cleanSlug(value: unknown, max = 80): string | null {
+  const raw = asString(value, max);
+  if (!raw) return null;
+  const slug = raw
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, max);
+  return slug || null;
+}
 
 function pickArray(raw: Record<string, unknown>, keys: string[]): unknown[] {
   for (const key of keys) {
@@ -238,7 +416,7 @@ export function normalizeResearchResult(raw: Record<string, unknown> | null, lim
     const leadRaw = asNumber(item.lead_time_days ?? item.lead_time ?? item.delivery_days);
     candidates.push({
       title,
-      summary: asString(item.summary ?? item.description ?? item.short_description, 800),
+      summary: plainText(item.summary ?? item.description ?? item.short_description, 800),
       source_url: asUrl(item.source_url ?? item.url ?? item.link),
       image_url: asUrl(item.image_url ?? item.image ?? item.imageUrl),
       supplier_sku: asString(item.supplier_sku ?? item.sku, 60) || null,
@@ -246,8 +424,8 @@ export function normalizeResearchResult(raw: Record<string, unknown> | null, lim
       currency: /^[A-Z]{3}$/.test(currencyRaw) ? currencyRaw : null,
       moq: moqRaw !== null && moqRaw > 0 ? Math.floor(moqRaw) : null,
       lead_time_days: leadRaw !== null && leadRaw >= 0 && leadRaw <= 365 ? Math.floor(leadRaw) : null,
-      specs: asString(item.specs ?? item.specifications ?? item.details, 1200),
-      category_slug: asString(item.category_slug ?? item.category, 80).toLowerCase().replace(/\s+/g, '-') || null,
+      specs: plainText(item.specs ?? item.specifications ?? item.details, 1200),
+      category_slug: cleanSlug(item.category_slug ?? item.category, 80),
     });
     if (candidates.length >= limit) break;
   }
@@ -265,14 +443,17 @@ export function normalizeDraftResult(raw: Record<string, unknown> | null, candid
     const idx = asNumber(item.index ?? item.id);
     if (idx !== null && idx >= 1) byIndex.set(Math.floor(idx), item);
   }
+  const UNITS = ['unit', 'piece', 'pack', 'set', 'license', 'month', 'hour', 'project', 'download', 'bundle'];
   return candidates.map((candidate, i) => {
     const item = (byIndex.get(i + 1) ?? positional[i] ?? {}) as Record<string, unknown>;
-    const titleEn = asString(item.title_en ?? item.title, 90) || candidate.title.slice(0, 90);
-    const titleFr = asString(item.title_fr, 90) || titleEn;
-    const shortEn = asString(item.short_description_en ?? item.short_description, 160) || candidate.summary.slice(0, 160);
-    const shortFr = asString(item.short_description_fr, 160) || shortEn;
-    const descEn = asString(item.description_en ?? item.description, 4000) || [candidate.summary, candidate.specs].filter(Boolean).join('\n\n').slice(0, 4000) || titleEn;
-    const descFr = asString(item.description_fr, 4000) || descEn;
+    const titleEn = plainText(item.title_en ?? item.title, 90) || candidate.title.slice(0, 90);
+    const titleFr = plainText(item.title_fr, 90) || titleEn;
+    const shortEn = plainText(item.short_description_en ?? item.short_description, 160) || candidate.summary.slice(0, 160);
+    const shortFr = plainText(item.short_description_fr, 160) || shortEn;
+    const descEn = plainText(item.description_en ?? item.description, 4000) || [candidate.summary, candidate.specs].filter(Boolean).join('\n\n').slice(0, 4000) || titleEn;
+    const descFr = plainText(item.description_fr, 4000) || descEn;
+    const unitRaw = asString(item.unit_label ?? item.unit, 20).toLowerCase().replace(/[^a-z]/g, '');
+    const suggested = asNumber(item.suggested_price ?? item.price);
     return {
       index: i + 1,
       title_en: titleEn,
@@ -283,12 +464,26 @@ export function normalizeDraftResult(raw: Record<string, unknown> | null, candid
       description_fr: descFr,
       tags: asStringList(item.tags, 8, 40),
       sku: asString(item.sku, 60) || null,
-      unit_label: asString(item.unit_label ?? item.unit, 20).toLowerCase() || 'unit',
-      category_slug: asString(item.category_slug ?? item.category, 80).toLowerCase().replace(/\s+/g, '-') || candidate.category_slug,
-      suggested_price: asNumber(item.suggested_price ?? item.price),
+      unit_label: UNITS.includes(unitRaw) ? unitRaw : 'unit',
+      category_slug: cleanSlug(item.category_slug ?? item.category, 80) ?? candidate.category_slug,
+      suggested_price: suggested !== null && suggested > 0 ? Math.round(suggested * 100) / 100 : null,
       image_url: asUrl(item.image_url ?? item.image) ?? candidate.image_url,
     };
   });
+}
+
+const TAG_STOPWORDS = new Set(['the', 'and', 'for', 'with', 'from', 'les', 'des', 'une', 'pour', 'avec', 'dans', 'sur', 'par', 'lot', 'set', 'pack', 'new', 'plus', 'pro', 'de', 'du', 'la', 'le', 'et', 'en', 'a', 'of', 'to', 'in', 'on']);
+
+function tagsFromTitle(title: string): string[] {
+  const words = title
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\s-]/g, ' ')
+    .split(/\s+/)
+    .map((w) => w.replace(/^-+|-+$/g, ''))
+    .filter((w) => w.length >= 3 && !TAG_STOPWORDS.has(w) && !/^\d+$/.test(w));
+  return Array.from(new Set(words)).slice(0, 4);
 }
 
 /** Deterministic fallback draft when no drafting provider could produce copy. */
@@ -303,7 +498,7 @@ export function fallbackDrafts(candidates: ResearchCandidate[]): DraftItem[] {
       short_description_fr: c.summary.slice(0, 160),
       description_en: desc.slice(0, 4000),
       description_fr: desc.slice(0, 4000),
-      tags: [],
+      tags: tagsFromTitle(c.title),
       sku: c.supplier_sku,
       unit_label: 'unit',
       category_slug: c.category_slug,

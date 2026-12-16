@@ -51,6 +51,12 @@ export function maskSecret(plain: string): string {
   return `${value.slice(0, 5)}…${value.slice(-4)}`;
 }
 
+/** Stable non-reversible fingerprint used to detect that a provider key was replaced. */
+export function keyFingerprint(key: string | null | undefined): string | null {
+  if (!key) return null;
+  return createHash('sha256').update(`assavendo-key-fp:${key}`).digest('hex').slice(0, 32);
+}
+
 const SAFE_ENV_RE = /^[A-Z][A-Z0-9_]{2,63}$/;
 
 export function cleanEnvName(value: unknown): string | null {

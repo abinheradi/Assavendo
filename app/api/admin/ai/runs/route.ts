@@ -27,6 +27,10 @@ function trimRun(run: AiRunRow, full = false) {
     trail: full ? (Array.isArray(run.trail) ? run.trail : []) : (Array.isArray(run.trail) ? run.trail.slice(-12) : []),
     log: full ? (Array.isArray(run.log) ? run.log.slice(-60) : []) : (Array.isArray(run.log) ? run.log.slice(-6) : []),
     drafts_created: run.drafts_created,
+    requests: Number(run.requests ?? 0) || 0,
+    tokens_in: Number(run.tokens_in ?? 0) || 0,
+    tokens_out: Number(run.tokens_out ?? 0) || 0,
+    cost_usd: Number(run.cost_usd ?? 0) || 0,
     started_at: run.started_at,
     finished_at: run.finished_at,
     created_at: run.created_at,
@@ -70,6 +74,7 @@ export async function POST(request: NextRequest) {
         marginPercent,
         researchMode: b.researchMode === 'agent_manus' || b.researchMode === 'chat' ? b.researchMode : 'auto',
         draftMode: b.draftMode === 'raw' ? 'raw' : 'ai',
+        audit: b.audit === true,
         language,
       },
       requestedBy: c.user?.id ?? null,
@@ -106,6 +111,8 @@ export async function PATCH(request: NextRequest) {
       if (['succeeded', 'partial', 'failed', 'cancelled'].includes(row.status)) {
         return NextResponse.json({ run: trimRun(row, true) });
       }
+      // Clear the lock as part of the same write so an in-flight worker's CAS save cannot win
+      // (saveRun filters on lock_epoch). The worker notices the ownership loss on its next save.
       await c.supabase.from('ai_runs').update({ status: 'cancelled', finished_at: new Date().toISOString(), lock_epoch: null }).eq('id', id);
       const { data: fresh } = await c.supabase.from('ai_runs').select('*').eq('id', id).maybeSingle();
       return NextResponse.json({ run: trimRun((fresh ?? row) as AiRunRow, true), done: true });

@@ -4,7 +4,7 @@
    provider fails, is rate-limited or has no credit left. Server-only. */
 
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { chatCompletion, checkCredits, createManusTask, pollManusTask, sendManusMessage, testManusConnection, type ChatMessage, type ChatOutcome } from './adapters';
+import { chatCompletion, checkCredits, createManusTask, listProviderModels, pollManusTask, sendManusMessage, testManusConnection, type ChatMessage, type ChatOutcome } from './adapters';
 import { classifyHttpFailure } from './failures';
 import {
   creditsApplicable,
@@ -14,8 +14,9 @@ import {
   recordProviderSuccess,
   resetProviderState,
   resolveRuntime,
+  updateProviderState,
 } from './registry';
-import { sortForDomain, toSafeProvider } from './presets';
+import { getPreset, sortForDomain, toSafeProvider } from './presets';
 import type { AiDomain, AiFailure, AiProviderRuntime, SafeAiProvider, TrailEntry } from './types';
 
 export interface RouterAttempt {
@@ -26,6 +27,7 @@ export interface RouterAttempt {
   kind?: string;
   error?: string;
   ms?: number;
+  usage?: { prompt?: number; completion?: number; costUsd?: number };
 }
 
 export interface ChatResult {
@@ -74,6 +76,8 @@ export interface RunOptions {
   /** Optional callback invoked after each attempt so long runs can expose progress. */
   onAttempt?: (attempt: RouterAttempt, trail: TrailEntry) => Promise<void> | void;
   trail?: TrailEntry[];
+  /** Persists usage/billing on the provider row (default true; skipped for the test ping). */
+  countUsage?: boolean;
 }
 
 /**
@@ -101,8 +105,12 @@ export async function runChatAcrossProviders(
   for (const provider of eligible.slice(0, Math.max(1, maxAttempts))) {
     const label = providerLabel(provider);
     // Pre-flight balance check when the provider exposes a free balance endpoint.
+    // The value is carried into recordProviderSuccess so the fresh balance is persisted
+    // (otherwise the stale snapshot loaded above would reset it to null).
+    let preflightCredits: number | null | undefined;
     if (creditsApplicable(provider)) {
       const credit = await checkCredits(provider).catch(() => null);
+      if (credit && credit.credits !== null) preflightCredits = credit.credits;
       if (credit && !credit.ok) {
         const failure: AiFailure = { kind: 'credits', message: `${label}: ${credit.detail || 'no credit remaining.'}` };
         await recordProviderFailure(supabase, provider, failure);
@@ -138,16 +146,24 @@ export async function runChatAcrossProviders(
     }
     const ms = outcome.latencyMs ?? Date.now() - started;
     if (outcome.ok) {
-      await recordProviderSuccess(supabase, provider, { latencyMs: ms });
-      const attempt: RouterAttempt = { providerId: provider.id, provider: provider.name, model: outcome.model, outcome: 'success', ms };
+      const tokens = outcome.usage ? (outcome.usage.prompt ?? 0) + (outcome.usage.completion ?? 0) : 0;
+      const costUsd = outcome.usage?.costUsd;
+      await recordProviderSuccess(supabase, provider, {
+        latencyMs: ms,
+        credits: preflightCredits,
+        usage: { tokens, costUsd },
+        key: provider.key,
+        countRequest: opts.countUsage !== false,
+      });
+      const attempt: RouterAttempt = { providerId: provider.id, provider: provider.name, model: outcome.model, outcome: 'success', ms, usage: outcome.usage };
       attempts.push(attempt);
-      const entry = trailEntry(stage, domain, provider, 'success', { ms });
+      const entry = trailEntry(stage, domain, provider, 'success', { ms, tokens: tokens || undefined, cost_usd: costUsd });
       trail?.push(entry);
       await opts.onAttempt?.(attempt, entry);
       return { ok: true, content: outcome.content, providerId: provider.id, providerName: provider.name, model: outcome.model, attempts };
     }
     const failure = outcome.failure;
-    await recordProviderFailure(supabase, provider, failure, { latencyMs: ms });
+    await recordProviderFailure(supabase, provider, failure, { latencyMs: ms, countRequest: opts.countUsage !== false });
     const attempt: RouterAttempt = { providerId: provider.id, provider: provider.name, model: provider.model, outcome: 'failed', kind: failure.kind, error: failure.message, ms };
     attempts.push(attempt);
     const entry = trailEntry(stage, domain, provider, 'failed', { kind: failure.kind, error: failure.message, ms });
@@ -213,7 +229,7 @@ export async function startAgentAcrossProviders(
     const created = await createManusTask(provider, prompt, { title: opts.title, schema });
     const ms = (created.ok ? Date.now() - started : created.latencyMs ?? Date.now() - started);
     if (created.ok) {
-      await recordProviderSuccess(supabase, provider, { latencyMs: ms, credits: credit?.credits ?? undefined });
+      await recordProviderSuccess(supabase, provider, { latencyMs: ms, credits: credit?.credits ?? undefined, key: provider.key });
       const attempt: RouterAttempt = { providerId: provider.id, provider: provider.name, model: provider.model, outcome: 'success', ms };
       attempts.push(attempt);
       const entry = trailEntry('research', 'research', provider, 'success', { ms });
@@ -238,7 +254,20 @@ export async function pollAgentTask(supabase: SupabaseClient, providerId: string
   if (error || !data) return { ok: false as const, failure: { kind: 'config', message: 'The agent provider that started this task no longer exists.' } as AiFailure };
   const runtime = resolveRuntime(data as never);
   const result = await pollManusTask(runtime, taskId);
-  if (!result.ok) await recordProviderFailure(supabase, runtime, result.failure);
+  if (!result.ok) {
+    await recordProviderFailure(supabase, runtime, result.failure, { countRequest: false });
+    return result;
+  }
+  if (result.info.status === 'stopped' && result.info.creditsUsed !== null) {
+    // Manus bills credits per task: reflect the final consumption on the provider row.
+    const { data: fresh } = await supabase.from('ai_providers').select('credits_remaining').eq('id', providerId).maybeSingle();
+    const before = fresh ? Number((fresh as { credits_remaining?: number | null }).credits_remaining) : NaN;
+    const patch: { credits_remaining?: number } = {};
+    if (fresh && (fresh as { credits_remaining?: number | null }).credits_remaining !== null && Number.isFinite(before)) {
+      patch.credits_remaining = Math.max(0, Math.round((before - result.info.creditsUsed) * 1000) / 1000);
+    }
+    if (Object.keys(patch).length) await updateProviderState(supabase, providerId, patch);
+  }
   return result;
 }
 
@@ -248,6 +277,37 @@ export async function nudgeAgentTask(supabase: SupabaseClient, providerId: strin
   if (error || !data) return { ok: false as const };
   const runtime = resolveRuntime(data as never);
   return sendManusMessage(runtime, taskId, message);
+}
+
+/** Lists the models a provider key can call (admin model picker). */
+export async function listModelsForProvider(supabase: SupabaseClient, providerId: string): Promise<{ ok: boolean; models?: string[]; error?: string }> {
+  const { data, error } = await supabase.from('ai_providers').select('*').eq('id', providerId).maybeSingle();
+  if (error || !data) return { ok: false, error: 'Provider not found.' };
+  const runtime = resolveRuntime(data as never);
+  if (runtime.protocol === 'manus_agent') {
+    return { ok: true, models: (getPreset(runtime.preset).suggested_models ?? ['standard', 'lite', 'max']) };
+  }
+  const result = await listProviderModels(runtime);
+  if (!result.ok) return { ok: false, error: result.failure.message };
+  return { ok: true, models: result.models };
+}
+
+/** Picks the best model from a live list when the configured one is not offered (cheap heuristic). */
+export function pickFallbackModel(models: string[], preset: string, current: string): string | null {
+  if (!models.length) return null;
+  const lower = models.map((m) => m.toLowerCase());
+  const hasCurrent = current && lower.includes(current.toLowerCase());
+  if (hasCurrent) return null;
+  const prefer = preset === 'openrouter'
+    ? [/:free$/i, /gpt-oss/i, /llama.*(70b|maverick|scout|8b|3\.3|4)/i, /qwen/i, /mistral|mixtral|gemma|deepseek|glm|kimi/i]
+    : [/gpt-oss-120b/i, /gpt-oss/i, /(llama.*(70b|3\.3|4|maverick|scout))/i, /qwen.*(plus|max|27b|32b|30b|235b)/i, /deepseek.*(chat|v3|v4|flash)/i, /kimi/i, /mistral|mixtral/i, /gemma/i];
+  for (const re of prefer) {
+    const hit = models.find((m) => re.test(m));
+    if (hit) return hit;
+  }
+  // Never return an obviously non-chat endpoint.
+  const chat = models.find((m) => !/(embed|whisper|tts|rerank|moderation|image|dall|audio|vision-only|guard)/i.test(m));
+  return chat ?? models[0];
 }
 
 export interface TestResult {
@@ -277,10 +337,10 @@ export async function testProvider(supabase: SupabaseClient, providerId: string)
     const result = await testManusConnection(runtime);
     if (result.ok) {
       const detail = result.credits === null ? 'Manus key accepted.' : `Manus key accepted — ${result.credits} credits available.`;
-      await recordProviderSuccess(supabase, data as never, { latencyMs: result.latencyMs, credits: result.credits, detail });
+      await recordProviderSuccess(supabase, data as never, { latencyMs: result.latencyMs, credits: result.credits, detail, key: runtime.key, countRequest: false });
       return { ok: true, latencyMs: result.latencyMs, credits: result.credits, detail };
     }
-    await recordProviderFailure(supabase, data as never, result.failure, { latencyMs: result.latencyMs });
+    await recordProviderFailure(supabase, data as never, result.failure, { latencyMs: result.latencyMs, countRequest: false });
     return { ok: false, latencyMs: result.latencyMs ?? 0, error: result.failure.message, kind: result.failure.kind, status: result.failure.status };
   }
   const pre = creditsApplicable(runtime) ? await checkCredits(runtime).catch(() => null) : null;
@@ -302,10 +362,10 @@ export async function testProvider(supabase: SupabaseClient, providerId: string)
       await recordProviderFailure(supabase, data as never, failure, { latencyMs: outcome.latencyMs });
       return { ok: false, latencyMs: outcome.latencyMs, credits: pre.credits, error: failure.message, kind: 'credits' };
     }
-    await recordProviderSuccess(supabase, data as never, { latencyMs: outcome.latencyMs, credits, detail });
+    await recordProviderSuccess(supabase, data as never, { latencyMs: outcome.latencyMs, credits, detail, key: runtime.key, countRequest: false });
     return { ok: true, latencyMs: outcome.latencyMs, credits, detail };
   }
-  await recordProviderFailure(supabase, data as never, outcome.failure, { latencyMs: outcome.latencyMs });
+  await recordProviderFailure(supabase, data as never, outcome.failure, { latencyMs: outcome.latencyMs, countRequest: false });
   return {
     ok: false,
     latencyMs: outcome.latencyMs ?? 0,

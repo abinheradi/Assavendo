@@ -20,10 +20,12 @@ import {
   uniqueSlug,
 } from './drafts';
 import {
+  buildAuditMessages,
   buildDraftMessages,
   buildManusResearchPrompt,
   buildResearchMessages,
   fallbackDrafts,
+  normalizeAuditResult,
   normalizeDraftResult,
   normalizeResearchResult,
   researchStructuredSchema,
@@ -55,6 +57,8 @@ export interface RunOptions {
   marginPercent: number;
   researchMode: 'auto' | 'agent_manus' | 'chat';
   draftMode: 'ai' | 'raw';
+  /** Optional second-provider review pass on the drafts before rows are created. */
+  audit: boolean;
   language: RunLanguage;
   supplierId: string | null;
   categoryId: string | null;
@@ -67,6 +71,7 @@ export const DEFAULT_RUN_OPTIONS: RunOptions = {
   marginPercent: 30,
   researchMode: 'auto',
   draftMode: 'ai',
+  audit: false,
   language: 'fr',
   supplierId: null,
   categoryId: null,
@@ -105,6 +110,23 @@ export interface EngineCopy {
   summary: (n: number) => string;
   noDraftCreated: string;
   stoppedUnexpectedly: string;
+  auditSkipped: string;
+  auditDone: (n: number, changes: number) => string;
+  auditFailed: string;
+  deadlineDeferred: string;
+  researchTimeBudget: string;
+  badJson: (provider: string) => string;
+  researchNote: (provider: string, note: string) => string;
+  agentPollFailed: (message: string) => string;
+  agentNote: (note: string) => string;
+  agentStructuredFailed: (message: string) => string;
+  agentWorking: (polls: number) => string;
+  agentStatus: (status: string, waitType: string | null) => string;
+  badDraft: (provider: string) => string;
+  noUsableDraft: (provider: string) => string;
+  agentFallback: string;
+  researchCompleteNextPass: string;
+  retryWithAnotherProvider: string;
 }
 
 const COPY: Record<RunLanguage, EngineCopy> = {
@@ -132,6 +154,23 @@ const COPY: Record<RunLanguage, EngineCopy> = {
     summary: (n) => `${n} brouillon(s) de produit préparé(s), à relire dans Produits.`,
     noDraftCreated: 'Aucun brouillon n’a pu être créé.',
     stoppedUnexpectedly: 'L’exécution IA s’est arrêtée de façon inattendue.',
+    auditSkipped: 'Relecture qualité ignorée : aucun autre fournisseur de rédaction disponible.',
+    auditDone: (n, changes) => `Relecture qualité : ${n} brouillon(s) vérifié(s)${changes ? `, ${changes} correction(s)` : ', aucune correction nécessaire'}.`,
+    auditFailed: 'La relecture qualité a échoué — les brouillons sont enregistrés tels quels.',
+    deadlineDeferred: 'Budget de temps atteint — la suite est reprise au prochain passage.',
+    researchTimeBudget: 'Budget de temps atteint pendant la recherche — reprise au prochain passage.',
+    badJson: (provider) => `Réponse de ${provider} : JSON invalide — nouvel essai avec un autre fournisseur.`,
+    researchNote: (provider, note) => `Note de recherche (${provider}) : ${note}`,
+    agentPollFailed: (message) => `Échec de l’interrogation de l’agent (nouvel essai prévu) : ${message}`,
+    agentNote: (note) => `Note de l’agent : ${note}`,
+    agentStructuredFailed: (message) => `Sortie structurée de l’agent invalide : ${message}`,
+    agentWorking: (polls) => `L’agent travaille… (interrogation ${polls})`,
+    agentStatus: (status, waitType) => `Statut de l’agent : ${status}${waitType ? ` — en attente de ${waitType}` : ''}. Nouvelle interrogation au prochain passage.`,
+    badDraft: (provider) => `Réponse de rédaction de ${provider} : JSON invalide — nouvel essai avec un autre fournisseur.`,
+    noUsableDraft: (provider) => `Réponse de rédaction de ${provider} : aucun texte exploitable — nouvel essai avec un autre fournisseur.`,
+    agentFallback: 'L’agent Manus n’a pas pu démarrer — bascule vers les fournisseurs de chat.',
+    researchCompleteNextPass: 'Recherche terminée — la rédaction continue au prochain passage.',
+    retryWithAnotherProvider: 'nouvel essai avec un autre fournisseur.',
   },
   en: {
     noResearchProvider: 'No AI provider is ready for research. Add a key in the AI automation tab.',
@@ -157,6 +196,23 @@ const COPY: Record<RunLanguage, EngineCopy> = {
     summary: (n) => `${n} product draft(s) prepared, ready for review in Products.`,
     noDraftCreated: 'No draft product could be created.',
     stoppedUnexpectedly: 'The AI run stopped unexpectedly.',
+    auditSkipped: 'Quality review skipped: no other drafting provider is available.',
+    auditDone: (n, changes) => `Quality review: ${n} draft(s) checked${changes ? `, ${changes} fix(es)` : ', nothing to fix'}.`,
+    auditFailed: 'The quality review failed — drafts are saved as prepared.',
+    deadlineDeferred: 'Time budget reached — the run continues on the next pass.',
+    researchTimeBudget: 'Time budget reached mid-research — continuing with the next pass.',
+    badJson: (provider) => `Research reply from ${provider} was not valid JSON — trying another provider.`,
+    researchNote: (provider, note) => `Research note (${provider}): ${note}`,
+    agentPollFailed: (message) => `Agent poll failed (will retry): ${message}`,
+    agentNote: (note) => `Agent note: ${note}`,
+    agentStructuredFailed: (message) => `Agent structured output failed: ${message}`,
+    agentWorking: (polls) => `Agent working… (poll ${polls})`,
+    agentStatus: (status, waitType) => `Agent status: ${status}${waitType ? ` — waiting for ${waitType}` : ''}. Will poll again on the next pass.`,
+    badDraft: (provider) => `Drafting reply from ${provider} was not valid JSON — trying another provider.`,
+    noUsableDraft: (provider) => `Drafting reply from ${provider} contained no usable draft — trying another provider.`,
+    agentFallback: 'Manus agent could not start — falling back to chat providers.',
+    researchCompleteNextPass: 'Research complete — drafting continues on the next pass.',
+    retryWithAnotherProvider: 'trying another provider.',
   },
 };
 
@@ -180,6 +236,7 @@ export function normalizeOptions(raw: unknown): RunOptions {
     marginPercent: Number.isFinite(Number(b.marginPercent)) ? Math.min(90, Math.max(0, Number(b.marginPercent))) : DEFAULT_RUN_OPTIONS.marginPercent,
     researchMode: b.researchMode === 'agent_manus' || b.researchMode === 'chat' ? b.researchMode : 'auto',
     draftMode: b.draftMode === 'raw' ? 'raw' : 'ai',
+    audit: b.audit === true,
     language: b.language === 'en' ? 'en' : 'fr',
     supplierId: typeof b.supplierId === 'string' && /^[0-9a-f-]{36}$/i.test(b.supplierId) ? b.supplierId : null,
     categoryId: typeof b.categoryId === 'string' && /^[0-9a-f-]{36}$/i.test(b.categoryId) ? b.categoryId : null,
@@ -196,6 +253,9 @@ interface RunContext {
   trail: TrailEntry[];
   log: LogEntry[];
   epoch: number;
+  usage: { requests: number; tokensIn: number; tokensOut: number; costUsd: number };
+  currentProvider: { stage: 'research' | 'drafting'; providerId: string | null; model: string | null };
+  createdAtMs: number;
 }
 
 function entry(level: LogEntry['level'], message: string): LogEntry {
@@ -212,11 +272,18 @@ function setCurrent(ctx: RunContext, stage: 'research' | 'drafting' | 'done', pr
   ctx.run = { ...ctx.run, progress };
 }
 
+
 /** Persists run fields only if this worker still owns the claim (lock_epoch match). */
 async function saveRun(ctx: RunContext, patch: Partial<AiRunRow> & Record<string, unknown>): Promise<boolean> {
+  const usagePatch = {
+    requests: ctx.usage.requests,
+    tokens_in: ctx.usage.tokensIn,
+    tokens_out: ctx.usage.tokensOut,
+    cost_usd: Math.round(ctx.usage.costUsd * 1e6) / 1e6,
+  };
   const { data, error } = await ctx.supabase
     .from('ai_runs')
-    .update({ ...patch, trail: ctx.trail, log: ctx.log, lock_epoch: ctx.epoch })
+    .update({ ...patch, ...usagePatch, trail: ctx.trail, log: ctx.log, lock_epoch: ctx.epoch })
     .eq('id', ctx.runId)
     .eq('lock_epoch', ctx.epoch)
     .select('id')
@@ -226,7 +293,7 @@ async function saveRun(ctx: RunContext, patch: Partial<AiRunRow> & Record<string
     return false;
   }
   if (!data) return false;
-  ctx.run = { ...ctx.run, ...(patch as Partial<AiRunRow>), trail: ctx.trail, log: ctx.log };
+  ctx.run = { ...ctx.run, ...(patch as Partial<AiRunRow>), ...(usagePatch as Partial<AiRunRow>), trail: ctx.trail, log: ctx.log };
   return true;
 }
 
@@ -261,7 +328,39 @@ function makeContext(supabase: SupabaseClient, run: AiRunRow, epoch: number): Ru
     trail: Array.isArray(run.trail) ? [...run.trail] : [],
     log: Array.isArray(run.log) ? [...run.log] : [],
     epoch,
+    usage: {
+      requests: Number(run.requests ?? 0) || 0,
+      tokensIn: Number(run.tokens_in ?? 0) || 0,
+      tokensOut: Number(run.tokens_out ?? 0) || 0,
+      costUsd: Number(run.cost_usd ?? 0) || 0,
+    },
+    currentProvider: { stage: 'research', providerId: null, model: null },
+    createdAtMs: run.created_at ? new Date(run.created_at).getTime() || Date.now() : Date.now(),
   };
+}
+
+/** Accumulates token usage reported by adapters for the active run (cost when the provider returns it). */
+function addUsage(ctx: RunContext, usage: { prompt?: number; completion?: number; costUsd?: number } | undefined): void {
+  if (!usage) return;
+  const prompt = Number(usage.prompt ?? 0) || 0;
+  const completion = Number(usage.completion ?? 0) || 0;
+  ctx.usage.requests += 1;
+  ctx.usage.tokensIn += prompt;
+  ctx.usage.tokensOut += completion;
+  if (typeof usage.costUsd === 'number' && Number.isFinite(usage.costUsd) && usage.costUsd > 0) ctx.usage.costUsd += usage.costUsd;
+}
+
+/** Single point of provider-call bookkeeping: usage counters, trail already pushed by the router. */
+async function recordAttempt(ctx: RunContext, attempt: RouterAttempt, entry: TrailEntry): Promise<void> {
+  if (attempt.usage) addUsage(ctx, attempt.usage);
+  else if (attempt.outcome === 'failed') ctx.usage.requests += 1;
+  const stage = entry.stage;
+  setCurrent(ctx, stage, attempt.provider, attempt.model || null);
+  if (stage === 'research') {
+    await saveRun(ctx, { provider_id: attempt.providerId, progress: ctx.run.progress });
+  } else {
+    await saveRun(ctx, { draft_provider_id: attempt.providerId, progress: ctx.run.progress });
+  }
 }
 
 /* -------------------------------------------------------------------------- */
@@ -361,7 +460,7 @@ async function researchWithChat(ctx: RunContext, inputs: ResearchInputs, deadlin
   let batches = 0;
   while (candidates.length < options.count && batches < MAX_RESEARCH_BATCHES) {
     if (deadlineAt && batches > 0 && Date.now() >= deadlineAt) {
-      addLog(ctx, 'info', 'Time budget reached mid-research — continuing with the next pass.');
+      addLog(ctx, 'info', ctx.copy.researchTimeBudget);
       break;
     }
     const remaining = options.count - candidates.length;
@@ -382,17 +481,13 @@ async function researchWithChat(ctx: RunContext, inputs: ResearchInputs, deadlin
       const result = await runChatAcrossProviders(supabase, 'research', messages, {
         stage: 'research',
         jsonMode: true,
-        maxTokens: 2400,
+        maxTokens: 3200,
         temperature: parseRound === 0 ? 0.4 : 0.1,
         trail,
         exclude: parseRound === 0 ? undefined : Array.from(attempted),
-        onAttempt: async (attempt: RouterAttempt) => {
+        onAttempt: async (attempt: RouterAttempt, entry) => {
           attempted.add(attempt.providerId);
-          setCurrent(ctx, 'research', attempt.provider, attempt.model);
-          await saveRun(ctx, {
-            provider_id: attempt.providerId,
-            progress: ctx.run.progress,
-          });
+          await recordAttempt(ctx, attempt, entry);
         },
       });
       if (!result.ok) {
@@ -404,13 +499,13 @@ async function researchWithChat(ctx: RunContext, inputs: ResearchInputs, deadlin
       if (result.providerId) attempted.add(result.providerId);
       const parsed = extractJsonObject(result.content ?? '');
       if (!parsed) {
-        addLog(ctx, 'warn', `Research reply from ${result.providerName} was not valid JSON — trying another provider.`);
+        addLog(ctx, 'warn', ctx.copy.badJson(result.providerName || 'provider'));
         continue;
       }
       parsedOnce = true;
       const normalized = normalizeResearchResult(parsed, remaining);
       if (normalized.summary) {
-        addLog(ctx, 'info', `Research note (${result.providerName}): ${normalized.summary.slice(0, 300)}`);
+        addLog(ctx, 'info', ctx.copy.researchNote(result.providerName || 'provider', normalized.summary.slice(0, 300)));
       }
       const merged = dedupeCandidates(candidates, normalized.candidates);
       addedThisBatch = merged.length - candidates.length;
@@ -442,9 +537,8 @@ async function startAgent(ctx: RunContext, inputs: ResearchInputs): Promise<bool
   const result = await startAgentAcrossProviders(supabase, prompt, researchStructuredSchema(), {
     title: `Assavendo research${inputs.supplier ? ` — ${inputs.supplier.name}` : ''}`,
     trail,
-    onAttempt: async (attempt: RouterAttempt) => {
-      setCurrent(ctx, 'research', attempt.provider, attempt.model);
-      await saveRun(ctx, { provider_id: attempt.providerId, progress: ctx.run.progress });
+    onAttempt: async (attempt: RouterAttempt, entry) => {
+      await recordAttempt(ctx, attempt, entry);
     },
   });
   if (!result.ok || !result.taskId || !result.providerId) {
@@ -493,8 +587,9 @@ async function pollAgent(ctx: RunContext): Promise<'continue' | 'done' | 'error'
   const progress = (run.progress ?? {}) as Record<string, unknown>;
   const polls = Number(progress.agent_polls ?? 0) + 1;
   const nudges = Number(progress.agent_nudges ?? 0);
-  const startedAt = run.started_at ? new Date(run.started_at).getTime() : Date.now();
-  const timedOut = Date.now() - startedAt > AGENT_POLL_TIMEOUT_S * 1000;
+  // Measure from the task creation, but never let a lingering row block the provider forever.
+  const startedAt = run.started_at ? new Date(run.started_at).getTime() : ctx.createdAtMs;
+  const timedOut = Date.now() - startedAt > AGENT_POLL_TIMEOUT_S * 1000 && Date.now() - ctx.createdAtMs > AGENT_POLL_TIMEOUT_S * 1000;
 
   const result = await pollAgentTask(supabase, run.provider_id, run.agent_task_id);
   if (!result.ok) {
@@ -502,7 +597,7 @@ async function pollAgent(ctx: RunContext): Promise<'continue' | 'done' | 'error'
       await failRun(ctx, `${ctx.copy.agentTimeout} ${result.failure.message}`.trim());
       return 'error';
     }
-    addLog(ctx, 'warn', `Agent poll failed (will retry): ${result.failure.message}`);
+    addLog(ctx, 'warn', ctx.copy.agentPollFailed(result.failure.message));
     await saveRun(ctx, {
       status: 'awaiting_agent',
       progress: { ...progress, agent_polls: polls },
@@ -514,16 +609,16 @@ async function pollAgent(ctx: RunContext): Promise<'continue' | 'done' | 'error'
 
   if (info.status === 'stopped' && !info.hasRunningBackgroundJobs) {
     const parsed = parseAgentOutput(info, ctx.options.count);
-    if (parsed.summary) addLog(ctx, 'info', `Agent note: ${parsed.summary.slice(0, 400)}`);
+    if (parsed.summary) addLog(ctx, 'info', ctx.copy.agentNote(parsed.summary.slice(0, 400)));
     if (!parsed.candidates.length) {
       if (info.structuredOk === false && info.structuredError) {
-        addLog(ctx, 'warn', `Agent structured output failed: ${info.structuredError}`);
+        addLog(ctx, 'warn', ctx.copy.agentStructuredFailed(info.structuredError));
       }
       await failRun(ctx, ctx.copy.agentNoCandidates);
       return 'error';
     }
     const merged = dedupeCandidates(run.candidates ?? [], parsed.candidates).slice(0, ctx.options.count);
-    addLog(ctx, 'info', `${ctx.copy.agentFinished}: ${merged.length} candidate(s).`);
+    addLog(ctx, 'info', `${ctx.copy.agentFinished}: ${merged.length} ${ctx.options.language === 'fr' ? 'produit(s)' : 'candidate(s)'}.`);
     setCurrent(ctx, 'research', null, null);
     await saveRun(ctx, {
       status: 'running',
@@ -568,8 +663,8 @@ async function pollAgent(ctx: RunContext): Promise<'continue' | 'done' | 'error'
   }
 
   addLog(ctx, 'info', info.status === 'running'
-    ? `Agent working… (poll ${polls})`
-    : `Agent status: ${info.status}${info.waitType ? ` — waiting for ${info.waitType}` : ''}. Will poll again on the next pass.`);
+    ? ctx.copy.agentWorking(polls)
+    : ctx.copy.agentStatus(info.status, info.waitType));
   setCurrent(ctx, 'research', run.agent_task_id ? 'Manus agent' : null, null);
   await saveRun(ctx, {
     status: 'awaiting_agent',
@@ -590,71 +685,195 @@ async function pollAgent(ctx: RunContext): Promise<'continue' | 'done' | 'error'
 /* Stage 2 — drafting & draft product creation                                */
 /* -------------------------------------------------------------------------- */
 
-async function draftAndCreateProducts(ctx: RunContext, inputs: ResearchInputs, defaultMargin: number): Promise<number> {
+interface DraftStageOutcome {
+  /** Number of product rows created. */
+  created: number;
+  /** Candidates not processed yet (time budget hit) — the stage will resume. */
+  remaining: number;
+  /** Candidate index where the next pass resumes. */
+  nextIndex: number;
+  /** Draft items validated so far (persisted so a later pass does not re-pay for copywriting). */
+  drafts: DraftItem[];
+  /** Whether the copywriting pass already ran. */
+  drafted: boolean;
+  /** Whether the optional quality-review pass already ran. */
+  audited: boolean;
+  /** Provider whose copy was used. */
+  providerId: string | null;
+}
+
+function loadDraftProgress(run: AiRunRow): Partial<DraftStageOutcome> {
+  const progress = (run.progress && typeof run.progress === 'object' ? run.progress : {}) as Record<string, unknown>;
+  const d = (progress.drafting && typeof progress.drafting === 'object' ? progress.drafting : {}) as Record<string, unknown>;
+  return {
+    nextIndex: Number.isFinite(Number(d.next_index)) ? Math.max(0, Math.floor(Number(d.next_index))) : 0,
+    drafts: Array.isArray(d.drafts) ? (d.drafts as DraftItem[]) : [],
+    drafted: d.drafted === true,
+    audited: d.audited === true,
+    providerId: typeof d.provider_id === 'string' ? d.provider_id : null,
+  };
+}
+
+function draftsProgressPatch(ctx: RunContext, outcome: DraftStageOutcome): Record<string, unknown> {
+  const progress = { ...(ctx.run.progress ?? {}) } as Record<string, unknown>;
+  progress.current = ctx.run.progress?.current ?? null;
+  progress.drafting = {
+    created: outcome.created,
+    next_index: outcome.nextIndex,
+    drafted: outcome.drafted,
+    audited: outcome.audited,
+    provider_id: outcome.providerId,
+    drafts: outcome.drafts,
+  };
+  return progress;
+}
+
+/**
+ * Drafting + draft product creation. Copywriting and the optional review pass happen once;
+ * row creation resumes from progress.drafting.next_index when the function time budget runs out.
+ */
+async function draftAndCreateProducts(
+  ctx: RunContext,
+  inputs: ResearchInputs,
+  defaultMargin: number,
+  state: { created: number; outcome: DraftStageOutcome },
+  deadlineAt?: number,
+): Promise<void> {
   const { supabase, options, trail } = ctx;
   const candidates = ctx.run.candidates ?? [];
-  if (!candidates.length) return 0;
+  if (!candidates.length) return;
+  const state0 = state.outcome;
+  const overBudget = () => Boolean(deadlineAt && Date.now() >= deadlineAt);
 
-  let drafts: DraftItem[] = [];
-  let draftingProviderId: string | null = null;
-
-  if (options.draftMode === 'raw') {
-    drafts = fallbackDrafts(candidates);
-    addLog(ctx, 'info', ctx.copy.draftingSkipped);
-  } else {
-    const attempted = new Set<string>();
-    for (let round = 0; round < MAX_DRAFT_ROUNDS && !drafts.length; round++) {
-      const budget = Math.min(3200, Math.max(900, 300 * candidates.length + 500));
-      const result = await runChatAcrossProviders(
-        supabase,
-        'drafting',
-        buildDraftMessages(candidates, {
-          supplierName: inputs.supplier?.name ?? null,
-          currency: inputs.currency,
-          categories: inputs.categories,
-          language: options.language,
-        }),
-        {
-          stage: 'drafting',
-          jsonMode: true,
-          maxTokens: budget,
-          temperature: round === 0 ? 0.5 : 0.2,
-          trail,
-          exclude: round === 0 ? undefined : Array.from(attempted),
-          onAttempt: async (attempt: RouterAttempt) => {
-            attempted.add(attempt.providerId);
-            setCurrent(ctx, 'drafting', attempt.provider, attempt.model);
-            await saveRun(ctx, {
-              draft_provider_id: attempt.providerId,
-              progress: ctx.run.progress,
-            });
+  /* ---- 1. Copywriting (once per run) ---- */
+  if (!state0.drafted) {
+    if (options.draftMode === 'raw') {
+      state0.drafts = fallbackDrafts(candidates);
+      state0.drafted = true;
+      addLog(ctx, 'info', ctx.copy.draftingSkipped);
+    } else {
+      const attempted = new Set<string>();
+      for (let round = 0; round < MAX_DRAFT_ROUNDS && !state0.drafts.length; round++) {
+        if (overBudget()) {
+          // Leave drafted=false: a later invocation retries the copywriting pass.
+          addLog(ctx, 'info', ctx.copy.deadlineDeferred);
+          return;
+        }
+        const budget = Math.min(3200, Math.max(900, 300 * candidates.length + 500));
+        const result = await runChatAcrossProviders(
+          supabase,
+          'drafting',
+          buildDraftMessages(candidates, {
+            supplierName: inputs.supplier?.name ?? null,
+            currency: inputs.currency,
+            categories: inputs.categories,
+            language: options.language,
+          }),
+          {
+            stage: 'drafting',
+            jsonMode: true,
+            maxTokens: budget,
+            temperature: round === 0 ? 0.5 : 0.2,
+            trail,
+            exclude: round === 0 ? undefined : Array.from(attempted),
+            onAttempt: async (attempt: RouterAttempt, entry) => {
+              attempted.add(attempt.providerId);
+              await recordAttempt(ctx, attempt, entry);
+            },
           },
-        },
-      );
-      if (!result.ok) {
-        addLog(ctx, 'warn', `${ctx.copy.draftingFailedAll} ${result.failure?.message ?? ''}`.trim());
-        break;
+        );
+        if (!result.ok) {
+          addLog(ctx, 'warn', `${ctx.copy.draftingFailedAll} ${result.failure?.message ?? ''}`.trim());
+          break;
+        }
+        if (result.providerId) attempted.add(result.providerId);
+        const parsed = extractJsonObject(result.content ?? '');
+        if (!parsed) {
+          addLog(ctx, 'warn', ctx.copy.badDraft(result.providerName || 'provider'));
+          continue;
+        }
+        const normalized = normalizeDraftResult(parsed, candidates);
+        if (!normalized.some((d) => d.title_en && d.description_en)) {
+          addLog(ctx, 'warn', ctx.copy.noUsableDraft(result.providerName || 'provider'));
+          continue;
+        }
+        state0.drafts = normalized;
+        state0.providerId = result.providerId ?? null;
+        state0.drafted = true;
       }
-      if (result.providerId) attempted.add(result.providerId);
-      const parsed = extractJsonObject(result.content ?? '');
-      if (!parsed) {
-        addLog(ctx, 'warn', `Drafting reply from ${result.providerName} was not valid JSON — trying another provider.`);
-        continue;
+      if (!state0.drafted) {
+        state0.drafts = fallbackDrafts(candidates);
+        state0.drafted = true;
+        addLog(ctx, 'warn', ctx.copy.draftingFallback);
       }
-      const normalized = normalizeDraftResult(parsed, candidates);
-      if (!normalized.some((d) => d.title_en && d.description_en)) {
-        addLog(ctx, 'warn', `Drafting reply from ${result.providerName} contained no usable draft — trying another provider.`);
-        continue;
-      }
-      drafts = normalized;
-      draftingProviderId = result.providerId ?? null;
     }
-    if (!drafts.length) {
-      drafts = fallbackDrafts(candidates);
-      addLog(ctx, 'warn', ctx.copy.draftingFallback);
+  }
+  state0.drafts = state0.drafts.map((d, i) => ({ ...d, index: i + 1 }));
+
+  /* ---- 2. Quality review by a different provider (optional, once per run) ---- */
+  if (options.audit && !state0.audited && options.draftMode !== 'raw') {
+    if (overBudget()) {
+      addLog(ctx, 'info', ctx.copy.deadlineDeferred);
+      await saveRun(ctx, { progress: draftsProgressPatch(ctx, state0), draft_provider_id: state0.providerId ?? ctx.run.draft_provider_id });
+      return;
+    }
+    const runtimes = await loadProviderRuntime(supabase);
+    const alternatives = orderedForDomain(runtimes, 'drafting')
+      .filter((p) => p.protocol === 'openai_chat')
+      .filter((p) => !state0.providerId || p.id !== state0.providerId);
+    if (!alternatives.length) {
+      state0.audited = true;
+      addLog(ctx, 'info', ctx.copy.auditSkipped);
+    } else {
+      const attempted = new Set<string>();
+      let applied = false;
+      for (let round = 0; round < 2 && !applied; round++) {
+        if (overBudget()) {
+          addLog(ctx, 'info', ctx.copy.deadlineDeferred);
+          await saveRun(ctx, { progress: draftsProgressPatch(ctx, state0), draft_provider_id: state0.providerId ?? ctx.run.draft_provider_id });
+          return;
+        }
+        const items = candidates.map((candidate, i) => ({ candidate, draft: state0.drafts[i] ?? fallbackDrafts([candidate])[0] }));
+        const result = await runChatAcrossProviders(
+          supabase,
+          'drafting',
+          buildAuditMessages(items, { currency: inputs.currency, categories: inputs.categories }),
+          {
+            stage: 'drafting',
+            jsonMode: true,
+            maxTokens: Math.min(3600, Math.max(1000, 260 * candidates.length + 600)),
+            temperature: 0.1,
+            trail,
+            exclude: Array.from(new Set([...(state0.providerId ? [state0.providerId] : []), ...Array.from(attempted)])),
+            onAttempt: async (attempt: RouterAttempt, entry) => {
+              attempted.add(attempt.providerId);
+              await recordAttempt(ctx, attempt, entry);
+            },
+          },
+        );
+        if (!result.ok) {
+          addLog(ctx, 'warn', ctx.copy.auditFailed);
+          break;
+        }
+        const parsed = extractJsonObject(result.content ?? '');
+        const audited = normalizeAuditResult(parsed, state0.drafts);
+        if (!audited) {
+          addLog(ctx, 'warn', ctx.copy.badDraft(result.providerName || 'provider'));
+          continue;
+        }
+        state0.drafts = audited.drafts.map(({ raw: _raw, ...d }) => ({ ...d, index: d.index, unit_label: d.unit_label }));
+        applied = true;
+        state0.audited = true;
+        addLog(ctx, 'info', ctx.copy.auditDone(state0.drafts.length, audited.changes.length));
+      }
+      if (!state0.audited) {
+        // Do not loop forever on a failing reviewer: mark done and keep the original copy.
+        state0.audited = true;
+      }
     }
   }
 
+  /* ---- 3. Draft product rows ---- */
   const categoryMap = new Map<string, string>();
   for (const c of inputs.categories) {
     categoryMap.set(c.slug, c.id);
@@ -662,10 +881,14 @@ async function draftAndCreateProducts(ctx: RunContext, inputs: ResearchInputs, d
   }
   const defaultCategoryId = options.categoryId && inputs.categories.some((c) => c.id === options.categoryId) ? options.categoryId : null;
   const byIndex = new Map<number, DraftItem>();
-  for (const d of drafts) byIndex.set(d.index, d);
+  for (const d of state0.drafts) byIndex.set(d.index, d);
 
-  let created = 0;
-  for (let i = 0; i < candidates.length; i++) {
+  let i = Math.min(state0.nextIndex, candidates.length);
+  for (; i < candidates.length; i++) {
+    if (overBudget()) {
+      addLog(ctx, 'info', ctx.copy.deadlineDeferred);
+      break;
+    }
     const candidate = candidates[i];
     const draft = byIndex.get(i + 1) ?? fallbackDrafts([candidate])[0];
 
@@ -726,8 +949,11 @@ async function draftAndCreateProducts(ctx: RunContext, inputs: ResearchInputs, d
       const { error } = await supabase.from('products').insert(payload).select('id').maybeSingle();
       if (!error) {
         inserted = true;
-        created += 1;
+        state.created += 1;
+        state0.created = state.created;
         addLog(ctx, 'info', ctx.copy.draftCreated(row.title_en));
+        const issues = qualityReport(row);
+        if (issues.length) addLog(ctx, 'warn', `${row.title_en}: ${issues.join(' ')}`);
         break;
       }
       if (/slug/i.test(error.message)) {
@@ -741,35 +967,83 @@ async function draftAndCreateProducts(ctx: RunContext, inputs: ResearchInputs, d
         break;
       }
     }
+    if (!inserted) addLog(ctx, 'warn', ctx.copy.draftFailed(row.title_en, 'insert rejected'));
+    // Advance the cursor past this candidate whether the insert succeeded (or was already created
+    // in a previous pass — duplicate slug retry) so a retry never loops on the same index.
+    state0.nextIndex = i + 1;
   }
-
-  if (draftingProviderId) {
-    await saveRun(ctx, { draft_provider_id: draftingProviderId });
-  }
-  return created;
+  state0.nextIndex = Math.max(state0.nextIndex, i);
 }
 
-async function runDraftingStage(ctx: RunContext, inputs: ResearchInputs, defaultMargin: number): Promise<void> {
+/** Simple deterministic QA flags shown in the run log (not blocking the draft creation). */
+function qualityReport(row: { base_price_minor: number; cost_price_minor: number | null; title_en: string; title_fr: string; description_fr: string; tags: string[]; image_url: string | null }): string[] {
+  const issues: string[] = [];
+  if (row.base_price_minor <= 0) issues.push('Prix manquant (coût et prix suggéré absents).');
+  if (row.cost_price_minor !== null && row.base_price_minor > 0 && row.base_price_minor <= row.cost_price_minor) issues.push('Prix inférieur ou égal au coût.');
+  if (row.title_fr && row.title_fr === row.title_en) issues.push('Titre français identique à l’anglais.');
+  if (!row.tags.length) issues.push('Aucune étiquette.');
+  if (!row.image_url) issues.push('Aucune image.');
+  if (row.description_fr && row.description_fr.length < 40) issues.push('Description française très courte.');
+  return issues;
+}
+
+async function runDraftingStage(ctx: RunContext, inputs: ResearchInputs, defaultMargin: number, deadlineAt?: number): Promise<{ done: boolean }> {
   if (!ctx.run.candidates?.length) {
     await failRun(ctx, ctx.copy.noCandidates);
-    return;
+    return { done: true };
   }
-  const created = await draftAndCreateProducts(ctx, inputs, defaultMargin);
-  const ok = created > 0;
-  const message = ok ? ctx.copy.summary(created) : ctx.copy.noDraftCreated;
+  const restored = loadDraftProgress(ctx.run);
+  const storedCreated = Number(((ctx.run.progress?.drafting ?? {}) as { created?: number }).created ?? 0);
+  const baselineCreated = Number.isFinite(storedCreated) && storedCreated > 0 ? storedCreated : Number(ctx.run.drafts_created ?? 0) || 0;
+  const outcome: DraftStageOutcome = {
+    created: baselineCreated,
+    remaining: 0,
+    nextIndex: restored.nextIndex ?? 0,
+    drafts: restored.drafts ?? [],
+    drafted: restored.drafted ?? false,
+    audited: restored.audited ?? false,
+    providerId: restored.providerId ?? (ctx.run.draft_provider_id ?? null),
+  };
+  const state = { created: outcome.created, outcome };
+  await draftAndCreateProducts(ctx, inputs, defaultMargin, state, deadlineAt);
+  outcome.created = state.created;
+
+  const total = ctx.run.candidates.length;
+  const finished = outcome.nextIndex >= total;
+  const progress = draftsProgressPatch(ctx, outcome);
+  progress.current = null;
+  progress.drafting = { ...(progress.drafting as Record<string, unknown>), created: outcome.created, next_index: outcome.nextIndex, drafted: outcome.drafted, audited: outcome.audited, provider_id: outcome.providerId, drafts: undefined };
+
+  if (!finished) {
+    // Time budget hit mid-creation: persist the cursor and resume on the next pass.
+    await saveRun(ctx, {
+      status: 'running',
+      stage: 'drafting',
+      drafts_created: outcome.created,
+      draft_provider_id: outcome.providerId ?? ctx.run.draft_provider_id,
+      progress,
+    });
+    await releaseLock(ctx);
+    return { done: false };
+  }
+
+  const ok = outcome.created > 0;
+  const message = ok ? ctx.copy.summary(outcome.created) : ctx.copy.noDraftCreated;
   if (!ok) addLog(ctx, 'error', message);
   setCurrent(ctx, 'done', null, null);
-  const progress = { ...(ctx.run.progress ?? {}), current: null, drafting: { created } } as Record<string, unknown>;
+  progress.current = null;
   await saveRun(ctx, {
     status: ok ? 'succeeded' : 'partial',
     stage: 'done',
-    drafts_created: created,
+    drafts_created: outcome.created,
+    draft_provider_id: outcome.providerId ?? ctx.run.draft_provider_id,
     result_summary: ok ? message : null,
     error: ok ? null : message,
     finished_at: nowIso(),
     progress,
   });
   await releaseLock(ctx);
+  return { done: true };
 }
 
 /* -------------------------------------------------------------------------- */
@@ -790,6 +1064,118 @@ export interface DriveOptions {
   deadlineAt?: number;
 }
 
+async function driveClaimed(ctx: RunContext, deadlineAt?: number): Promise<DriveResult> {
+  const { supabase } = ctx;
+  const status = ctx.run.status;
+  const finish = (done: boolean): DriveResult => ({ done, ok: ctx.run.status === 'succeeded', run: ctx.run, status: ctx.run.status });
+  const outOfTime = () => Boolean(deadlineAt && Date.now() >= deadlineAt);
+  try {
+    const supplier = await loadSupplierProfile(supabase, ctx.options.supplierId);
+    const others = await loadOtherSuppliers(supabase, ctx.options.supplierId);
+    const categories = await loadCategories(supabase);
+    const store = await loadStoreConfig(supabase);
+    const inputs: ResearchInputs = { supplier, others, categories, currency: store.currency, country: store.country };
+
+    /* ---- Resuming an awaiting Manus agent task: poll it once. ---- */
+    if (status === 'awaiting_agent' && ctx.run.agent_task_id) {
+      const outcome = await pollAgent(ctx);
+      if (outcome === 'continue') return finish(false);
+      if (outcome === 'error') return finish(true);
+      await saveRun(ctx, { status: 'running', stage: 'drafting', progress: { ...(ctx.run.progress ?? {}), current: null } });
+      const drafted = await runDraftingStage(ctx, inputs, store.defaultMargin, deadlineAt);
+      return finish(drafted.done);
+    }
+
+    /* ---- Drafting / draft creation (fresh or resumed after a crash or time budget). ---- */
+    const activeStatus = status === 'running' || status === 'queued';
+    if (activeStatus && (ctx.run.stage === 'drafting' || (ctx.run.candidates?.length ?? 0) > 0)) {
+      if (ctx.run.stage !== 'drafting') {
+        await saveRun(ctx, { status: 'running', stage: 'drafting', started_at: ctx.run.started_at ?? nowIso() });
+      }
+      const drafted = await runDraftingStage(ctx, inputs, store.defaultMargin, deadlineAt);
+      return finish(drafted.done);
+    }
+
+    /* ---- Fresh research. ---- */
+    await saveRun(ctx, {
+      status: 'running',
+      started_at: ctx.run.started_at ?? nowIso(),
+      error: null,
+      progress: { ...(ctx.run.progress ?? {}), current: null, started: ctx.run.started_at ?? nowIso() },
+    });
+
+    const runtimes = await orderedForDomain(await loadProviderRuntime(supabase), 'research');
+    const hasManus = runtimes.some((p) => p.protocol === 'manus_agent');
+    const hasChat = runtimes.some((p) => p.protocol === 'openai_chat');
+    if (!hasManus && !hasChat) {
+      await failRun(ctx, ctx.copy.noResearchProvider);
+      return finish(true);
+    }
+
+    const useAgent =
+      hasManus &&
+      (ctx.options.researchMode === 'agent_manus' ||
+        (ctx.options.researchMode === 'auto' && (!hasChat || ctx.options.productType === 'physical_dropship')));
+    const fallbackToChat = hasChat && ctx.options.researchMode !== 'agent_manus';
+
+    if (useAgent) {
+      const started = await startAgent(ctx, inputs);
+      if (started) {
+        const outcome = await pollAgent(ctx);
+        if (outcome === 'continue') return finish(false);
+        if (outcome === 'error') return finish(true);
+        await saveRun(ctx, { status: 'running', stage: 'drafting', progress: { ...(ctx.run.progress ?? {}), current: null } });
+        const drafted = await runDraftingStage(ctx, inputs, store.defaultMargin, deadlineAt);
+        return finish(drafted.done);
+      }
+      if (!fallbackToChat) {
+        await failRun(ctx, ctx.copy.agentStartFailed);
+        return finish(true);
+      }
+      addLog(ctx, 'warn', ctx.copy.agentFallback);
+    }
+
+    if (!hasChat) {
+      await failRun(ctx, ctx.copy.noResearchProvider);
+      return finish(true);
+    }
+    addLog(ctx, 'info', ctx.copy.researchChat);
+    ctx.currentProvider = { stage: 'research', providerId: null, model: null };
+    let candidates: ResearchCandidate[] = [];
+    try {
+      candidates = await researchWithChat(ctx, inputs, deadlineAt);
+    } catch {
+      await failRun(ctx, ctx.copy.researchFailed);
+      return finish(true);
+    }
+    if (!candidates.length) {
+      await failRun(ctx, ctx.copy.noCandidates);
+      return finish(true);
+    }
+    addLog(ctx, 'info', ctx.copy.researchDone(candidates.length));
+    setCurrent(ctx, 'research', null, null);
+    await saveRun(ctx, {
+      status: 'running',
+      stage: 'drafting',
+      candidates: candidates.slice(0, ctx.options.count),
+      progress: { ...(ctx.run.progress ?? {}), current: null, research: { candidates: candidates.length } },
+    });
+    if (outOfTime()) {
+      // Leave the run resumable in the drafting stage; the scheduler next pass picks it up.
+      addLog(ctx, 'info', ctx.copy.researchCompleteNextPass);
+      await saveRun(ctx, { progress: ctx.run.progress });
+      await releaseLock(ctx);
+      return finish(false);
+    }
+    const drafted = await runDraftingStage(ctx, inputs, store.defaultMargin, deadlineAt);
+    return finish(drafted.done);
+  } catch (error) {
+    const message = error instanceof Error && error.message ? error.message : ctx.copy.stoppedUnexpectedly;
+    await failRun(ctx, message.slice(0, 400));
+    return finish(true);
+  }
+}
+
 export async function driveRun(supabase: SupabaseClient, runId: string, driveOpts: DriveOptions = {}): Promise<DriveResult> {
   const deadlineAt = driveOpts.deadlineAt;
   const { data: snapshotData } = await supabase.from('ai_runs').select('*').eq('id', runId).maybeSingle();
@@ -804,116 +1190,7 @@ export async function driveRun(supabase: SupabaseClient, runId: string, driveOpt
   const epoch = await claimRun(supabase, snapshot);
   if (epoch === null) return { skipped: true };
   const ctx = makeContext(supabase, snapshot, epoch);
-  const status = ctx.run.status;
-  try {
-    const supplier = await loadSupplierProfile(supabase, ctx.options.supplierId);
-    const others = await loadOtherSuppliers(supabase, ctx.options.supplierId);
-    const categories = await loadCategories(supabase);
-    const store = await loadStoreConfig(supabase);
-    const inputs: ResearchInputs = { supplier, others, categories, currency: store.currency, country: store.country };
-
-    // Already researched (crash, timeout or time budget between stages): go to drafting.
-    if ((status === 'running' || status === 'queued') && (ctx.run.stage === 'drafting' || (ctx.run.candidates?.length ?? 0) > 0)) {
-      if (deadlineAt && Date.now() >= deadlineAt) {
-        await saveRun(ctx, { status: 'running', stage: 'drafting' });
-        await releaseLock(ctx);
-        return { done: false, ok: false, run: ctx.run, status: ctx.run.status };
-      }
-      await saveRun(ctx, { status: 'running', stage: 'drafting', started_at: ctx.run.started_at ?? nowIso() });
-      await runDraftingStage(ctx, inputs, store.defaultMargin);
-      return { done: true, ok: ctx.run.status === 'succeeded', run: ctx.run, status: ctx.run.status };
-    }
-
-    // Resuming an awaiting agent task: poll it once.
-    if (status === 'awaiting_agent' && ctx.run.agent_task_id) {
-      const outcome = await pollAgent(ctx);
-      if (outcome === 'continue') return { done: false, ok: false, run: ctx.run, status: ctx.run.status };
-      if (outcome === 'error') return { done: true, ok: false, run: ctx.run, status: ctx.run.status };
-      await saveRun(ctx, { status: 'running', stage: 'drafting', progress: ctx.run.progress });
-      if (deadlineAt && Date.now() >= deadlineAt) {
-        await releaseLock(ctx);
-        return { done: false, ok: false, run: ctx.run, status: ctx.run.status };
-      }
-      await runDraftingStage(ctx, inputs, store.defaultMargin);
-      return { done: true, ok: ctx.run.status === 'succeeded', run: ctx.run, status: ctx.run.status };
-    }
-
-    // Fresh research.
-    await saveRun(ctx, {
-      status: 'running',
-      started_at: ctx.run.started_at ?? nowIso(),
-      error: null,
-      progress: { ...(ctx.run.progress ?? {}), current: null, started: ctx.run.started_at ?? nowIso() },
-    });
-
-    const runtimes = await orderedForDomain(await loadProviderRuntime(supabase), 'research');
-    const hasManus = runtimes.some((p) => p.protocol === 'manus_agent');
-    const hasChat = runtimes.some((p) => p.protocol === 'openai_chat');
-    if (!hasManus && !hasChat) {
-      await failRun(ctx, ctx.copy.noResearchProvider);
-      return { done: true, ok: false, run: ctx.run, status: ctx.run.status };
-    }
-
-    const useAgent =
-      hasManus &&
-      (ctx.options.researchMode === 'agent_manus' ||
-        (ctx.options.researchMode === 'auto' && (!hasChat || ctx.options.productType === 'physical_dropship')));
-    const fallbackToChat = hasChat && ctx.options.researchMode !== 'agent_manus';
-
-    if (useAgent) {
-      const started = await startAgent(ctx, inputs);
-      if (started) {
-        const outcome = await pollAgent(ctx);
-        if (outcome === 'continue') return { done: false, ok: false, run: ctx.run, status: ctx.run.status };
-        if (outcome === 'error') return { done: true, ok: false, run: ctx.run, status: ctx.run.status };
-        await saveRun(ctx, { status: 'running', stage: 'drafting', progress: ctx.run.progress });
-        await runDraftingStage(ctx, inputs, store.defaultMargin);
-        return { done: true, ok: ctx.run.status === 'succeeded', run: ctx.run, status: ctx.run.status };
-      }
-      if (!fallbackToChat) {
-        await failRun(ctx, ctx.copy.agentStartFailed);
-        return { done: true, ok: false, run: ctx.run, status: ctx.run.status };
-      }
-      addLog(ctx, 'warn', 'Manus agent could not start — falling back to chat providers.');
-    }
-
-    if (!hasChat) {
-      await failRun(ctx, ctx.copy.noResearchProvider);
-      return { done: true, ok: false, run: ctx.run, status: ctx.run.status };
-    }
-    addLog(ctx, 'info', ctx.copy.researchChat);
-    let candidates: ResearchCandidate[] = [];
-    try {
-      candidates = await researchWithChat(ctx, inputs, deadlineAt);
-    } catch {
-      await failRun(ctx, ctx.copy.researchFailed);
-      return { done: true, ok: false, run: ctx.run, status: ctx.run.status };
-    }
-    if (!candidates.length) {
-      await failRun(ctx, ctx.copy.noCandidates);
-      return { done: true, ok: false, run: ctx.run, status: ctx.run.status };
-    }
-    addLog(ctx, 'info', ctx.copy.researchDone(candidates.length));
-    setCurrent(ctx, 'research', null, null);
-    await saveRun(ctx, {
-      status: 'running',
-      stage: 'drafting',
-      candidates: candidates.slice(0, ctx.options.count),
-      progress: { ...(ctx.run.progress ?? {}), current: null, research: { candidates: candidates.length } },
-    });
-    if (deadlineAt && Date.now() >= deadlineAt) {
-      // Let the caller/client (or the scheduler) run the drafting stage in a fresh invocation.
-      addLog(ctx, 'info', 'Research complete — drafting continues on the next pass.');
-      await releaseLock(ctx);
-      return { done: false, ok: false, run: ctx.run, status: ctx.run.status };
-    }
-    await runDraftingStage(ctx, inputs, store.defaultMargin);
-    return { done: true, ok: ctx.run.status === 'succeeded', run: ctx.run, status: ctx.run.status };
-  } catch (error) {
-    const message = error instanceof Error && error.message ? error.message : ctx.copy.stoppedUnexpectedly;
-    await failRun(ctx, message.slice(0, 400));
-    return { done: true, ok: false, run: ctx.run, status: ctx.run.status };
-  }
+  return driveClaimed(ctx, deadlineAt);
 }
 
 /** Creates a queued run row and returns its id. */
@@ -957,10 +1234,16 @@ export async function driveActiveRuns(supabase: SupabaseClient, budgetMs = 50_00
     .select('*')
     .in('status', ['queued', 'running', 'awaiting_agent'])
     .order('created_at', { ascending: true })
-    .limit(10);
+    .limit(20);
+  // Agent tasks are time-sensitive (their results expire); poll them before heavy chat runs.
+  const rows = ((data ?? []) as AiRunRow[]).slice().sort((a, b) => {
+    const pa = a.status === 'awaiting_agent' ? 0 : 1;
+    const pb = b.status === 'awaiting_agent' ? 0 : 1;
+    return pa - pb || a.created_at.localeCompare(b.created_at);
+  });
   let advanced = 0;
   let pending = 0;
-  for (const row of (data ?? []) as AiRunRow[]) {
+  for (const row of rows) {
     if (Date.now() - started > budgetMs) { pending += 1; continue; }
     const locked = row.lock_epoch !== null && row.lock_epoch !== undefined && Date.now() - Number(row.lock_epoch) < RUN_LOCK_STALE_MS;
     if (locked) { pending += 1; continue; }
