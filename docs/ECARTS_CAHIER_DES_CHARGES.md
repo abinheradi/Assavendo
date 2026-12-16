@@ -29,7 +29,7 @@ Ce document trace ce qui est livré, ce qui reste à faire et les décisions à 
 - `POST /api/orders/lookup`, `GET /api/orders/session`, `GET /api/account/orders` (commandes + téléchargements).
 - `GET /api/download/[token]` — téléchargement privé à jeton, quota et expiration contrôlés, redirection signée.
 - `GET /api/rates`, `GET /api/catalog`.
-- Back-office : `/api/admin/{session,dashboard,products,catalog,coupons,orders,fulfillment,settings,shipping,suppliers}` avec vérification rôle + MFA (AAL2). `GET /api/admin/session` renvoie l'état de la session et du rôle : l'écran de connexion de `/admin` l'appelle avant tout flux MFA pour refuser un compte non-admin (panneau dédié, aucune inscription TOTP, option « Continue to my account » vers le compte client).
+- Back-office : `/api/admin/{session,dashboard,products,catalog,coupons,orders,fulfillment,settings,shipping,suppliers}` avec vérification rôle + MFA (AAL2). `GET /api/admin/session` renvoie l'état de la session et du rôle : l'écran de connexion de `/admin` l'appelle avant tout flux MFA pour refuser un compte non-admin. La session de la tentative rejetée est détruite immédiatement (aucune connexion résiduelle sur la boutique), aucune inscription TOTP n'est faite sur le compte, et un panneau dédié propose « Go to customer sign-in » vers le compte client.
 
 ### Devise et internationalisation
 - Moteur FX (`lib/rates.ts`) : source open.er-api.com, taux stockés dans `exchange_rates`, fallback 72 h, marge FX, arrondi d'affichage configurable, taux figé dans le devis et la commande.

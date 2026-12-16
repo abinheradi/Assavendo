@@ -94,6 +94,9 @@ export default function AdminConsole() {
   const [error, setError] = useState('');
   /* A valid session that does not belong to an administrator. */
   const [accessDenied, setAccessDenied] = useState(false);
+  /* Whether that session is still alive. Never true after a rejected
+     admin sign-in: that session is destroyed immediately. */
+  const [sessionAlive, setSessionAlive] = useState(false);
   const [tab, setTab] = useState<TabId>('overview');
   const [query, setQuery] = useState('');
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -162,6 +165,7 @@ export default function AdminConsole() {
   const switchAccount = useCallback(async () => {
     await supabase?.auth.signOut();
     setAccessDenied(false);
+    setSessionAlive(false);
     setError('');
     setEmail('');
     setPassword('');
@@ -177,6 +181,7 @@ export default function AdminConsole() {
           /* Valid session but not an administrator: leave the console
              and surface the dedicated access panel instead of an error. */
           setData(null);
+          setSessionAlive(true);
           setAccessDenied(true);
           return;
         }
@@ -251,7 +256,7 @@ export default function AdminConsole() {
         /* Never run the MFA flow (nor enroll a factor) for a non-admin session. */
         const access = await checkAdminAccess();
         if (access === 'admin') await startMfa();
-        else if (access === 'customer') setAccessDenied(true);
+        else if (access === 'customer') { setSessionAlive(true); setAccessDenied(true); }
       } catch {
         setError('Could not verify account access. Please try again.');
       }
@@ -288,19 +293,26 @@ export default function AdminConsole() {
     setUserEmail(result.user.email || '');
     try {
       /* Authorize before any MFA work: a customer account must never reach
-         the authenticator step, and its session is surfaced explicitly. */
+         the authenticator step. */
       const access = await checkAdminAccess();
       setBusy(false);
       if (access === 'admin') {
         await startMfa();
         return;
       }
+      /* Rejected: destroy the session immediately so a failed admin
+         attempt never leaves the user signed in on the storefront. */
+      await supabase.auth.signOut();
+      setSessionAlive(false);
       if (access === 'customer') {
         setAccessDenied(true);
         return;
       }
       setError('Your session expired. Please sign in again.');
     } catch {
+      /* Fail closed: never leave an unverified session behind. */
+      await supabase.auth.signOut().catch(() => {});
+      setSessionAlive(false);
       setBusy(false);
       setError('Could not verify account access. Please try again.');
     }
@@ -329,6 +341,7 @@ export default function AdminConsole() {
     setTab('overview');
     setError('');
     setAccessDenied(false);
+    setSessionAlive(false);
     setSettings(DEFAULT_SETTINGS);
     setSettingsBaseline(DEFAULT_SETTINGS);
   }, [supabase]);
@@ -793,12 +806,18 @@ export default function AdminConsole() {
                   <div className="eyebrow">Customer account</div>
                   <h1>Administrator access only.</h1>
                   <p className="adm-lede">
-                    {userEmail ? <><b>{userEmail}</b> is signed in as a customer</> : 'This account is signed in as a customer'}
-                    {' '}and doesn’t have access to the store administration. Continue to your customer account, or sign in with an administrator account.
+                    {userEmail ? <><b>{userEmail}</b></> : 'This account'}{' '}
+                    {sessionAlive
+                      ? 'is signed in as a customer and doesn’t have access to the store administration. Continue to your customer account, or sign out.'
+                      : 'doesn’t have administrator access — the sign-in was rejected and no session was kept, so you are not signed in anywhere. To use your customer account, sign in from the storefront.'}
                   </p>
                   <div className="adm-login-form">
-                    <Btn variant="primary" icon={<ArrowRight size={15} />} onClick={goToAccount}>Continue to my account</Btn>
-                    <Btn variant="secondary" onClick={() => void switchAccount()}>Use another account</Btn>
+                    <Btn variant="primary" icon={<ArrowRight size={15} />} onClick={goToAccount}>
+                      {sessionAlive ? 'Continue to my account' : 'Go to customer sign-in'}
+                    </Btn>
+                    <Btn variant="secondary" onClick={() => void switchAccount()}>
+                      {sessionAlive ? 'Sign out' : 'Use another account'}
+                    </Btn>
                   </div>
                 </>
               ) : totp ? (
