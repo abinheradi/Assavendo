@@ -97,6 +97,10 @@ export default function AdminConsole() {
   /* Whether that session is still alive. Never true after a rejected
      admin sign-in: that session is destroyed immediately. */
   const [sessionAlive, setSessionAlive] = useState(false);
+  /* A TOTP challenge is open for this admin session. Set for both first-time
+     enrollment (QR) and returning sign-ins where the factor already exists —
+     without it the login form would re-render as if nothing happened. */
+  const [mfaPending, setMfaPending] = useState(false);
   const [tab, setTab] = useState<TabId>('overview');
   const [query, setQuery] = useState('');
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -166,6 +170,11 @@ export default function AdminConsole() {
     await supabase?.auth.signOut();
     setAccessDenied(false);
     setSessionAlive(false);
+    setMfaPending(false);
+    setTotp(null);
+    setFactorId('');
+    setChallengeId('');
+    setOtp('');
     setError('');
     setEmail('');
     setPassword('');
@@ -222,6 +231,7 @@ export default function AdminConsole() {
       if (aErr) throw aErr;
       if (assurance?.currentLevel === 'aal2') {
         setTotp(null);
+        setMfaPending(false);
         await load();
         return;
       }
@@ -238,6 +248,10 @@ export default function AdminConsole() {
       if (cErr) throw cErr;
       setFactorId(requiredFactorId);
       setChallengeId(challenge.id);
+      /* Always surface the code prompt: with a pre-existing factor no QR is
+         generated, and falling back to the plain sign-in form made the whole
+         attempt look like it did nothing. */
+      setMfaPending(true);
       setTab('security');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not start MFA verification.');
@@ -262,6 +276,38 @@ export default function AdminConsole() {
       }
     });
   }, [supabase, startMfa, checkAdminAccess]);
+
+  /* An incomplete admin sign-in must not survive the page: revoke the
+     session as the page unloads (link away, browser back, tab close) so the
+     storefront never shows a customer connection from an abandoned
+     authenticator step. A session that already reached the second factor
+     is kept — the endpoint only ends aal1 admin sessions. Switching apps
+     to read the code does not unload the page, so the prompt stays usable. */
+  useEffect(() => {
+    if (!mfaPending) return;
+    const onLeave = () => {
+      try {
+        navigator.sendBeacon?.('/api/admin/logout');
+      } catch { /* best effort */ }
+    };
+    const onRestore = (e: PageTransitionEvent) => {
+      if (!e.persisted) return;
+      /* Coming back from the back/forward cache: the session was revoked
+         while this page was stored, so reset to a clean sign-in form. */
+      setMfaPending(false);
+      setTotp(null);
+      setFactorId('');
+      setChallengeId('');
+      setOtp('');
+      setError('');
+    };
+    window.addEventListener('pagehide', onLeave);
+    window.addEventListener('pageshow', onRestore);
+    return () => {
+      window.removeEventListener('pagehide', onLeave);
+      window.removeEventListener('pageshow', onRestore);
+    };
+  }, [mfaPending]);
 
   /* Close the mobile drawer on Escape and lock background scrolling while it is open. */
   useEffect(() => {
@@ -295,11 +341,14 @@ export default function AdminConsole() {
       /* Authorize before any MFA work: a customer account must never reach
          the authenticator step. */
       const access = await checkAdminAccess();
-      setBusy(false);
       if (access === 'admin') {
+        /* Keep the button locked until the code prompt replaces the form so
+           a second click cannot open a duplicate session. */
         await startMfa();
+        setBusy(false);
         return;
       }
+      setBusy(false);
       /* Rejected: destroy the session immediately so a failed admin
          attempt never leaves the user signed in on the storefront. */
       await supabase.auth.signOut();
@@ -330,6 +379,7 @@ export default function AdminConsole() {
       return;
     }
     setTotp(null);
+    setMfaPending(false);
     setOtp('');
     await load();
   }
@@ -342,6 +392,11 @@ export default function AdminConsole() {
     setError('');
     setAccessDenied(false);
     setSessionAlive(false);
+    setMfaPending(false);
+    setTotp(null);
+    setFactorId('');
+    setChallengeId('');
+    setOtp('');
     setSettings(DEFAULT_SETTINGS);
     setSettingsBaseline(DEFAULT_SETTINGS);
   }, [supabase]);
@@ -820,17 +875,17 @@ export default function AdminConsole() {
                     </Btn>
                   </div>
                 </>
-              ) : totp ? (
+              ) : (totp || mfaPending) ? (
                 <>
                   <div className="adm-login-lock"><ShieldCheck size={22} /></div>
                   <div className="eyebrow">Multi-factor verification</div>
                   <h1>Confirm it’s you.</h1>
                   <p className="adm-lede">
-                    {totp.qr
+                    {totp?.qr
                       ? 'Scan this QR code in your authenticator app, then confirm with the current six-digit code.'
                       : 'Enter the current six-digit code from your authenticator to continue.'}
                   </p>
-                  {totp.qr && (
+                  {totp?.qr && (
                     <>
                       <div className="adm-mfa-qr"><img src={totp.qr} alt="Authenticator enrollment QR code" /></div>
                       <div className="adm-secret"><span>Manual setup key</span><code>{totp.secret}</code></div>
@@ -840,6 +895,7 @@ export default function AdminConsole() {
                     <div className="field"><label htmlFor="adm-otp">Six-digit code</label></div>
                     <input id="adm-otp" className="adm-otp" inputMode="numeric" autoComplete="one-time-code" maxLength={8} required placeholder="000 000" value={otp} onChange={(e) => setOtp(e.target.value)} />
                     <Btn type="submit" variant="primary" loading={busy} icon={<ArrowRight size={15} />}>{busy ? 'Verifying…' : 'Verify and continue'}</Btn>
+                    <Btn variant="secondary" onClick={() => void switchAccount()}>Cancel sign-in</Btn>
                   </form>
                 </>
               ) : (
