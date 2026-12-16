@@ -8,6 +8,7 @@ export type TabId =
   | 'coupons'
   | 'customers'
   | 'suppliers'
+  | 'ai'
   | 'shipping'
   | 'fulfillment'
   | 'settings'

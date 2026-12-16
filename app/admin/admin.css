@@ -592,3 +592,7 @@
   .adm-stats { grid-template-columns: minmax(0, 1fr); }
   .adm-segment button { padding: 0 8px; }
 }
+
+/* AI automation */
+.adm-link-btn:disabled { opacity: 0.45; cursor: progress; text-decoration: none; }
+.adm .adm-stat strong span { font-variant-numeric: tabular-nums; }
