@@ -134,11 +134,14 @@ export interface ResearchCandidate {
   summary: string;
   source_url: string | null;
   image_url: string | null;
+  /** Every product image displayed on the source page (first = main image). */
+  image_urls?: string[];
   supplier_sku: string | null;
   cost_price: number | null;
   currency: string | null;
   moq: number | null;
   lead_time_days: number | null;
+  /** Parameters exactly as displayed on the source page (one "name: value" per line). */
   specs: string;
   category_slug: string | null;
 }

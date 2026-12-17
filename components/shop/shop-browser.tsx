@@ -8,7 +8,23 @@ import { ProductCard } from './product-card';
 import { createTranslator, PRODUCT_TYPE_FAMILIES, PRODUCT_TYPE_LABELS } from '../../lib/i18n';
 import type { CatalogCard } from './shell';
 
-export function ShopBrowser({ products, categories }: { products: CatalogCard[]; categories: Array<{ slug: string; name_en: string; name_fr: string }> }) {
+interface ShopCategoryNode {
+  slug: string;
+  name_en: string;
+  name_fr: string;
+  children: Array<{ slug: string; name_en: string; name_fr: string }>;
+}
+
+/** Slug of the selected category plus all of its subcategories (a parent filter includes its children). */
+function categorySlugs(categories: ShopCategoryNode[], slug: string): string[] {
+  for (const c of categories) {
+    if (c.slug === slug) return [c.slug, ...c.children.map((ch) => ch.slug)];
+    if (c.children.some((ch) => ch.slug === slug)) return [slug];
+  }
+  return [slug];
+}
+
+export function ShopBrowser({ products, categories }: { products: CatalogCard[]; categories: ShopCategoryNode[] }) {
   const store = useStore();
   const { locale } = store;
   const t = createTranslator(locale);
@@ -33,7 +49,10 @@ export function ShopBrowser({ products, categories }: { products: CatalogCard[];
       const def = PRODUCT_TYPE_FAMILIES.find((f) => f.id === family);
       if (def) list = list.filter((p) => def.types.includes(p.type));
     }
-    if (category) list = list.filter((p) => p.category?.slug === category);
+    if (category) {
+      const slugs = new Set(categorySlugs(categories, category));
+      list = list.filter((p) => p.category && slugs.has(p.category.slug));
+    }
     const q = query.trim().toLowerCase();
     if (q) {
       list = list.filter((p) =>
@@ -48,7 +67,7 @@ export function ShopBrowser({ products, categories }: { products: CatalogCard[];
       default: list.sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
     }
     return list;
-  }, [products, family, category, query, sort, locale]);
+  }, [products, family, category, categories, query, sort, locale]);
 
   const hasFilters = Boolean(family || category || query);
   const clearFilters = () => { setFamily(''); setCategory(''); setQuery(''); };
@@ -84,10 +103,19 @@ export function ShopBrowser({ products, categories }: { products: CatalogCard[];
               {t('allCategories')}
             </label>
             {categories.map((c) => (
-              <label key={c.slug} className="filter-option">
-                <input type="radio" name="category" checked={category === c.slug} onChange={() => setCategory(c.slug)} />
-                {locale === 'fr' ? c.name_fr : c.name_en}
-              </label>
+              <div key={c.slug}>
+                <label className="filter-option">
+                  <input type="radio" name="category" checked={category === c.slug} onChange={() => setCategory(c.slug)} />
+                  {locale === 'fr' ? c.name_fr : c.name_en}
+                </label>
+                {c.children.map((ch) => (
+                  <label key={ch.slug} className="filter-option" style={{ paddingLeft: 30 }}>
+                    <input type="radio" name="category" checked={category === ch.slug} onChange={() => setCategory(ch.slug)} />
+                    <span aria-hidden="true" style={{ color: 'var(--text-muted, #8a857c)', marginRight: 2 }}>└</span>
+                    {locale === 'fr' ? ch.name_fr : ch.name_en}
+                  </label>
+                ))}
+              </div>
             ))}
           </div>
         )}

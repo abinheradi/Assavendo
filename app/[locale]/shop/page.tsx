@@ -1,5 +1,5 @@
 import { Suspense } from 'react';
-import { getPublishedCatalog, publicProduct } from '../../../lib/commerce/store';
+import { getPublishedCatalog, getStoreCategories, publicProduct, type StoreCategory } from '../../../lib/commerce/store';
 import { createTranslator, isLocale } from '../../../lib/i18n';
 import { ShopBrowser } from '../../../components/shop/shop-browser';
 import type { Metadata } from 'next';
@@ -22,12 +22,42 @@ export default async function ShopPage({ params }: { params: Promise<{ locale: s
   const t = createTranslator(locale);
   const catalog = await getPublishedCatalog();
   const products = catalog.map((p) => publicProduct(p, locale));
-  const categoryMap = new Map<string, { slug: string; name_en: string; name_fr: string }>();
+  const allCategories = await getStoreCategories();
+
+  /* Categories that actually hold published products (at any level). */
+  const present = new Set<string>();
   for (const p of catalog) {
     const c = Array.isArray(p.categories) ? p.categories[0] : p.categories;
-    if (c) categoryMap.set(c.slug, { slug: c.slug, name_en: c.name_en, name_fr: c.name_fr });
+    if (c) present.add(c.slug);
   }
-  const categories = Array.from(categoryMap.values()).sort((a, b) => (locale === 'fr' ? a.name_fr.localeCompare(b.name_fr) : a.name_en.localeCompare(b.name_en)));
+
+  /* Build the visible tree: every present category shows all of its active
+     subcategories, even those without direct products yet. */
+  const byId = new Map(allCategories.map((c) => [c.id, c]));
+  const childrenOf = new Map<string, StoreCategory[]>();
+  const tops: StoreCategory[] = [];
+  for (const c of allCategories) {
+    if (c.parent_id && byId.has(c.parent_id)) {
+      const list = childrenOf.get(c.parent_id) ?? [];
+      list.push(c);
+      childrenOf.set(c.parent_id, list);
+    } else {
+      tops.push(c); /* root, or subcategory whose parent is hidden/missing */
+    }
+  }
+  const nameOf = (c: StoreCategory) => ({ slug: c.slug, name_en: c.name_en, name_fr: c.name_fr });
+  const categories: Array<{ slug: string; name_en: string; name_fr: string; children: Array<{ slug: string; name_en: string; name_fr: string }> }> = [];
+  for (const root of tops.sort((a, b) => a.sort_order - b.sort_order || a.name_en.localeCompare(b.name_en))) {
+    const kids = (childrenOf.get(root.id) ?? []).sort((a, b) => a.sort_order - b.sort_order || a.name_en.localeCompare(b.name_en));
+    const rootIsTopLevel = !root.parent_id;
+    if (rootIsTopLevel) {
+      if (present.has(root.slug) || kids.some((k) => present.has(k.slug))) {
+        categories.push({ ...nameOf(root), children: kids.map(nameOf) });
+      }
+    } else if (present.has(root.slug)) {
+      categories.push({ ...nameOf(root), children: [] });
+    }
+  }
 
   return (
     <>

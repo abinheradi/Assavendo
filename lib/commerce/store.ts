@@ -102,6 +102,29 @@ export async function getPublishedCatalog(): Promise<CatalogProduct[]> {
   });
 }
 
+export interface StoreCategory {
+  id: string;
+  slug: string;
+  name_en: string;
+  name_fr: string;
+  parent_id: string | null;
+  active: boolean;
+  sort_order: number;
+}
+
+/** All active categories — roots and subcategories — for the storefront filters. */
+export async function getStoreCategories(): Promise<StoreCategory[]> {
+  if (!isSupabaseConfigured()) return [];
+  const sb = createPublicClient();
+  const { data, error } = await sb
+    .from('categories')
+    .select('id,slug,name_en,name_fr,parent_id,active,sort_order')
+    .eq('active', true)
+    .order('sort_order');
+  if (error || !data) return [];
+  return data as StoreCategory[];
+}
+
 export function categoryOf(p: ProductRow): { slug: string; name_en: string; name_fr: string } | null {
   const c = p.categories;
   if (!c) return null;

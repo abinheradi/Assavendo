@@ -486,9 +486,9 @@ export function ProductModal({
                 </div>
               </div>
               <div className="field span-2">
-                <label htmlFor="pm-gallery">{fr ? 'URLs des images de galerie (une par ligne)' : 'Gallery image URLs (one per line)'}</label>
+                <label htmlFor="pm-gallery">{fr ? 'URLs des médias de galerie (images ou vidéos, une par ligne)' : 'Gallery media URLs (images or videos, one per line)'}</label>
                 <textarea id="pm-gallery" className="textarea" rows={3} placeholder={'https://…\nhttps://…'} value={form.gallery} onChange={(e) => set({ gallery: e.target.value })} />
-                <span className="hint">{fr ? 'Jusqu’à 8 images. Affichées dans la galerie du produit.' : 'Up to 8 images. Shown in the product gallery.'}</span>
+                <span className="hint">{fr ? 'Jusqu’à 8 médias (images et vidéos MP4/WebM). Affichés dans la galerie du produit.' : 'Up to 8 items (images and MP4/WebM videos). Shown in the product gallery.'}</span>
               </div>
               <div className="field span-2">
                 <label htmlFor="pm-tags">{fr ? 'Tags (séparés par des virgules)' : 'Tags (comma-separated)'}</label>

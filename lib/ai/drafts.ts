@@ -58,6 +58,7 @@ export interface DraftBuildContext {
     summary: string;
     source_url: string | null;
     image_url: string | null;
+    image_urls?: string[];
     supplier_sku: string | null;
     cost_price: number | null;
     currency: string | null;
@@ -152,6 +153,26 @@ export async function uniqueSku(supabase: SupabaseClient, raw: string | null, fa
   return `${base.slice(0, 50)}-${Date.now().toString(36).toUpperCase().slice(-4)}`;
 }
 
+/** Keeps only full http(s) gallery URLs, deduplicated, max 8 items. */
+function cleanGallery(values: string[], mainImage: string | null): string[] {
+  const out: string[] = [];
+  for (const value of values) {
+    const url = String(value ?? '').trim();
+    if (!/^https?:\/\/\S+$/i.test(url)) continue;
+    if (url === mainImage || out.includes(url)) continue;
+    out.push(url.slice(0, 1000));
+    if (out.length >= 8) break;
+  }
+  return out;
+}
+
+/** Appends the source parameters verbatim so the imported listing keeps what the supplier page displays. */
+function withSpecs(description: string, specs: string | undefined, heading: string): string {
+  const block = String(specs ?? '').trim();
+  if (!block || description.includes(block)) return description;
+  return `${description}\n\n${heading}\n${block}`.slice(0, 10000);
+}
+
 export function assembleDraftRow(
   content: DraftContent,
   ctx: DraftBuildContext,
@@ -164,6 +185,8 @@ export function assembleDraftRow(
     ?? ctx.defaultCategoryId;
   const tags = Array.from(new Set([...(content.tags || []), ctx.campaignTag].map((t) => String(t).trim().toLowerCase().replace(/\s+/g, '-').slice(0, 40)).filter(Boolean))).slice(0, 20);
   const imageUrl = content.image_url && /^https?:\/\/\S+$/i.test(content.image_url) ? content.image_url.slice(0, 1000) : null;
+  const gallery = cleanGallery(content.gallery || [], imageUrl);
+  const specs = ctx.sourceListing?.specs;
   const unitLabel = (content.unit_label || 'unit').trim().slice(0, 40) || 'unit';
   return {
     slug,
@@ -172,8 +195,8 @@ export function assembleDraftRow(
     title_fr: (content.title_fr || content.title_en).slice(0, 180),
     short_description_en: content.short_description_en.slice(0, 300),
     short_description_fr: (content.short_description_fr || content.short_description_en).slice(0, 300),
-    description_en: content.description_en.slice(0, 10000),
-    description_fr: (content.description_fr || content.description_en).slice(0, 10000),
+    description_en: withSpecs(content.description_en, specs, 'Parameters (as displayed by the supplier):').slice(0, 10000),
+    description_fr: withSpecs(content.description_fr || content.description_en, specs, 'Paramètres (tels qu’affichés par le fournisseur) :').slice(0, 10000),
     base_price_minor: Math.max(0, Math.round(basePriceMinor)),
     base_currency: ctx.currency,
     product_type: ctx.productType,
@@ -183,7 +206,7 @@ export function assembleDraftRow(
     category_id: categoryId,
     supplier_id: ctx.supplierId,
     image_url: imageUrl,
-    gallery: [],
+    gallery,
     tags,
     unit_label: unitLabel,
     min_order_quantity: 1,
