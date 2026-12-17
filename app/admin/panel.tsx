@@ -22,6 +22,7 @@ import { ProductModal, type ProductForm, blankProduct, productToForm } from './p
 import { OrderDetailModal } from './panels/order-detail';
 import { CatalogPanel } from './panels/catalog';
 import { CategoriesPanel } from './panels/categories';
+import { PaymentDiagnostics } from './panels/payment-diagnostics';
 import { CouponModal, blankCoupon, couponToForm, type CouponForm } from './panels/coupon-modal';
 import { ZoneModal, blankZone, type ZoneForm } from './panels/zone-modal';
 import { SupplierModal, blankSupplier, type SupplierForm } from './panels/supplier-modal';
@@ -1251,6 +1252,7 @@ export default function AdminConsole() {
                     <div><div className="adm-eyebrow">{meta.eyebrow}</div><h1>{meta.title}</h1><p>{meta.lede}</p></div>
                     <div className="adm-head-actions"><Btn variant="secondary" icon={<RefreshCw size={15} aria-hidden="true" />} onClick={() => void reload()} loading={loading}>{lang === 'fr' ? 'Actualiser' : 'Refresh'}</Btn></div>
                   </div>
+                  <PaymentDiagnostics lang={lang} />
                   <OrdersSection
                     lang={lang}
                     orders={paidOrders}

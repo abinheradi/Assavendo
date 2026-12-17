@@ -1,3 +1,4 @@
+import { revalidateTag } from 'next/cache';
 import { NextRequest, NextResponse } from 'next/server';
 import { getAdminContext } from '../../../../lib/admin';
 import { getFxRate } from '../../../../lib/rates';
@@ -135,6 +136,8 @@ export async function PUT(request: NextRequest) {
       console.error('Store settings update failed', error.message);
       return NextResponse.json({ error: 'Could not save store settings.' }, { status: 400 });
     }
+    revalidateTag('settings');
+    revalidateTag('catalog');
     return NextResponse.json({ settings: data });
   } catch {
     return NextResponse.json({ error: 'Invalid request body.' }, { status: 400 });
@@ -231,6 +234,8 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    revalidateTag('settings');
+    revalidateTag('catalog');
     return NextResponse.json({
       base_currency: next,
       previous_currency: current,
