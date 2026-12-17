@@ -21,7 +21,22 @@ interface SessionOrder {
   events: Array<{ type: string; message: string | null; created_at: string }>;
   downloads: Array<{ token: string; title: string; expiresAt: string | null; maxDownloads: number | null; downloadCount: number }>;
   shipments: Array<{ status: string; tracking_number: string | null; tracking_url: string | null }>;
+  sessionStatus?: string | null;
 }
+
+const STATUS_LABELS: Record<string, { fr: string; en: string }> = {
+  pending: { fr: 'en attente', en: 'pending' },
+  paid: { fr: 'payé', en: 'paid' },
+  processing: { fr: 'en préparation', en: 'processing' },
+  shipped: { fr: 'expédiée', en: 'shipped' },
+  delivered: { fr: 'livrée', en: 'delivered' },
+  cancelled: { fr: 'annulée', en: 'cancelled' },
+  refunded: { fr: 'remboursée', en: 'refunded' },
+  partially_refunded: { fr: 'partiellement remboursée', en: 'partially refunded' },
+  failed: { fr: 'échoué', en: 'failed' },
+  unfulfilled: { fr: 'à préparer', en: 'unfulfilled' },
+  fulfilled: { fr: 'préparée', en: 'fulfilled' },
+};
 
 export default function OrderPage() {
   const store = useStore();
@@ -96,18 +111,42 @@ export default function OrderPage() {
   }
 
   const paid = data.order.paymentStatus === 'paid';
+  const locale_ = locale as 'fr' | 'en';
+  const label = (value: string) => STATUS_LABELS[value]?.[locale_] ?? value;
+  const hasDigital = data.items.some((item) => String(item.type ?? '').startsWith('digital'));
+  /* Never claim an e-mail was sent unless the order history says it was. */
+  const emailEvent = data.events.find((e) => e.type === 'email_sent' || e.type === 'email_skipped');
+  const emailClaim = emailEvent?.type === 'email_sent'
+    ? (data.order.email ? (locale_ === 'fr' ? `Confirmation envoyée à ${data.order.email}` : `Confirmation sent to ${data.order.email}`) : '')
+    : emailEvent?.type === 'email_skipped'
+      ? (locale_ === 'fr' ? 'Confirmation par e-mail non envoyée : service e-mail non configuré.' : 'Confirmation e-mail not sent: e-mail service is not configured.')
+      : '';
   return (
     <div className="container">
       <div className="order-hero">
         <span className="badge badge-success" style={{ alignSelf: 'flex-start' }}><CheckCircle2 size={13} /> {paid ? 'Paiement confirmé' : 'Commande enregistrée'}</span>
         <h1 className="display">{paid ? 'Merci pour votre commande.' : 'Commande enregistrée.'}</h1>
         <p className="lede">
-          Numéro <strong>{data.order.orderNumber}</strong> · {data.order.email ? `Confirmation envoyée à ${data.order.email}` : ''}
+          {locale_ === 'fr' ? 'Numéro' : 'Number'} <strong>{data.order.orderNumber}</strong>{emailClaim ? ` · ${emailClaim}` : ''}
         </p>
-        {!paid && (
+        {!paid && data.sessionStatus === 'paid' && (
           <div className="alert alert-info" style={{ maxWidth: 620 }}>
             <Clock size={17} />
-            <span>La confirmation du paiement arrive dans quelques instants. Cette page se met à jour automatiquement.</span>
+            <span>
+              {locale_ === 'fr'
+                ? 'Paiement reçu. Nous finalisons l’enregistrement de la commande — actualisez dans quelques secondes.'
+                : 'Payment received. We are finalising the order record — refresh in a few seconds.'}
+            </span>
+          </div>
+        )}
+        {!paid && data.sessionStatus !== 'paid' && (
+          <div className="alert alert-info" style={{ maxWidth: 620 }}>
+            <Clock size={17} />
+            <span>
+              {locale_ === 'fr'
+                ? 'En attente de la confirmation du paiement par le prestataire. Cette page se met à jour automatiquement.'
+                : 'Waiting for the payment provider to confirm. This page updates automatically.'}
+            </span>
           </div>
         )}
       </div>
@@ -135,10 +174,11 @@ export default function OrderPage() {
             </div>
           </section>
 
+          {hasDigital && (
           <section className="panel">
             <h2><Download size={17} style={{ display: 'inline', verticalAlign: '-3px' }} /> Téléchargements</h2>
             {data.downloads.length === 0 ? (
-              <p className="muted">Les téléchargements apparaissent ici dès que le paiement est confirmé.</p>
+              <p className="muted">{locale_ === 'fr' ? 'Les téléchargements apparaissent ici dès que le paiement est confirmé.' : 'Downloads appear here as soon as the payment is confirmed.'}</p>
             ) : (
               data.downloads.map((d) => (
                 <div key={d.token} className="download-row">
@@ -154,18 +194,30 @@ export default function OrderPage() {
               ))
             )}
           </section>
+          )}
         </div>
 
         <aside>
           <section className="panel">
             <h2>Statut</h2>
             <dl className="kv">
-              <dt>Commande</dt><dd>{data.order.status}</dd>
-              <dt>Paiement</dt><dd>{data.order.paymentStatus}</dd>
-              <dt>Préparation</dt><dd>{data.order.fulfillmentStatus}</dd>
+              <dt>{locale_ === 'fr' ? 'Commande' : 'Order'}</dt><dd>{label(data.order.status)}</dd>
+              <dt>{locale_ === 'fr' ? 'Paiement' : 'Payment'}</dt><dd>{label(data.order.paymentStatus)}</dd>
+              <dt>{locale_ === 'fr' ? 'Préparation' : 'Fulfilment'}</dt><dd>{label(data.order.fulfillmentStatus)}</dd>
               <dt>Date</dt><dd>{formatDate(data.order.createdAt, locale, true)}</dd>
             </dl>
           </section>
+
+          {!hasDigital && data.shipments.length === 0 && (
+            <section className="panel">
+              <h2><Package size={17} style={{ display: 'inline', verticalAlign: '-3px' }} /> {locale_ === 'fr' ? 'Livraison' : 'Delivery'}</h2>
+              <p className="muted">
+                {paid
+                  ? (locale_ === 'fr' ? 'Nous préparons votre colis. Vous recevrez le numéro de suivi dès l’expédition.' : 'We are preparing your parcel. You will receive the tracking number once it ships.')
+                  : (locale_ === 'fr' ? 'La préparation démarre dès la confirmation du paiement.' : 'Preparation starts once the payment is confirmed.')}
+              </p>
+            </section>
+          )}
 
           {data.shipments.length > 0 && (
             <section className="panel">

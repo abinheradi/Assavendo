@@ -13,6 +13,7 @@ import {
   PAYMENT_STATUSES, PRODUCT_STATUSES, PRODUCT_TYPES, TAX_CLASSES, canonicalSettings, changedSettingKeys,
   lastSettingsUpdate, parseSettings, settingsPayload, statusChipClass, titleCase, validateSettings,
   type AdminCtx, type AuditRow, type ConfirmOptions, type CustomerRow, type DashboardData, type MessageRow, type OrderRow,
+  TAB_IDS,
   type ProductRow, type SettingRow, type SettingsState, type TabId,
 } from './types';
 import { AdminContext } from './context';
@@ -183,6 +184,17 @@ export default function AdminConsole() {
      without it the login form would re-render as if nothing happened. */
   const [mfaPending, setMfaPending] = useState(false);
   const [tab, setTab] = useState<TabId>('overview');
+  const tabFromUrl = useCallback((): TabId => {
+    if (typeof window === 'undefined') return 'overview';
+    const candidate = new URLSearchParams(window.location.search).get('tab');
+    return candidate && (TAB_IDS as string[]).includes(candidate) ? (candidate as TabId) : 'overview';
+  }, []);
+  useEffect(() => {
+    setTab(tabFromUrl());
+    const onPop = () => setTab(tabFromUrl());
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, [tabFromUrl]);
   /* Admin interface language. Starts as 'en' so hydration matches the
      prerendered shell, then applies the stored/cookie preference. */
   const [lang, setLangState] = useState<AdminLang>('en');
@@ -494,7 +506,15 @@ export default function AdminConsole() {
   }, [supabase]);
 
   const api = useCallback(async (path: string, method: string, body?: unknown) => {
-    const r = await fetch(path, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body ?? {}) });
+    /* GET/HEAD requests must not carry a body: the browser rejects them outright
+       ("HEAD or GET Request cannot have a body"), which broke the order detail. */
+    const upper = method.toUpperCase();
+    const sendsBody = upper !== 'GET' && upper !== 'HEAD';
+    const r = await fetch(path, {
+      method: upper,
+      headers: { 'Content-Type': 'application/json' },
+      ...(sendsBody ? { body: JSON.stringify(body ?? {}) } : {}),
+    });
     const result = await r.json();
     if (!r.ok) throw new Error(result.error || 'Request failed.');
     return result;
@@ -528,6 +548,15 @@ export default function AdminConsole() {
     setTab(next);
     setDrawerOpen(false);
     setQuery('');
+    /* Keep the active panel in the URL: a refresh stays where you were and the
+       browser Back button returns to the previous panel instead of the shop. */
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      url.searchParams.set('tab', next);
+      if (url.searchParams.get('tab') !== next || url.toString() !== window.location.href) {
+        window.history.pushState({ tab: next }, '', url.toString());
+      }
+    }
   }, []);
 
   /* ------------------------------------------------------------------ */

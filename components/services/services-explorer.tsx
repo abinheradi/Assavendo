@@ -79,9 +79,31 @@ export function ServicesExplorer({
 
   const visible = expanded ? filtered : filtered.slice(0, 12);
 
+  /* The open problem lives in the URL (?focus=slug): a refresh keeps it and the
+     browser Back button returns to the previous problem instead of the home page. */
+  const syncUrl = useCallback((slug: string | null) => {
+    if (typeof window === 'undefined') return;
+    const url = new URL(window.location.href);
+    if (slug) url.searchParams.set('focus', slug);
+    else url.searchParams.delete('focus');
+    window.history.pushState({ focus: slug }, '', url.toString());
+  }, []);
+
+  useEffect(() => {
+    const onPop = () => {
+      const slug = new URLSearchParams(window.location.search).get('focus');
+      setSelectedSlug(slug || null);
+      setProbe(null);
+      setDetail(null);
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+
   /** Opens a problem: resets any running test and jumps to the TOP of the problem. */
   const open = (slug: string) => {
     setSelectedSlug(slug);
+    syncUrl(slug);
     setProbe(null);
     setExpanded(false);
     setDetail(null);
@@ -104,6 +126,7 @@ export function ServicesExplorer({
   /** Back to the list of problems: restore the top of the explorer. */
   const back = () => {
     setSelectedSlug(null);
+    syncUrl(null);
     setDetail(null);
     setProbe(null);
     requestAnimationFrame(() => {

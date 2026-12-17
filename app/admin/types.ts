@@ -14,6 +14,22 @@ export type TabId =
   | 'settings'
   | 'security';
 
+/** Runtime list of panels, used to validate the ?tab= value in the URL. */
+export const TAB_IDS: TabId[] = [
+  'overview',
+  'products',
+  'orders',
+  'messages',
+  'coupons',
+  'customers',
+  'suppliers',
+  'ai',
+  'shipping',
+  'fulfillment',
+  'settings',
+  'security',
+];
+
 export type Row = Record<string, any>;
 
 export interface SettingRow {

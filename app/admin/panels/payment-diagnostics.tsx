@@ -96,6 +96,18 @@ export function PaymentDiagnostics({ lang }: { lang: AdminLang }) {
         </div>
       )}
 
+      {config && !config.stripeWebhook && (
+        <Alert kind="warn">
+          {fr
+            ? 'Ajoutez le webhook Stripe pour que les paiements soient confirmés instantanément : tableau de bord Stripe → Développeurs → Webhooks → '
+            : 'Add the Stripe webhook so payments are confirmed instantly: Stripe dashboard → Developers → Webhooks → '}
+          <code>{config.appUrl ? `${config.appUrl}/api/stripe/webhook` : '/api/stripe/webhook'}</code>
+          {fr
+            ? ' (événement checkout.session.completed), puis copiez la clé de signature dans STRIPE_WEBHOOK_SECRET.'
+            : ' (event checkout.session.completed), then copy the signing secret into STRIPE_WEBHOOK_SECRET.'}
+        </Alert>
+      )}
+
       {failures.length > 0 && (
         <Alert kind="warn">
           {fr
