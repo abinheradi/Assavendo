@@ -170,6 +170,22 @@ export function ProductModal({
   const sourceUrl = typeof sourceListing?.source_url === 'string' && /^https?:\/\//i.test(sourceListing.source_url) ? sourceListing.source_url : null;
   const sourceImageUrl = typeof sourceListing?.image_url === 'string' && /^https?:\/\//i.test(sourceListing.image_url) ? sourceListing.image_url : null;
 
+  /* Categories listed as a tree (family → category → subcategory) so the
+     select shows where each one sits before it is picked. */
+  const categoryOptions = useMemo(() => {
+    const out: Array<{ row: Row; depth: number }> = [];
+    const byId = new Map(categories.map((c) => [String(c.id), c]));
+    const kidsOf = (id: string) => categories.filter((c) => String(c.parent_id ?? '') === id);
+    const walk = (row: Row, depth: number) => {
+      out.push({ row, depth });
+      if (depth < 2) kidsOf(String(row.id)).forEach((kid) => walk(kid, depth + 1));
+    };
+    categories.filter((c) => !c.parent_id || !byId.has(String(c.parent_id))).forEach((root) => walk(root, 0));
+    const listed = new Set(out.map((o) => String(o.row.id)));
+    for (const c of categories) if (!listed.has(String(c.id))) out.push({ row: c, depth: 0 });
+    return out;
+  }, [categories]);
+
   const tabs: Array<[TabKey, string]> = [
     ['basics', fr ? 'Essentiel' : 'Basics'],
     ['pricing', fr ? 'Tarification' : 'Pricing'],
@@ -275,7 +291,9 @@ export function ProductModal({
                 <label htmlFor="pm-category">{fr ? 'Catégorie' : 'Category'}</label>
                 <select id="pm-category" className="select" value={form.category_id} onChange={(e) => set({ category_id: e.target.value })}>
                   <option value="">{fr ? 'Sans catégorie' : 'Uncategorised'}</option>
-                  {categories.map((c) => <option key={c.id} value={c.id}>{c.name_en}</option>)}
+                  {categoryOptions.map(({ row: c, depth }) => (
+                    <option key={c.id} value={c.id}>{`${depth === 0 ? '' : (depth === 1 ? '\u00a0\u00a0└ ' : '\u00a0\u00a0\u00a0\u00a0└ ')}${fr ? c.name_fr || c.name_en : c.name_en}`}</option>
+                  ))}
                 </select>
               </div>
               <div className="field">

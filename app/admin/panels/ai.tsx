@@ -138,7 +138,7 @@ interface Preset {
 interface Meta {
   presets: Preset[];
   suppliers: Array<{ id: string; name: string; status: string }>;
-  categories: Array<{ id: string; slug: string; name_en: string; name_fr: string; active: boolean }>;
+  categories: Array<{ id: string; slug: string; name_en: string; name_fr: string; active: boolean; parent_id?: string | null }>;
   store: { currency: string; country: string; defaultMargin: number };
   encryptionReady: boolean;
   cronConfigured: boolean;
@@ -889,9 +889,13 @@ export function AiPanel({ lang, onOpenProducts }: { lang: AdminLang; onOpenProdu
                   <label htmlFor="ai-category">{uiText('fieldCategory')}</label>
                   <select id="ai-category" className="select" value={runCategory} onChange={(e) => setRunCategory(e.target.value)}>
                     <option value="">{uiText('fieldCategoryAuto')}</option>
-                    {data.meta.categories.filter((c) => c.active).map((cat) => (
-                      <option key={cat.id} value={cat.id}>{fr ? `${cat.name_fr} (${cat.slug})` : `${cat.name_en} (${cat.slug})`}</option>
-                    ))}
+                    {data.meta.categories.filter((c) => c.active).map((cat) => {
+                      const parent = cat.parent_id ? data.meta.categories.find((p) => p.id === cat.parent_id) : undefined;
+                      const grand = parent?.parent_id ? data.meta.categories.find((p) => p.id === parent.parent_id) : undefined;
+                      const indent = cat.parent_id ? (grand ? '\u00a0\u00a0\u00a0\u00a0└ ' : '\u00a0\u00a0└ ') : '';
+                      const name = fr ? cat.name_fr : cat.name_en;
+                      return <option key={cat.id} value={cat.id}>{`${indent}${name} (${cat.slug})`}</option>;
+                    })}
                   </select>
                 </div>
                 <div className="field">
