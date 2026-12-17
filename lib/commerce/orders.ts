@@ -473,7 +473,9 @@ export async function markOrderPaid(orderId: string, details: PaidSessionDetails
   await sb
     .from('orders')
     .update({
-      status: 'paid',
+      /* Only advance the order status: a merchant may already have marked the
+         parcel shipped/delivered before the payment was recorded. */
+      ...(order.status === 'pending' || order.status === 'cancelled' ? { status: 'paid' } : {}),
       payment_status: 'paid',
       tax_minor: taxBaseMinor,
       tax_details: taxDetails,
