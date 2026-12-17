@@ -20,7 +20,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: 'Payment provider is not configured.' }, { status: 503 });
   }
   try {
-    const stripe = new Stripe(secret);
+    const stripe = new Stripe(secret, { timeout: 20_000, maxNetworkRetries: 1 });
     const session = await stripe.checkout.sessions.retrieve(sessionId);
     const orderId = typeof session.metadata?.order_id === 'string' ? session.metadata.order_id : null;
     const sb = createAdminClient();

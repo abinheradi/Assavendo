@@ -198,7 +198,11 @@ async function handleCheckout(request: NextRequest) {
       return fail({ error: 'Origin not allowed.', code: 'origin_not_allowed' }, 403);
     }
 
-    const stripe = new Stripe(stripeKey as string);
+    /* The SDK waits 80 s by default: longer than the serverless budget, which used
+       to kill the function mid-call and hand an HTML error page to the buyer.
+       A 20 s timeout + one retry turns a hung provider into a clean 502. */
+    const stripe = new Stripe(stripeKey as string, { timeout: 20_000, maxNetworkRetries: 1 });
+    await logCheckoutEvent({ stage: 'stripe_start', ok: true, quoteId, orderId: order.orderId, locale });
     const displayCurrency = payload.currency;
     const baseCurrency = payload.baseCurrency;
     const appliedRate = payload.appliedRate;
