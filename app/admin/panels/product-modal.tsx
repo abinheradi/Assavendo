@@ -1,7 +1,7 @@
 'use client';
 
-import { useMemo, useState } from 'react';
-import { Image as ImageIcon, Save, Trash2 } from 'lucide-react';
+import { Fragment, useMemo, useState } from 'react';
+import { Image as ImageIcon, Save, Trash2, Upload, Video } from 'lucide-react';
 import { formatMoney, majorToMinor, minorToMajor } from '../../../lib/money';
 import type { AdminLang } from '../i18n';
 import { statusLabel } from '../labels';
@@ -9,6 +9,7 @@ import {
   PRODUCT_STATUSES, PRODUCT_TYPES, TAX_CLASSES, type ProductRow, type Row,
 } from '../types';
 import { Alert, Btn, Modal, Switch, toLocalInput } from '../ui';
+import { useAdmin } from '../context';
 
 export interface ProductForm {
   id: string;
@@ -50,6 +51,7 @@ export interface ProductForm {
   pricing_mode: string;
   margin_percent: string;
   tier_mode: string;
+  ai_source_listing: Record<string, unknown> | null;
   created_at?: string;
 }
 
@@ -61,7 +63,7 @@ export function blankProduct(currency: string): ProductForm {
     base_currency: currency || 'USD', unit_label: 'unit', min_order_quantity: '1', order_multiple: '1',
     max_order_quantity: '', pack_size: '1', inventory_count: '', track_inventory: false, backorder_allowed: false,
     allow_fractional: false, weight_grams: '', tax_class: 'standard', tags: '', gallery: '', image_url: '',
-    publish_at: '', unpublish_at: '', cost_price: '', pricing_mode: 'manual', margin_percent: '', tier_mode: 'all_units',
+    publish_at: '', unpublish_at: '', cost_price: '', pricing_mode: 'manual', margin_percent: '', tier_mode: 'all_units', ai_source_listing: null,
   };
 }
 
@@ -108,6 +110,7 @@ export function productToForm(p: ProductRow | Row): ProductForm {
     pricing_mode: (p as Row).pricing_mode || 'manual',
     margin_percent: p.margin_percent != null ? String(p.margin_percent) : '',
     tier_mode: (p as Row).tier_mode || 'all_units',
+    ai_source_listing: (p.metadata?.ai_source_listing && typeof p.metadata.ai_source_listing === 'object') ? p.metadata.ai_source_listing as Record<string, unknown> : null,
     created_at: p.created_at,
   };
 }
@@ -140,7 +143,9 @@ export function ProductModal({
   onOpenCatalog: () => void;
 }) {
   const fr = lang === 'fr';
+  const { uploadMedia, toast } = useAdmin();
   const [tab, setTab] = useState<TabKey>('basics');
+  const [mediaBusy, setMediaBusy] = useState(false);
   const set = (patch: Partial<ProductForm>) => setForm({ ...form, ...patch });
 
   const currency = form.base_currency || baseCurrency;
@@ -161,6 +166,9 @@ export function ProductModal({
   const isPhysical = form.product_type === 'physical_dropship';
   const isDigital = form.product_type.startsWith('digital') || form.product_type === 'bundle';
   const activeSuppliers = suppliers.filter((s) => s.status === 'active');
+  const sourceListing = form.ai_source_listing;
+  const sourceUrl = typeof sourceListing?.source_url === 'string' && /^https?:\/\//i.test(sourceListing.source_url) ? sourceListing.source_url : null;
+  const sourceImageUrl = typeof sourceListing?.image_url === 'string' && /^https?:\/\//i.test(sourceListing.image_url) ? sourceListing.image_url : null;
 
   const tabs: Array<[TabKey, string]> = [
     ['basics', fr ? 'Essentiel' : 'Basics'],
@@ -168,6 +176,35 @@ export function ProductModal({
     ['logistics', isPhysical ? (fr ? 'Expédition & stock' : 'Shipping & stock') : (fr ? 'Quantité & stock' : 'Quantity & stock')],
     ['advanced', fr ? 'Médias & SEO' : 'Media & SEO'],
   ];
+
+  async function uploadProductMedia(files: FileList | null) {
+    if (!files?.length) return;
+    if (!form.id) {
+      toast('info', fr ? 'Enregistrez le produit avant d’envoyer des médias.' : 'Save the product before uploading media.');
+      return;
+    }
+    const picked = Array.from(files);
+    let imageUrl = form.image_url;
+    const gallery = form.gallery.split('\n').map((x) => x.trim()).filter(Boolean);
+    if (picked.length + gallery.length > 8 + (imageUrl ? 0 : 1)) {
+      toast('error', fr ? 'La fiche accepte une image principale et jusqu’à 8 médias de galerie.' : 'A listing accepts one main image and up to 8 gallery items.');
+      return;
+    }
+    setMediaBusy(true);
+    try {
+      for (const file of picked) {
+        const uploaded = await uploadMedia(file, form.id);
+        if (uploaded.contentType.startsWith('image/') && !imageUrl) imageUrl = uploaded.url;
+        else if (!gallery.includes(uploaded.url)) gallery.push(uploaded.url);
+      }
+      set({ image_url: imageUrl, gallery: gallery.slice(0, 8).join('\n') });
+      toast('success', fr ? 'Médias envoyés et ajoutés à la fiche. Enregistrez pour appliquer.' : 'Media uploaded and added to the listing. Save to apply.');
+    } catch (error) {
+      toast('error', error instanceof Error ? error.message : (fr ? 'Échec de l’envoi du média.' : 'Media upload failed.'));
+    } finally {
+      setMediaBusy(false);
+    }
+  }
 
   return (
     <Modal
@@ -412,6 +449,30 @@ export function ProductModal({
 
         {tab === 'advanced' && (
           <>
+            <div className="adm-upload-box" style={{ marginBottom: 16 }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+                <div>
+                  <strong>{fr ? 'Importer des images ou vidéos' : 'Upload images or videos'}</strong>
+                  <p className="hint">{fr ? 'Images JPG, PNG, WebP, GIF (10 Mo max) · vidéos MP4/WebM (30 Mo max). Enregistrez le produit d’abord.' : 'JPG, PNG, WebP, GIF images (10 MB max) · MP4/WebM videos (30 MB max). Save the product first.'}</p>
+                </div>
+                <label className={`btn btn-secondary${mediaBusy || !form.id ? ' disabled' : ''}`} style={{ cursor: mediaBusy || !form.id ? 'not-allowed' : 'pointer' }}>
+                  <Upload size={14} aria-hidden="true" /> {mediaBusy ? (fr ? 'Envoi…' : 'Uploading…') : (fr ? 'Choisir des médias' : 'Choose media')}
+                  <input type="file" accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm" multiple hidden disabled={mediaBusy || !form.id} onChange={(e) => { void uploadProductMedia(e.target.files); e.currentTarget.value = ''; }} />
+                </label>
+              </div>
+              {!form.id && <span className="hint">{fr ? 'Créez d’abord la fiche, puis rouvrez-la pour envoyer ses médias.' : 'Create the listing first, then reopen it to upload media.'}</span>}
+            </div>
+            {sourceListing && (
+              <section className="adm-card-pad" style={{ marginBottom: 16, background: 'var(--adm-info-soft)', borderRadius: 10 }}>
+                <strong>{fr ? 'Données de la source IA (à vérifier)' : 'AI source listing data (verify before publishing)'}</strong>
+                <p className="hint" style={{ marginTop: 4 }}>{fr ? 'Ces valeurs proviennent de la recherche IA et ne sont pas confirmées par Alibaba ni par le fournisseur. Vérifiez la fiche source avant publication.' : 'These values came from AI research and are not confirmed by Alibaba or the supplier. Verify the original listing before publishing.'}</p>
+                <dl style={{ display: 'grid', gridTemplateColumns: 'minmax(100px, 150px) minmax(0, 1fr)', gap: '5px 12px', margin: '10px 0 0', fontSize: 13 }}>
+                  {(['title', 'summary', 'supplier_sku', 'cost_price', 'currency', 'moq', 'lead_time_days', 'category_slug', 'specs'] as const).map((key) => sourceListing[key] != null && sourceListing[key] !== '' ? <Fragment key={key}><dt style={{ color: 'var(--adm-ink-3)' }}>{key}</dt><dd style={{ margin: 0, overflowWrap: 'anywhere' }}>{String(sourceListing[key])}</dd></Fragment> : null)}
+                  {sourceUrl && <><dt style={{ color: 'var(--adm-ink-3)' }}>{fr ? 'Annonce source' : 'Source listing'}</dt><dd style={{ margin: 0, overflowWrap: 'anywhere' }}><a href={sourceUrl} target="_blank" rel="noreferrer" className="adm-link-btn">{sourceUrl}</a></dd></>}
+                  {sourceImageUrl && <><dt style={{ color: 'var(--adm-ink-3)' }}>{fr ? 'Image source' : 'Source image'}</dt><dd style={{ margin: 0, overflowWrap: 'anywhere' }}><a href={sourceImageUrl} target="_blank" rel="noreferrer" className="adm-link-btn">{sourceImageUrl}</a></dd></>}
+                </dl>
+              </section>
+            )}
             <div className="adm-form-grid">
               <div className="field span-2">
                 <label htmlFor="pm-image">{fr ? 'URL de l’image principale' : 'Main image URL'}</label>

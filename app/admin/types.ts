@@ -160,6 +160,7 @@ export interface AdminCtx {
   reloadSettings: () => Promise<void>;
   go: (tab: TabId) => void;
   uploadFile: (file: File, productId: string) => Promise<{ bucket: string; path: string; size: number; mime: string }>;
+  uploadMedia: (file: File, productId: string) => Promise<{ url: string; path: string; contentType: string }>;
   signOut: () => Promise<void>;
 }
 

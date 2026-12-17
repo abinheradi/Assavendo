@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity, Bot, BrainCircuit, ChevronUp, Coins, ExternalLink, FlaskConical,
   ListChecks, Loader2, Play, Plus, Power, RefreshCcw, RotateCcw, Save, Sparkles, Square,
-  TriangleAlert, Wand2, Zap,
+  TriangleAlert, Trash2, Wand2, Zap,
 } from 'lucide-react';
 import type { AdminLang } from '../i18n';
 import { useAdmin } from '../context';
@@ -529,6 +529,24 @@ export function AiPanel({ lang, onOpenProducts }: { lang: AdminLang; onOpenProdu
     }
   }
 
+  async function clearRunHistory() {
+    const ok = await confirm({
+      title: uiText('clearHistoryTitle'),
+      message: uiText('clearHistoryMessage'),
+      confirmLabel: uiText('clearHistory'),
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      await api('/api/admin/ai/runs', 'DELETE');
+      if (detailRun && !ACTIVE_STATUSES.includes(detailRun.status)) setDetailRun(null);
+      toast('success', uiText('clearHistoryDone'));
+      await load(true);
+    } catch (error) {
+      toast('error', errorMessage(error, uiText('clearHistoryFail')));
+    }
+  }
+
   async function pollRun(run: Run) {
     setPollingRunId(run.id);
     try {
@@ -941,6 +959,7 @@ export function AiPanel({ lang, onOpenProducts }: { lang: AdminLang; onOpenProdu
                   onChange={(e) => setRunBrief(e.target.value)}
                 />
                 <span className="hint">{uiText('fieldBriefHint')}</span>
+                <span className="hint" style={{ color: 'var(--adm-warn)' }}>{uiText('sourceCaution')}</span>
               </div>
               <p className="modal-note" style={{ marginBottom: 12 }}>{uiText('supplierRequiredHint')}</p>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
@@ -963,11 +982,10 @@ export function AiPanel({ lang, onOpenProducts }: { lang: AdminLang; onOpenProdu
                 <h2>{uiText('runsTitle')}</h2>
                 <p>{uiText('runsDesc')}</p>
               </div>
-              {draftsCreated > 0 && (
-                <div className="adm-head-actions">
-                  <Btn variant="secondary" size="sm" icon={<ChevronUp size={14} aria-hidden="true" />} onClick={onOpenProducts}>{uiText('viewProducts')}</Btn>
-                </div>
-              )}
+              <div className="adm-head-actions">
+                {draftsCreated > 0 && <Btn variant="secondary" size="sm" icon={<ChevronUp size={14} aria-hidden="true" />} onClick={onOpenProducts}>{uiText('viewProducts')}</Btn>}
+                {runs.some((run) => !ACTIVE_STATUSES.includes(run.status)) && <Btn variant="ghost" size="sm" icon={<Trash2 size={14} aria-hidden="true" />} onClick={() => void clearRunHistory()}>{uiText('clearHistory')}</Btn>}
+              </div>
             </div>
             <div className="adm-card-section" style={{ paddingTop: 12 }}>
               {!runs.length ? (
