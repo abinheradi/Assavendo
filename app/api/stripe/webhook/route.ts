@@ -39,7 +39,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Webhook is not configured.' }, { status: 503 });
   }
 
-  const stripe = new Stripe(secret);
+  const stripe = new Stripe(secret, { timeout: 20_000, maxNetworkRetries: 1 });
   let event: Stripe.Event;
   try {
     event = stripe.webhooks.constructEvent(await request.text(), signature, webhookSecret);
