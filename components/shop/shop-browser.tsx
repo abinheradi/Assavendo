@@ -12,16 +12,50 @@ interface ShopCategoryNode {
   slug: string;
   name_en: string;
   name_fr: string;
-  children: Array<{ slug: string; name_en: string; name_fr: string }>;
+  children: ShopCategoryNode[];
 }
 
-/** Slug of the selected category plus all of its subcategories (a parent filter includes its children). */
+/** Slug of the selected category plus all of its descendants (a parent filter includes everything below it). */
 function categorySlugs(categories: ShopCategoryNode[], slug: string): string[] {
-  for (const c of categories) {
-    if (c.slug === slug) return [c.slug, ...c.children.map((ch) => ch.slug)];
-    if (c.children.some((ch) => ch.slug === slug)) return [slug];
-  }
-  return [slug];
+  const out: string[] = [];
+  const walk = (node: ShopCategoryNode, inside: boolean) => {
+    const inBranch = inside || node.slug === slug;
+    if (inBranch) out.push(node.slug);
+    for (const ch of node.children) walk(ch, inBranch);
+  };
+  for (const c of categories) walk(c, false);
+  return out.length ? out : [slug];
+}
+
+/** Recursive category filter: families → categories → subcategories. */
+function ShopCategoryTree({
+  node,
+  depth,
+  selected,
+  onSelect,
+  locale,
+}: {
+  node: ShopCategoryNode;
+  depth: number;
+  selected: string;
+  onSelect: (slug: string) => void;
+  locale: string;
+}) {
+  return (
+    <div>
+      <label
+        className="filter-option"
+        style={depth > 0 ? { paddingLeft: 30 + (depth - 1) * 18, fontSize: depth > 1 ? '0.92em' : undefined } : undefined}
+      >
+        <input type="radio" name="category" checked={selected === node.slug} onChange={() => onSelect(node.slug)} />
+        {depth > 0 && <span aria-hidden="true" style={{ color: 'var(--text-muted, #8a857c)', marginRight: 2 }}>└</span>}
+        {locale === 'fr' ? node.name_fr : node.name_en}
+      </label>
+      {node.children.map((ch) => (
+        <ShopCategoryTree key={ch.slug} node={ch} depth={depth + 1} selected={selected} onSelect={onSelect} locale={locale} />
+      ))}
+    </div>
+  );
 }
 
 export function ShopBrowser({ products, categories }: { products: CatalogCard[]; categories: ShopCategoryNode[] }) {
@@ -103,19 +137,7 @@ export function ShopBrowser({ products, categories }: { products: CatalogCard[];
               {t('allCategories')}
             </label>
             {categories.map((c) => (
-              <div key={c.slug}>
-                <label className="filter-option">
-                  <input type="radio" name="category" checked={category === c.slug} onChange={() => setCategory(c.slug)} />
-                  {locale === 'fr' ? c.name_fr : c.name_en}
-                </label>
-                {c.children.map((ch) => (
-                  <label key={ch.slug} className="filter-option" style={{ paddingLeft: 30 }}>
-                    <input type="radio" name="category" checked={category === ch.slug} onChange={() => setCategory(ch.slug)} />
-                    <span aria-hidden="true" style={{ color: 'var(--text-muted, #8a857c)', marginRight: 2 }}>└</span>
-                    {locale === 'fr' ? ch.name_fr : ch.name_en}
-                  </label>
-                ))}
-              </div>
+              <ShopCategoryTree key={c.slug} node={c} depth={0} selected={category} onSelect={setCategory} locale={locale} />
             ))}
           </div>
         )}

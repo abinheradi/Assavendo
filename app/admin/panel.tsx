@@ -151,8 +151,9 @@ const TOAST_FR: Record<string, string> = {
   'Check the category slug (lowercase words separated by hyphens), the two names and the sort order.': 'Vérifiez le slug (mots en minuscules séparés par des tirets), les deux noms et l’ordre de tri.',
   'Check the category slug, the two names and the sort order.': 'Vérifiez le slug, les deux noms et l’ordre de tri.',
   'That category slug already exists.': 'Ce slug de catégorie existe déjà.',
-  'A subcategory must be attached to an existing root category.': 'Une sous-catégorie doit être rattachée à une catégorie racine existante.',
-  'This category has subcategories, so it must stay a root category.': 'Cette catégorie a des sous-catégories : elle doit rester une catégorie racine.',
+  'A category can only be nested under a family or a category (three levels maximum).': 'Une catégorie ne peut être placée que sous une famille ou une catégorie (trois niveaux maximum).',
+  'A category cannot be its own parent.': 'Une catégorie ne peut pas être sa propre parente.',
+  'This category has subcategories: it can only stay at the top level.': 'Cette catégorie a des sous-catégories : elle ne peut rester qu’au premier niveau.',
   'Products still use this category. Move them first or deactivate the category instead.': 'Des produits utilisent encore cette catégorie. Déplacez-les d’abord ou désactivez plutôt la catégorie.',
   'This category still has subcategories. Delete or move them first.': 'Cette catégorie a encore des sous-catégories. Supprimez-les ou déplacez-les d’abord.',
 };

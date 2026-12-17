@@ -40,22 +40,40 @@ export function CategoriesPanel({
   const [saving, setSaving] = useState(false);
   const set = (patch: Partial<CategoryDraft>) => setDraft((d) => ({ ...d, ...patch }));
 
-  const roots = categories.filter((c) => !c.parent_id).sort(byOrder);
+  const byId = new Map(categories.map((c) => [String(c.id), c]));
   const childrenOf = (id: string) => categories.filter((c) => c.parent_id === id).sort(byOrder);
+  const depthOf = (c: Row): number => {
+    let depth = 0;
+    let current: Row | undefined = c;
+    while (current?.parent_id && depth < 3) {
+      current = byId.get(String(current.parent_id));
+      depth += 1;
+    }
+    return depth;
+  };
+  const roots = categories.filter((c) => !c.parent_id || !byId.has(String(c.parent_id))).sort(byOrder);
   const parentName = (id: string | null) => {
     if (!id) return null;
-    const p = categories.find((c) => c.id === id);
+    const p = byId.get(id);
     return p ? (fr ? p.name_fr : p.name_en) || p.slug : null;
   };
-  /* Flat rows: each root followed by its subcategories, indented. */
+  /* Flat rows: each branch rendered depth-first, children indented under their parent. */
   const rows: Array<{ c: Row; depth: number }> = [];
-  for (const root of roots) {
-    rows.push({ c: root, depth: 0 });
-    for (const child of childrenOf(root.id)) rows.push({ c: child, depth: 1 });
-  }
-  /* Orphans (parent missing or inactive) still render at root level. */
+  const pushTree = (node: Row, depth: number) => {
+    rows.push({ c: node, depth });
+    if (depth < 2) for (const child of childrenOf(String(node.id))) pushTree(child, depth + 1);
+  };
+  for (const root of roots) pushTree(root, depthOf(root));
+  /* Orphans (parent missing) still render, at root level. */
   const listed = new Set(rows.map((r) => r.c.id));
-  for (const c of categories.slice().sort(byOrder)) if (!listed.has(c.id) && c.parent_id) rows.push({ c, depth: 0 });
+  for (const c of categories.slice().sort(byOrder)) if (!listed.has(c.id)) rows.push({ c, depth: 0 });
+
+  /* A parent may sit at depth 0 or 1 (so the child stays within 3 levels);
+     a node that already has subcategories may only be attached to a family. */
+  const hasChildren = (id: string) => categories.some((c) => c.parent_id === id);
+  const parentOptions = categories
+    .filter((c) => String(c.id) !== draft.id && depthOf(c) <= 1 && (depthOf(c) === 0 || !hasChildren(draft.id)))
+    .sort(byOrder);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -77,10 +95,15 @@ export function CategoriesPanel({
 
   const editing = Boolean(draft.id);
   const addingChild = !editing && Boolean(draft.parent_id);
+  const depthOfId = (id: string | null) => {
+    const node = id ? byId.get(id) : undefined;
+    return node ? depthOf(node) : 0;
+  };
+  const addingUnderFamily = addingChild && depthOfId(draft.parent_id) === 0;
   const sectionTitle = editing
     ? (fr ? 'Modifier la catégorie' : 'Edit category')
     : addingChild
-      ? `${fr ? 'Nouvelle sous-catégorie de' : 'New subcategory of'} « ${parentName(draft.parent_id) ?? '—'} »`
+      ? `${addingUnderFamily ? (fr ? 'Nouvelle catégorie de' : 'New category of') : (fr ? 'Nouvelle sous-catégorie de' : 'New subcategory of')} « ${parentName(draft.parent_id) ?? '—'} »`
       : (fr ? 'Nouvelle catégorie' : 'New category');
 
   return (
@@ -113,13 +136,13 @@ export function CategoriesPanel({
                   <td>
                     <span style={{ display: 'inline-flex', gap: 4, flexWrap: 'wrap' }}>
                       <Chip tone={c.active ? 'ok' : 'muted'}>{c.active ? 'Active' : (fr ? 'Masquée' : 'Hidden')}</Chip>
-                      {depth > 0 && <Chip tone="info">{fr ? 'Sous-catégorie' : 'Subcategory'}</Chip>}
+                      {depth > 0 && <Chip tone="info">{depth === 1 ? (fr ? 'Catégorie' : 'Category') : (fr ? 'Sous-catégorie' : 'Subcategory')}</Chip>}
                     </span>
                   </td>
                   <td>
                     <div className="adm-row-actions">
-                      {!c.parent_id && (
-                        <button type="button" className="adm-link-btn" onClick={() => setDraft({ ...BLANK, parent_id: c.id, sort_order: String(childrenOf(c.id).length) })}>+ {fr ? 'Sous-catégorie' : 'Subcategory'}</button>
+                      {depth < 2 && (
+                        <button type="button" className="adm-link-btn" onClick={() => setDraft({ ...BLANK, parent_id: c.id, sort_order: String(childrenOf(String(c.id)).length) })}>+ {depth === 0 ? (fr ? 'Catégorie' : 'Category') : (fr ? 'Sous-catégorie' : 'Subcategory')}</button>
                       )}
                       <button type="button" className="adm-link-btn" onClick={() => setDraft({ id: c.id, slug: c.slug || '', name_en: c.name_en || '', name_fr: c.name_fr || '', sort_order: String(c.sort_order ?? 0), active: c.active !== false, parent_id: c.parent_id ?? null })}>{fr ? 'Modifier' : 'Edit'}</button>
                       <button type="button" className="adm-link-btn danger" onClick={() => void onDelete({ id: c.id, name_en: c.name_en || c.slug })} aria-label={`${fr ? 'Supprimer' : 'Delete'} ${c.name_en}`}><Trash2 size={14} aria-hidden="true" /></button>
@@ -140,12 +163,15 @@ export function CategoriesPanel({
           <div className="field">
             <label htmlFor="cat-parent">{fr ? 'Catégorie parente' : 'Parent category'}</label>
             <select id="cat-parent" className="select" value={draft.parent_id ?? ''} onChange={(e) => set({ parent_id: e.target.value || null })}>
-              <option value="">{fr ? '— Racine (aucune parente) —' : '— Root (no parent) —'}</option>
-              {roots.filter((r) => r.id !== draft.id).map((r) => (
-                <option key={r.id} value={r.id}>{fr ? r.name_fr : r.name_en}</option>
+              <option value="">{fr ? '— Famille (aucune parente) —' : '— Family (no parent) —'}</option>
+              {parentOptions.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {depthOf(r) === 0 ? '' : '\u00a0\u00a0\u00a0└ '}
+                  {fr ? r.name_fr : r.name_en}
+                </option>
               ))}
             </select>
-            <span className="hint">{fr ? 'Choisir une parente crée une sous-catégorie (un seul niveau).' : 'Choosing a parent creates a subcategory (one level only).'}</span>
+            <span className="hint">{fr ? 'Trois niveaux : famille → catégorie → sous-catégorie. Une catégorie qui a déjà des sous-catégories ne peut être placée que sous une famille.' : 'Three levels: family → category → subcategory. A category that already has subcategories can only sit under a family.'}</span>
           </div>
           <div className="field">
             <label htmlFor="cat-slug">Slug</label>

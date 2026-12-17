@@ -28,11 +28,23 @@ function cleanCategory(b: Record<string, unknown>) {
   return { slug, name_en: nameEn, name_fr: nameFr, sort_order: sortOrder, active: b.active !== false, parent_id: parentId, updated_at: new Date().toISOString() };
 }
 
-/** A parent must be an existing root category (one nesting level) and never the category itself. */
-async function parentIsValid(c: Awaited<ReturnType<typeof getAdminContext>>, parentId: string, selfId?: string) {
-  if (parentId === selfId) return false;
-  const { data } = await c.supabase.from('categories').select('id, parent_id').eq('id', parentId).maybeSingle();
-  return data != null && data.parent_id === null;
+/** Nesting depth: 0 = family/root, 1 = category, 2 = subcategory. Walks up to 3 levels. */
+async function categoryDepth(c: Awaited<ReturnType<typeof getAdminContext>>, id: string): Promise<number | null> {
+  let current: string | null = id;
+  let depth = 0;
+  while (current && depth <= 2) {
+    const res: { data: { parent_id: string | null } | null } = await c.supabase
+      .from('categories')
+      .select('parent_id')
+      .eq('id', current)
+      .maybeSingle();
+    const data = res.data;
+    if (!data) return depth === 0 ? null : depth;
+    if (!data.parent_id) return depth;
+    current = data.parent_id;
+    depth += 1;
+  }
+  return depth;
 }
 
 export async function POST(req: NextRequest) {
@@ -42,8 +54,11 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const row = cleanCategory(body);
     if (!row) return NextResponse.json({ error: 'Check the category slug (lowercase words separated by hyphens), the two names and the sort order.' }, { status: 400 });
-    if (row.parent_id && !(await parentIsValid(c, row.parent_id))) {
-      return NextResponse.json({ error: 'A subcategory must be attached to an existing root category.' }, { status: 400 });
+    if (row.parent_id) {
+      const parentDepth = await categoryDepth(c, row.parent_id);
+      if (parentDepth === null || parentDepth > 1) {
+        return NextResponse.json({ error: 'A category can only be nested under a family or a category (three levels maximum).' }, { status: 400 });
+      }
     }
     const { data, error } = await c.supabase.from('categories').insert(row).select().single();
     if (error) return NextResponse.json({ error: error.code === '23505' ? 'That category slug already exists.' : 'Could not create the category.' }, { status: 400 });
@@ -62,13 +77,17 @@ export async function PATCH(req: NextRequest) {
     if (!UUID_RE.test(id)) return NextResponse.json({ error: 'Invalid category.' }, { status: 400 });
     const row = cleanCategory((b.changes ?? {}) as Record<string, unknown>);
     if (!row) return NextResponse.json({ error: 'Check the category slug, the two names and the sort order.' }, { status: 400 });
-    if (row.parent_id && !(await parentIsValid(c, row.parent_id, id))) {
-      return NextResponse.json({ error: 'A subcategory must be attached to an existing root category.' }, { status: 400 });
-    }
     if (row.parent_id) {
-      const { count } = await c.supabase.from('categories').select('id', { count: 'exact', head: true }).eq('parent_id', id);
-      if ((count ?? 0) > 0) {
-        return NextResponse.json({ error: 'This category has subcategories, so it must stay a root category.' }, { status: 409 });
+      if (row.parent_id === id) return NextResponse.json({ error: 'A category cannot be its own parent.' }, { status: 400 });
+      const parentDepth = await categoryDepth(c, row.parent_id);
+      if (parentDepth === null || parentDepth > 1) {
+        return NextResponse.json({ error: 'A category can only be nested under a family or a category (three levels maximum).' }, { status: 400 });
+      }
+      /* A node that already has subcategories may only sit at depth 0, so its
+         children stay within the three-level limit. */
+      const { count: children } = await c.supabase.from('categories').select('id', { count: 'exact', head: true }).eq('parent_id', id);
+      if ((children ?? 0) > 0 && parentDepth > 0) {
+        return NextResponse.json({ error: 'This category has subcategories: it can only stay at the top level.' }, { status: 409 });
       }
     }
     const { data, error } = await c.supabase.from('categories').update(row).eq('id', id).select().single();

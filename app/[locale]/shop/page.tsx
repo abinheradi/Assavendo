@@ -31,8 +31,9 @@ export default async function ShopPage({ params }: { params: Promise<{ locale: s
     if (c) present.add(c.slug);
   }
 
-  /* Build the visible tree: every present category shows all of its active
-     subcategories, even those without direct products yet. */
+  /* Build the visible tree: a category shows when it — or any of its
+     descendants — holds published products, and then it exposes all of its
+     active subcategories, even those without direct products yet. */
   const byId = new Map(allCategories.map((c) => [c.id, c]));
   const childrenOf = new Map<string, StoreCategory[]>();
   const tops: StoreCategory[] = [];
@@ -46,18 +47,20 @@ export default async function ShopPage({ params }: { params: Promise<{ locale: s
     }
   }
   const nameOf = (c: StoreCategory) => ({ slug: c.slug, name_en: c.name_en, name_fr: c.name_fr });
-  const categories: Array<{ slug: string; name_en: string; name_fr: string; children: Array<{ slug: string; name_en: string; name_fr: string }> }> = [];
-  for (const root of tops.sort((a, b) => a.sort_order - b.sort_order || a.name_en.localeCompare(b.name_en))) {
-    const kids = (childrenOf.get(root.id) ?? []).sort((a, b) => a.sort_order - b.sort_order || a.name_en.localeCompare(b.name_en));
-    const rootIsTopLevel = !root.parent_id;
-    if (rootIsTopLevel) {
-      if (present.has(root.slug) || kids.some((k) => present.has(k.slug))) {
-        categories.push({ ...nameOf(root), children: kids.map(nameOf) });
-      }
-    } else if (present.has(root.slug)) {
-      categories.push({ ...nameOf(root), children: [] });
-    }
-  }
+  const sortedKids = (id: string) => (childrenOf.get(id) ?? []).slice().sort((a, b) => a.sort_order - b.sort_order || a.name_en.localeCompare(b.name_en));
+  interface ShopNode { slug: string; name_en: string; name_fr: string; children: ShopNode[]; }
+  const build = (c: StoreCategory): ShopNode => ({ ...nameOf(c), children: sortedKids(c.id).map(build) });
+  const holds = (n: ShopNode): boolean => present.has(n.slug) || n.children.some(holds);
+  const expand = (n: ShopNode): ShopNode => ({ ...n, children: n.children.map(expand) });
+  /* While no product is categorised yet, the whole taxonomy stays visible so the
+     navigation is never empty; afterwards only populated branches are shown. */
+  const anyPresent = present.size > 0;
+  const categories: ShopNode[] = tops
+    .slice()
+    .sort((a, b) => a.sort_order - b.sort_order || a.name_en.localeCompare(b.name_en))
+    .map(build)
+    .filter((n) => !anyPresent || holds(n))
+    .map(expand);
 
   return (
     <>
