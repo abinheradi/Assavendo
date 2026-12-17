@@ -764,6 +764,11 @@ export function AiPanel({ lang, onOpenProducts }: { lang: AdminLang; onOpenProdu
                             <td>
                               <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
                                 {p.domains.map((d) => <span key={d} className="adm-mini-tag">{domainLabel(d)}</span>)}
+                                {p.protocol === 'manus_agent' && (
+                                  <span className="adm-mini-tag" title={fr ? 'Agent asynchrone : utilisé pour la recherche, jamais pour la rédaction.' : 'Asynchronous agent: used for research, never for drafting.'}>
+                                    {fr ? 'agent · recherche seule' : 'agent · research only'}
+                                  </span>
+                                )}
                               </div>
                             </td>
                             <td className="cell-num">{p.priority}</td>

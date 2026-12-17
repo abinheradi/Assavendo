@@ -33,7 +33,7 @@ export function isUuid(value: unknown): value is string {
   return typeof value === 'string' && UUID_RE.test(value);
 }
 
-export async function getPublicSettings(): Promise<PublicSettings> {
+async function loadPublicSettings(): Promise<PublicSettings> {
   if (!isSupabaseConfigured()) return DEFAULT_PUBLIC_SETTINGS;
   try {
     const sb = createPublicClient();
@@ -44,6 +44,12 @@ export async function getPublicSettings(): Promise<PublicSettings> {
     return DEFAULT_PUBLIC_SETTINGS;
   }
 }
+
+/** Store settings change rarely: caching removes one database call per page bootstrap. */
+export const getPublicSettings = unstable_cache(loadPublicSettings, ['store:settings:v1'], {
+  revalidate: 60,
+  tags: ['settings'],
+});
 
 export interface CatalogProduct extends ProductRow {
   variants: VariantRow[];
