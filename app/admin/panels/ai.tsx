@@ -4,12 +4,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity, Bot, BrainCircuit, ChevronUp, Coins, ExternalLink, FlaskConical,
   ListChecks, Loader2, Play, Plus, Power, RefreshCcw, RotateCcw, Save, Sparkles, Square,
-  TriangleAlert, Trash2, Wand2, Zap,
+  PackageCheck, TriangleAlert, Trash2, Wand2, Zap,
 } from 'lucide-react';
 import type { AdminLang } from '../i18n';
 import { useAdmin } from '../context';
 import { Alert, Btn, Chip, Empty, Modal, fmtDate } from '../ui';
 import { statusLabel } from '../labels';
+import { SupplierImportModal } from './supplier-import';
 import { AI_TEXT, type AiTextKey } from './ai-i18n';
 
 /* -------------------------------------------------------------------------- */
@@ -256,6 +257,7 @@ export function AiPanel({ lang, onOpenProducts }: { lang: AdminLang; onOpenProdu
   const [savingProvider, setSavingProvider] = useState(false);
   const [testingId, setTestingId] = useState('');
   const [detailRun, setDetailRun] = useState<Run | null>(null);
+  const [supplierImportOpen, setSupplierImportOpen] = useState(false);
   const [detailLoading, setDetailLoading] = useState(false);
   const [starting, setStarting] = useState(false);
   const [pollingRunId, setPollingRunId] = useState('');
@@ -653,6 +655,9 @@ export function AiPanel({ lang, onOpenProducts }: { lang: AdminLang; onOpenProdu
         <div className="adm-head-actions">
           <Btn variant="secondary" icon={<RefreshCcw size={15} aria-hidden="true" />} onClick={() => { void load(); if (detailRun) void loadRunDetail(detailRun.id); }} loading={loading}>
             {uiText('refresh')}
+          </Btn>
+          <Btn variant="secondary" icon={<PackageCheck size={15} aria-hidden="true" />} onClick={() => setSupplierImportOpen(true)}>
+            {fr ? 'Importer fournisseur' : 'Supplier import'}
           </Btn>
           <Btn variant="accent" icon={<Plus size={16} aria-hidden="true" />} onClick={openAddProvider}>
             {uiText('addProvider')}
@@ -1419,6 +1424,15 @@ export function AiPanel({ lang, onOpenProducts }: { lang: AdminLang; onOpenProdu
             </div>
           ) : null}
         </Modal>
+      )}
+
+      {supplierImportOpen && (
+        <SupplierImportModal
+          lang={lang}
+          suppliers={(data?.meta.suppliers ?? []) as never}
+          onClose={() => setSupplierImportOpen(false)}
+          onCreated={() => { void load(); onOpenProducts(); }}
+        />
       )}
     </div>
   );

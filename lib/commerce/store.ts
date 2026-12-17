@@ -1,3 +1,4 @@
+import { unstable_cache } from 'next/cache';
 import { createPublicClient, isSupabaseConfigured } from '../supabase/admin';
 import { createClient as createCookieClient } from '../supabase/server';
 import { getFxRate } from '../rates';
@@ -54,7 +55,7 @@ const PUBLISHED_SELECT =
   'id,slug,sku,title_en,title_fr,description_en,description_fr,short_description_en,short_description_fr,product_type,kind,status,active,visible,b2b_only,category_id,base_price_minor,compare_at_price_minor,base_currency,unit_label,allow_fractional,min_order_quantity,order_multiple,max_order_quantity,pack_size,tier_mode,track_inventory,backorder_allowed,inventory_count,supplier_id,weight_grams,cost_price_minor,image_url,gallery,tags,tax_class,publish_at,unpublish_at,metadata,created_at,updated_at,categories(slug,name_en,name_fr)';
 
 /** Loads published products with active variants, quantity tiers and live availability. */
-export async function getPublishedCatalog(): Promise<CatalogProduct[]> {
+async function loadPublishedCatalog(): Promise<CatalogProduct[]> {
   if (!isSupabaseConfigured()) return [];
   const sb = createPublicClient();
   const nowIso = new Date().toISOString();
@@ -113,7 +114,17 @@ export interface StoreCategory {
 }
 
 /** All active categories — roots and subcategories — for the storefront filters. */
-export async function getStoreCategories(): Promise<StoreCategory[]> {
+/**
+ * Public storefront reads are cached for a minute: the catalogue is identical for
+ * every visitor, so this removes 4 database round-trips per page view (and keeps
+ * the site responsive on mobile networks) without serving stale prices for long.
+ */
+export const getPublishedCatalog = unstable_cache(loadPublishedCatalog, ['store:catalog:v1'], {
+  revalidate: 60,
+  tags: ['catalog'],
+});
+
+async function loadStoreCategories(): Promise<StoreCategory[]> {
   if (!isSupabaseConfigured()) return [];
   const sb = createPublicClient();
   const { data, error } = await sb
@@ -124,6 +135,11 @@ export async function getStoreCategories(): Promise<StoreCategory[]> {
   if (error || !data) return [];
   return data as StoreCategory[];
 }
+
+export const getStoreCategories = unstable_cache(loadStoreCategories, ['store:categories:v1'], {
+  revalidate: 300,
+  tags: ['categories'],
+});
 
 export function categoryOf(p: ProductRow): { slug: string; name_en: string; name_fr: string } | null {
   const c = p.categories;

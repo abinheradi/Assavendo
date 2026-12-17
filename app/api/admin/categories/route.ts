@@ -1,3 +1,4 @@
+import { revalidateTag } from 'next/cache';
 import { NextRequest, NextResponse } from 'next/server';
 import { getAdminContext } from '../../../../lib/admin';
 
@@ -62,6 +63,8 @@ export async function POST(req: NextRequest) {
     }
     const { data, error } = await c.supabase.from('categories').insert(row).select().single();
     if (error) return NextResponse.json({ error: error.code === '23505' ? 'That category slug already exists.' : 'Could not create the category.' }, { status: 400 });
+    revalidateTag('categories');
+    revalidateTag('catalog');
     return NextResponse.json({ category: data }, { status: 201 });
   } catch {
     return NextResponse.json({ error: 'Invalid request body.' }, { status: 400 });
@@ -92,6 +95,8 @@ export async function PATCH(req: NextRequest) {
     }
     const { data, error } = await c.supabase.from('categories').update(row).eq('id', id).select().single();
     if (error) return NextResponse.json({ error: error.code === '23505' ? 'That category slug already exists.' : 'Could not update the category.' }, { status: 400 });
+    revalidateTag('categories');
+    revalidateTag('catalog');
     return NextResponse.json({ category: data });
   } catch {
     return NextResponse.json({ error: 'Invalid request body.' }, { status: 400 });
@@ -114,6 +119,8 @@ export async function DELETE(req: NextRequest) {
     }
     const { error } = await c.supabase.from('categories').delete().eq('id', id);
     if (error) return NextResponse.json({ error: 'Could not delete the category.' }, { status: 400 });
+    revalidateTag('categories');
+    revalidateTag('catalog');
     return NextResponse.json({ ok: true });
   } catch {
     return NextResponse.json({ error: 'Invalid request body.' }, { status: 400 });

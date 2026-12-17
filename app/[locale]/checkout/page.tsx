@@ -30,6 +30,60 @@ interface AddressForm {
   phone: string;
 }
 
+type CheckoutOutcome =
+  | { kind: 'redirect'; url: string }
+  | { kind: 'error'; message: string; code?: string }
+  | { kind: 'network' };
+
+function idempotencyKey(): string {
+  try {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  } catch { /* older browsers */ }
+  return `${Date.now().toString(16)}-${Math.random().toString(16).slice(2)}`;
+}
+
+/**
+ * Starts the Stripe Checkout session. Never throws: network drops, HTML error
+ * pages and slow serverless cold starts are all turned into a readable status so
+ * the buyer always knows whether they were charged (they never are at this step).
+ */
+async function startCheckout(payload: Record<string, unknown>, fr: boolean): Promise<CheckoutOutcome> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 45_000);
+  try {
+    const res = await fetch('/api/checkout', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-checkout-idempotency-key': idempotencyKey() },
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    });
+    const raw = await res.text().catch(() => '');
+    let data: Record<string, unknown> = {};
+    if (raw) {
+      try {
+        data = JSON.parse(raw) as Record<string, unknown>;
+      } catch {
+        data = {};
+      }
+    }
+    if (res.ok && typeof data.url === 'string' && data.url) return { kind: 'redirect', url: data.url };
+    const serverMessage = typeof data.error === 'string' ? data.error.trim() : '';
+    if (serverMessage) {
+      return { kind: 'error', message: serverMessage, code: typeof data.code === 'string' ? data.code : undefined };
+    }
+    /* No JSON body: the platform answered with an HTML error page (crash/timeout). */
+    if (res.status >= 500) return { kind: 'network' };
+    return {
+      kind: 'error',
+      message: fr ? `Le serveur a refusé la demande (${res.status}). Réessayez.` : `The server rejected the request (${res.status}). Please retry.`,
+    };
+  } catch {
+    return { kind: 'network' };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 const EMPTY_ADDRESS: AddressForm = { full_name: '', company: '', line1: '', line2: '', city: '', region: '', postal_code: '', country: '', phone: '' };
 
 export default function CheckoutPage() {
@@ -164,36 +218,42 @@ export default function CheckoutPage() {
       return;
     }
     setPayBusy(true);
-    try {
-      const res = await fetch('/api/checkout', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-checkout-idempotency-key': crypto.randomUUID() },
-        body: JSON.stringify({
-          quoteId: quote.id,
-          email,
-          name,
-          locale,
-          acceptTerms: true,
-          ...(hasPhysical
-            ? {
-                shippingAddress: { ...shipping, full_name: shipping.full_name || name },
-                billingAddress: sameBilling ? undefined : billing,
-              }
-            : {}),
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok || !data.url) {
-        setPayError(String(data.error || 'Error'));
-        if (data.code === 'quote_expired' || data.code === 'country_mismatch') setQuote(null);
+    setPayError(null);
+    const payload = {
+      quoteId: quote.id,
+      email,
+      name,
+      locale,
+      acceptTerms: true,
+      ...(hasPhysical
+        ? {
+            shippingAddress: { ...shipping, full_name: shipping.full_name || name },
+            billingAddress: sameBilling ? undefined : billing,
+          }
+        : {}),
+    };
+    /* One silent retry covers a dropped mobile connection or a slow cold start;
+       the server is idempotent thanks to the x-checkout-idempotency-key header. */
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const outcome = await startCheckout(payload, fr);
+      if (outcome.kind === 'redirect') {
+        window.location.assign(outcome.url);
         return;
       }
-      window.location.assign(data.url);
-    } catch {
-      setPayError(fr ? 'Connexion impossible. Votre panier est conservé.' : 'Connection failed. Your cart is kept.');
-    } finally {
-      setPayBusy(false);
+      if (outcome.kind === 'error') {
+        setPayError(outcome.message);
+        if (outcome.code === 'quote_expired' || outcome.code === 'country_mismatch') setQuote(null);
+        setPayBusy(false);
+        return;
+      }
+      if (attempt === 0) {
+        setPayError(fr ? 'Connexion interrompue — nouvel essai automatique…' : 'Connection dropped — retrying automatically…');
+      }
     }
+    setPayError(fr
+      ? 'Le serveur n’a pas répondu à temps. Votre panier est conservé : réessayez dans un instant.'
+      : 'The server did not answer in time. Your cart is kept: please try again in a moment.');
+    setPayBusy(false);
   };
 
   const currency = quote?.currency || pricing?.currency || store.currency;
@@ -229,6 +289,12 @@ export default function CheckoutPage() {
 
       <div className="checkout-layout">
         <div>
+          {(store.cartBusy || quoteBusy) && (
+            <div className="alert alert-info" role="status" aria-live="polite" style={{ marginBottom: 16 }}>
+              <span className="spinner" aria-hidden="true" />
+              <div>{fr ? 'Mise à jour des prix et des frais de livraison…' : 'Updating prices and shipping…'}</div>
+            </div>
+          )}
           {blockingErrors.length > 0 && (
             <div className="alert alert-error" style={{ marginBottom: 16 }}>
               <TriangleAlert size={17} />

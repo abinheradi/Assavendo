@@ -101,6 +101,32 @@ export function buildResearchMessages(input: ResearchPromptInput): ChatMessage[]
   ];
 }
 
+/**
+ * Manus accepts only a strict JSON Schema subset: every object must declare
+ * `additionalProperties: false` and list *all* its properties in `required`
+ * (optional fields use nullable types). One forgotten key made every task.create
+ * fail with a generic "unexpected error from node server", so the rule is now
+ * enforced mechanically instead of by hand.
+ */
+function strictSchema(schema: Record<string, unknown>): Record<string, unknown> {
+  const node: Record<string, unknown> = { ...schema };
+  const props = node.properties as Record<string, Record<string, unknown>> | undefined;
+  if (props && typeof props === 'object') {
+    const nextProps: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(props)) {
+      nextProps[key] = value && typeof value === 'object' && !Array.isArray(value)
+        ? strictSchema(value as Record<string, unknown>)
+        : value;
+    }
+    node.properties = nextProps;
+    node.required = Object.keys(nextProps);
+    node.additionalProperties = false;
+  }
+  const items = node.items as Record<string, unknown> | undefined;
+  if (items && typeof items === 'object' && !Array.isArray(items)) node.items = strictSchema(items);
+  return node;
+}
+
 function manusSchemaCandidate(): Record<string, unknown> {
   return {
     type: 'object',
@@ -118,21 +144,17 @@ function manusSchemaCandidate(): Record<string, unknown> {
       specs: { type: 'string' },
       category_slug: { type: ['string', 'null'] },
     },
-    required: ['title', 'summary', 'source_url', 'image_url', 'supplier_sku', 'cost_price', 'currency', 'moq', 'lead_time_days', 'specs', 'category_slug'],
-    additionalProperties: false,
   };
 }
 
 export function researchStructuredSchema(): Record<string, unknown> {
-  return {
+  return strictSchema({
     type: 'object',
     properties: {
       summary: { type: ['string', 'null'] },
       candidates: { type: 'array', items: manusSchemaCandidate() },
     },
-    required: ['summary', 'candidates'],
-    additionalProperties: false,
-  };
+  });
 }
 
 export function buildManusResearchPrompt(input: ResearchPromptInput): string {
