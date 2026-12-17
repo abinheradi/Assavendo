@@ -187,7 +187,8 @@ export function buildManusResearchPrompt(input: ResearchPromptInput): string {
   lines.push(`- Write title and summary in ${fr ? 'French' : 'English'}.`);
   lines.push('- image_url is the main product image; image_urls lists EVERY product image shown on the source page (up to 6, main image first, full http(s) URLs).');
   lines.push('- specs must reproduce the product parameters exactly as the source page displays them: one "name: value" line per parameter, same order, no summarising, no translation, no invented values.');
-  lines.push('- Do not ask the user questions: if a detail is missing, use null and finish the task.');
+  lines.push('- Work fully autonomously: never request confirmation, never ask the user a question, never wait for approval. If a detail is missing, use null and finish.');
+  lines.push('- Budget: aim to finish in under 5 minutes; the task is abandoned after that and the merchant is charged for nothing.');
   lines.push('- Finish with the structured output result once your candidate list is complete.');
   lines.push('- If structured output is not available, end with ONE JSON object {"summary":"…","candidates":[…]} as the final message, with no markdown fence.');
   return lines.join('\n');

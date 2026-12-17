@@ -564,9 +564,14 @@ export async function priceCart(input: PricedCartInput): Promise<CartPricing> {
   const rawDisplayDiscount = Math.min(rawDisplaySubtotal, Math.max(0, convert(discountMinor)));
   const rawDisplayShipping = Math.max(0, convert(shippingMinor));
   const taxMinor = 0; // Tax engine is intentionally manual until a tax provider is validated (CDC §3.6).
-  const displaySubtotalMinor = applyDisplayRounding(rawDisplaySubtotal, currency, settings.display_rounding);
+  /* Charm rounding exists to make *converted* foreign prices readable. Applied to
+     the store's own currency it made the sticker price differ from the amount
+     actually charged (19.98 shown, 18.00 charged), so it is skipped there: the
+     price shown is always the price paid. */
+  const rounding = sameCurrency ? 'none' : settings.display_rounding;
+  const displaySubtotalMinor = applyDisplayRounding(rawDisplaySubtotal, currency, rounding);
   const displayDiscountMinor = rawDisplayDiscount;
-  const displayShippingMinor = applyDisplayRounding(rawDisplayShipping, currency, settings.display_rounding);
+  const displayShippingMinor = applyDisplayRounding(rawDisplayShipping, currency, rounding);
   const displayTaxMinor = 0;
   const displayTotalMinor = Math.max(0, displaySubtotalMinor - displayDiscountMinor + displayShippingMinor + displayTaxMinor);
   const totalMinor = Math.max(0, subtotalMinor - discountMinor + shippingMinor + taxMinor);

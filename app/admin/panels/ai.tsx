@@ -173,6 +173,35 @@ interface ProviderForm {
   reasoning_effort: string;
 }
 
+/**
+ * Live budget indicator for an autonomous agent task: the merchant must see how
+ * long the agent has been working and when it will stop, instead of a vague
+ * "working…" that can last twenty minutes.
+ */
+function AgentBudget({ startedAt, lang }: { startedAt: string | null; lang: AdminLang }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  const start = startedAt ? new Date(startedAt).getTime() : NaN;
+  if (Number.isNaN(start)) return null;
+  const cap = 300;
+  const elapsed = Math.max(0, Math.floor((now - start) / 1000));
+  const mm = Math.floor(elapsed / 60);
+  const ss = elapsed % 60;
+  const left = Math.max(0, cap - elapsed);
+  const over = elapsed >= cap;
+  const label = lang === 'fr'
+    ? `${mm} min ${String(ss).padStart(2, '0')} s / 5 min max${over ? ' — repli en cours' : ` · ${Math.ceil(left / 60)} min restantes`}`
+    : `${mm}m ${String(ss).padStart(2, '0')}s / 5 min max${over ? ' — falling back' : ` · ${Math.ceil(left / 60)} min left`}`;
+  return (
+    <Chip tone={over ? 'warn' : elapsed > cap * 0.75 ? 'warn' : 'muted'}>
+      {label}
+    </Chip>
+  );
+}
+
 const ACTIVE_STATUSES = ['queued', 'running', 'awaiting_agent'];
 const PRODUCT_TYPES = ['physical_dropship', 'digital_download', 'digital_license', 'digital_subscription', 'web_service', 'bundle'];
 
@@ -1314,6 +1343,12 @@ export function AiPanel({ lang, onOpenProducts }: { lang: AdminLang; onOpenProdu
                     <Loader2 size={12} className="spin" aria-hidden="true" />
                     {detailRun.progress.current.provider}{detailRun.progress.current.model ? ` · ${detailRun.progress.current.model}` : ''}
                   </Chip>
+                )}
+                {ACTIVE_STATUSES.includes(detailRun.status) && (
+                  <AgentBudget startedAt={detailRun.started_at ?? detailRun.created_at} lang={lang} />
+                )}
+                {detailRun.progress?.agent_credits_used != null && (
+                  <Chip tone="muted">{fr ? 'Crédits agent' : 'Agent credits'} · {String(detailRun.progress.agent_credits_used)}</Chip>
                 )}
               </div>
 

@@ -114,11 +114,39 @@ export interface CreateOrderInput {
   metadata?: Record<string, unknown>;
 }
 
-export async function getStoredQuote(id: string): Promise<StoredQuote | null> {
+/**
+ * `av_create_quote` stores the priced payload nested under its own `payload`
+ * key (`payload.payload.lines`), while older rows stored it flat. Reading the
+ * nested shape as if it were flat made every checkout crash before the order
+ * was created — accept both shapes and report an unusable quote explicitly.
+ */
+export function unwrapQuotePayload(raw: unknown): QuotePayload | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const outer = raw as Record<string, unknown>;
+  const inner = outer.payload && typeof outer.payload === 'object' ? (outer.payload as Record<string, unknown>) : outer;
+  const lines = inner.lines;
+  if (!Array.isArray(lines) || lines.length === 0) return null;
+  return inner as unknown as QuotePayload;
+}
+
+export type StoredQuoteProblem = 'missing' | 'malformed';
+
+/** Reads a quote and its priced payload, saying precisely why it is unusable. */
+export async function readStoredQuote(
+  id: string,
+): Promise<{ quote: StoredQuote | null; problem: StoredQuoteProblem | null }> {
   const sb = createAdminClient();
   const { data, error } = await sb.from('price_quotes').select('*').eq('id', id).maybeSingle();
-  if (error || !data) return null;
-  return data as StoredQuote;
+  if (error) return { quote: null, problem: 'missing' };
+  if (!data) return { quote: null, problem: 'missing' };
+  const payload = unwrapQuotePayload((data as { payload?: unknown }).payload);
+  if (!payload) return { quote: null, problem: 'malformed' };
+  return { quote: { ...(data as unknown as StoredQuote), payload }, problem: null };
+}
+
+export async function getStoredQuote(id: string): Promise<StoredQuote | null> {
+  const { quote } = await readStoredQuote(id);
+  return quote;
 }
 
 export function quoteIsExpired(quote: Pick<StoredQuote, 'expires_at'>): boolean {
@@ -209,14 +237,16 @@ export async function createPendingOrder(input: CreateOrderInput): Promise<{ ord
   // Reserve tracked inventory atomically; oversell attempts fail the whole order.
   const trackedProductIds = payload.lines.filter((l) => !isDigitalType(l.type) || l.type === 'bundle').map((l) => l.productId);
   if (trackedProductIds.length) {
-    try {
-      await sb.rpc('av_reserve_inventory', {
-        p_order: order.id,
-        p_items: payload.lines.map((l) => ({ product_id: l.productId, quantity: l.quantity })),
-      });
-    } catch (error) {
+    /* supabase-js resolves with { error } instead of throwing, so the rejection
+       has to be read explicitly — otherwise an oversold cart silently created an
+       order with no stock reservation at all. */
+    const { error: reserveError } = await sb.rpc('av_reserve_inventory', {
+      p_order: order.id,
+      p_items: payload.lines.map((l) => ({ product_id: l.productId, quantity: l.quantity })),
+    });
+    if (reserveError) {
       await sb.from('orders').delete().eq('id', order.id);
-      throw new Error(error instanceof Error ? error.message : 'insufficient_stock');
+      throw new Error(reserveError.message || 'insufficient_stock');
     }
   }
 
