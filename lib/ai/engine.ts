@@ -920,7 +920,8 @@ async function draftAndCreateProducts(
       unit_label: draft.unit_label || 'unit',
       category_id: draft.category_slug ? categoryMap.get(draft.category_slug) ?? null : null,
       image_url: draft.image_url ?? candidate.image_url ?? null,
-      gallery: [] as string[],
+      /* Every image the source page displayed (main image excluded — it is image_url). */
+      gallery: (candidate.image_urls ?? []).filter((u) => typeof u === 'string' && /^https?:\/\/\S+$/i.test(u)),
       suggested_price: draft.suggested_price,
     };
     let row = assembleDraftRow(
@@ -941,6 +942,7 @@ async function draftAndCreateProducts(
           summary: candidate.summary,
           source_url: candidate.source_url,
           image_url: candidate.image_url,
+          image_urls: candidate.image_urls ?? [],
           supplier_sku: candidate.supplier_sku,
           cost_price: candidate.cost_price,
           currency: candidate.currency,

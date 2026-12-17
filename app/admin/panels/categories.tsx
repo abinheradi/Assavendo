@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { FolderTree, Plus, Save, Trash2 } from 'lucide-react';
+import { FolderTree, Save, Trash2 } from 'lucide-react';
 import type { AdminLang } from '../i18n';
 import type { Row } from '../types';
 import { Btn, Chip, Empty, Modal } from '../ui';
@@ -13,9 +13,14 @@ interface CategoryDraft {
   name_fr: string;
   sort_order: string;
   active: boolean;
+  parent_id: string | null;
 }
 
-const BLANK: CategoryDraft = { id: '', slug: '', name_en: '', name_fr: '', sort_order: '0', active: true };
+const BLANK: CategoryDraft = { id: '', slug: '', name_en: '', name_fr: '', sort_order: '0', active: true, parent_id: null };
+
+function byOrder(a: Row, b: Row) {
+  return (Number(a.sort_order) || 0) - (Number(b.sort_order) || 0) || String(a.name_en || a.slug).localeCompare(String(b.name_en || b.slug));
+}
 
 export function CategoriesPanel({
   lang,
@@ -27,13 +32,30 @@ export function CategoriesPanel({
   lang: AdminLang;
   categories: Row[];
   onClose: () => void;
-  onSave: (payload: { slug: string; name_en: string; name_fr: string; sort_order: number; active: boolean }, id?: string) => Promise<void>;
+  onSave: (payload: { slug: string; name_en: string; name_fr: string; sort_order: number; active: boolean; parent_id: string | null }, id?: string) => Promise<void>;
   onDelete: (row: { id: string; name_en: string }) => Promise<void>;
 }) {
   const fr = lang === 'fr';
   const [draft, setDraft] = useState<CategoryDraft>(BLANK);
   const [saving, setSaving] = useState(false);
   const set = (patch: Partial<CategoryDraft>) => setDraft((d) => ({ ...d, ...patch }));
+
+  const roots = categories.filter((c) => !c.parent_id).sort(byOrder);
+  const childrenOf = (id: string) => categories.filter((c) => c.parent_id === id).sort(byOrder);
+  const parentName = (id: string | null) => {
+    if (!id) return null;
+    const p = categories.find((c) => c.id === id);
+    return p ? (fr ? p.name_fr : p.name_en) || p.slug : null;
+  };
+  /* Flat rows: each root followed by its subcategories, indented. */
+  const rows: Array<{ c: Row; depth: number }> = [];
+  for (const root of roots) {
+    rows.push({ c: root, depth: 0 });
+    for (const child of childrenOf(root.id)) rows.push({ c: child, depth: 1 });
+  }
+  /* Orphans (parent missing or inactive) still render at root level. */
+  const listed = new Set(rows.map((r) => r.c.id));
+  for (const c of categories.slice().sort(byOrder)) if (!listed.has(c.id) && c.parent_id) rows.push({ c, depth: 0 });
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -45,6 +67,7 @@ export function CategoriesPanel({
         name_fr: draft.name_fr.trim(),
         sort_order: Number(draft.sort_order) || 0,
         active: draft.active,
+        parent_id: draft.parent_id || null,
       }, draft.id || undefined);
       setDraft(BLANK);
     } catch { /* toast handled by caller */ } finally {
@@ -52,32 +75,53 @@ export function CategoriesPanel({
     }
   }
 
+  const editing = Boolean(draft.id);
+  const addingChild = !editing && Boolean(draft.parent_id);
+  const sectionTitle = editing
+    ? (fr ? 'Modifier la catégorie' : 'Edit category')
+    : addingChild
+      ? `${fr ? 'Nouvelle sous-catégorie de' : 'New subcategory of'} « ${parentName(draft.parent_id) ?? '—'} »`
+      : (fr ? 'Nouvelle catégorie' : 'New category');
+
   return (
     <Modal
       eyebrow="Catalogue"
       title={fr ? 'Catégories' : 'Categories'}
       desc={fr
-        ? 'Regroupez les produits par catégories bilingues. Désactivez plutôt que de supprimer quand des produits les référencent encore.'
-        : 'Group products into bilingual categories. Deactivate instead of deleting when products still reference them.'}
+        ? 'Regroupez les produits par catégories bilingues, avec sous-catégories si besoin. Désactivez plutôt que de supprimer quand des produits les référencent encore.'
+        : 'Group products into bilingual categories, with subcategories when needed. Deactivate instead of deleting when products still reference them.'}
       onClose={onClose}
       size="md"
       footer={<Btn variant="secondary" onClick={onClose}>{fr ? 'Fermer' : 'Close'}</Btn>}
     >
-      {categories.length ? (
+      {rows.length ? (
         <div className="adm-table-wrap" style={{ boxShadow: 'none' }}>
           <table className="adm-table adm-table-compact" style={{ minWidth: 460 }}>
             <thead><tr><th>Slug</th><th>English</th><th>Français</th><th>{fr ? 'Ordre' : 'Order'}</th><th>{fr ? 'Statut' : 'Status'}</th><th><span className="sr-only">{fr ? 'Actions' : 'Actions'}</span></th></tr></thead>
             <tbody>
-              {categories.map((c) => (
+              {rows.map(({ c, depth }) => (
                 <tr key={c.id}>
-                  <td><code style={{ fontSize: 12 }}>{c.slug}</code></td>
+                  <td>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, paddingLeft: depth * 18 }}>
+                      {depth > 0 && <span aria-hidden="true" style={{ color: 'var(--adm-ink-3)' }}>└</span>}
+                      <code style={{ fontSize: 12 }}>{c.slug}</code>
+                    </span>
+                  </td>
                   <td><span className="cell-main">{c.name_en}</span></td>
                   <td>{c.name_fr}</td>
                   <td>{c.sort_order}</td>
-                  <td><Chip tone={c.active ? 'ok' : 'muted'}>{c.active ? (fr ? 'Active' : 'Active') : (fr ? 'Masquée' : 'Hidden')}</Chip></td>
+                  <td>
+                    <span style={{ display: 'inline-flex', gap: 4, flexWrap: 'wrap' }}>
+                      <Chip tone={c.active ? 'ok' : 'muted'}>{c.active ? 'Active' : (fr ? 'Masquée' : 'Hidden')}</Chip>
+                      {depth > 0 && <Chip tone="info">{fr ? 'Sous-catégorie' : 'Subcategory'}</Chip>}
+                    </span>
+                  </td>
                   <td>
                     <div className="adm-row-actions">
-                      <button type="button" className="adm-link-btn" onClick={() => setDraft({ id: c.id, slug: c.slug || '', name_en: c.name_en || '', name_fr: c.name_fr || '', sort_order: String(c.sort_order ?? 0), active: c.active !== false })}>{fr ? 'Modifier' : 'Edit'}</button>
+                      {!c.parent_id && (
+                        <button type="button" className="adm-link-btn" onClick={() => setDraft({ ...BLANK, parent_id: c.id, sort_order: String(childrenOf(c.id).length) })}>+ {fr ? 'Sous-catégorie' : 'Subcategory'}</button>
+                      )}
+                      <button type="button" className="adm-link-btn" onClick={() => setDraft({ id: c.id, slug: c.slug || '', name_en: c.name_en || '', name_fr: c.name_fr || '', sort_order: String(c.sort_order ?? 0), active: c.active !== false, parent_id: c.parent_id ?? null })}>{fr ? 'Modifier' : 'Edit'}</button>
                       <button type="button" className="adm-link-btn danger" onClick={() => void onDelete({ id: c.id, name_en: c.name_en || c.slug })} aria-label={`${fr ? 'Supprimer' : 'Delete'} ${c.name_en}`}><Trash2 size={14} aria-hidden="true" /></button>
                     </div>
                   </td>
@@ -90,9 +134,19 @@ export function CategoriesPanel({
         <Empty icon={<FolderTree size={20} />} title={fr ? 'Aucune catégorie pour l’instant' : 'No categories yet'} text={fr ? 'Créez une catégorie pour regrouper les produits dans la navigation de la boutique.' : 'Create a category to group products in the storefront navigation.'} />
       )}
 
-      <div className="adm-section-title"><h3>{draft.id ? (fr ? 'Modifier la catégorie' : 'Edit category') : (fr ? 'Nouvelle catégorie' : 'New category')}</h3></div>
+      <div className="adm-section-title"><h3>{sectionTitle}</h3></div>
       <form onSubmit={submit}>
         <div className="adm-form-grid">
+          <div className="field">
+            <label htmlFor="cat-parent">{fr ? 'Catégorie parente' : 'Parent category'}</label>
+            <select id="cat-parent" className="select" value={draft.parent_id ?? ''} onChange={(e) => set({ parent_id: e.target.value || null })}>
+              <option value="">{fr ? '— Racine (aucune parente) —' : '— Root (no parent) —'}</option>
+              {roots.filter((r) => r.id !== draft.id).map((r) => (
+                <option key={r.id} value={r.id}>{fr ? r.name_fr : r.name_en}</option>
+              ))}
+            </select>
+            <span className="hint">{fr ? 'Choisir une parente crée une sous-catégorie (un seul niveau).' : 'Choosing a parent creates a subcategory (one level only).'}</span>
+          </div>
           <div className="field">
             <label htmlFor="cat-slug">Slug</label>
             <input id="cat-slug" className="input" required pattern="[a-z0-9]+(-[a-z0-9]+)*" value={draft.slug} onChange={(e) => set({ slug: e.target.value.toLowerCase().replace(/\s+/g, '-') })} />
@@ -115,10 +169,10 @@ export function CategoriesPanel({
             <input type="checkbox" checked={draft.active} onChange={(e) => set({ active: e.target.checked })} />
             <span>{fr ? 'Active' : 'Active'}</span>
           </label>
-          {draft.id && <Btn variant="ghost" size="sm" onClick={() => setDraft(BLANK)}>{fr ? 'Annuler la modification' : 'Cancel edit'}</Btn>}
+          {(draft.id || draft.parent_id) && <Btn variant="ghost" size="sm" onClick={() => setDraft(BLANK)}>{fr ? 'Annuler' : 'Cancel'}</Btn>}
           <span style={{ flex: 1 }} />
           <Btn type="submit" variant="primary" size="sm" loading={saving} icon={<Save size={14} aria-hidden="true" />}>
-            {saving ? (fr ? 'Enregistrement…' : 'Saving…') : draft.id ? (fr ? 'Enregistrer la catégorie' : 'Save category') : (fr ? 'Ajouter une catégorie' : 'Add category')}
+            {saving ? (fr ? 'Enregistrement…' : 'Saving…') : editing ? (fr ? 'Enregistrer la catégorie' : 'Save category') : addingChild ? (fr ? 'Ajouter la sous-catégorie' : 'Add subcategory') : (fr ? 'Ajouter une catégorie' : 'Add category')}
           </Btn>
         </div>
       </form>

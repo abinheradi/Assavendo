@@ -32,7 +32,7 @@ export interface ResearchPromptInput {
 }
 
 const RESEARCH_JSON_SHAPE =
-  '{"summary": string, "candidates": [{"title": string, "summary": string, "source_url": string|null, "image_url": string|null, "supplier_sku": string|null, "cost_price": number|null, "currency": string|null, "moq": integer|null, "lead_time_days": integer|null, "specs": string, "category_slug": string|null}]}';
+  '{"summary": string, "candidates": [{"title": string, "summary": string, "source_url": string|null, "image_url": string|null, "image_urls": [string], "supplier_sku": string|null, "cost_price": number|null, "currency": string|null, "moq": integer|null, "lead_time_days": integer|null, "specs": string, "category_slug": string|null}]}';
 
 function supplierBlock(s: SupplierProfile): string {
   const parts = [`- ${s.name}`];
@@ -69,6 +69,8 @@ export function buildResearchMessages(input: ResearchPromptInput): ChatMessage[]
     '- Never invent supplier SKUs, prices or URLs. Use null whenever a value is not known with confidence.',
     '- cost_price is the supplier unit cost as a number in the supplier currency (e.g. 12.5). currency is a 3-letter ISO code.',
     '- source_url and image_url must be full http(s) URLs or null.',
+    '- image_url is the main product image; image_urls lists EVERY product image shown on the source page (up to 6, main image first, full http(s) URLs).',
+    '- specs must reproduce the product parameters exactly as the source page displays them: one "name: value" line per parameter, same order, no summarising, no translation, no invented values. An empty string only when the page shows no parameters.',
     '- category_slug must be one of the slugs provided, or null.',
     `- Return between 1 and ${input.count} candidates, the most relevant first.`,
     `- Titles and summaries must be written in ${fr ? 'French' : 'English'}.`,
@@ -107,6 +109,7 @@ function manusSchemaCandidate(): Record<string, unknown> {
       summary: { type: 'string' },
       source_url: { type: ['string', 'null'] },
       image_url: { type: ['string', 'null'] },
+      image_urls: { type: 'array', items: { type: 'string' } },
       supplier_sku: { type: ['string', 'null'] },
       cost_price: { type: ['number', 'null'] },
       currency: { type: ['string', 'null'] },
@@ -159,7 +162,9 @@ export function buildManusResearchPrompt(input: ResearchPromptInput): string {
   lines.push('- Every candidate must be a real product you found; quote its public product page in source_url when available and its supplier SKU when visible.');
   lines.push('- cost_price is the supplier unit price as a number in the supplier currency (3-letter ISO code). Use null when the price is not public.');
   lines.push('- moq is the minimum order quantity if stated, else null. lead_time_days is the fulfilment time in days if stated, else null.');
-  lines.push(`- Write title and summary in ${fr ? 'French' : 'English'}; specs is a short list of technical/commercial details.`);
+  lines.push(`- Write title and summary in ${fr ? 'French' : 'English'}.`);
+  lines.push('- image_url is the main product image; image_urls lists EVERY product image shown on the source page (up to 6, main image first, full http(s) URLs).');
+  lines.push('- specs must reproduce the product parameters exactly as the source page displays them: one "name: value" line per parameter, same order, no summarising, no translation, no invented values.');
   lines.push('- Do not ask the user questions: if a detail is missing, use null and finish the task.');
   lines.push('- Finish with the structured output result once your candidate list is complete.');
   lines.push('- If structured output is not available, end with ONE JSON object {"summary":"…","candidates":[…]} as the final message, with no markdown fence.');
@@ -201,6 +206,8 @@ export function buildDraftMessages(
     lead_time_days: c.lead_time_days,
     category_slug: c.category_slug,
     source_url: c.source_url,
+    image_url: c.image_url,
+    image_urls: c.image_urls ?? [],
   }));
   const user = [
     `Write the drafts in English and French (the storefront is bilingual); the merchant's working language is ${fr ? 'French' : 'English'}.`,
@@ -414,11 +421,20 @@ export function normalizeResearchResult(raw: Record<string, unknown> | null, lim
     const cost = asNumber(item.cost_price ?? item.cost ?? item.price);
     const moqRaw = asNumber(item.moq ?? item.min_order_quantity);
     const leadRaw = asNumber(item.lead_time_days ?? item.lead_time ?? item.delivery_days);
+    const mainImage = asUrl(item.image_url ?? item.image ?? item.imageUrl);
+    const rawImages = pickArray(item, ['image_urls', 'images', 'image_list']);
+    const imageUrls: string[] = [];
+    if (mainImage) imageUrls.push(mainImage);
+    for (const entry of rawImages) {
+      const url = asUrl(entry);
+      if (url && !imageUrls.includes(url) && imageUrls.length < 6) imageUrls.push(url);
+    }
     candidates.push({
       title,
       summary: plainText(item.summary ?? item.description ?? item.short_description, 800),
       source_url: asUrl(item.source_url ?? item.url ?? item.link),
-      image_url: asUrl(item.image_url ?? item.image ?? item.imageUrl),
+      image_url: mainImage,
+      image_urls: imageUrls,
       supplier_sku: asString(item.supplier_sku ?? item.sku, 60) || null,
       cost_price: cost !== null && cost > 0 ? Math.round(cost * 100) / 100 : null,
       currency: /^[A-Z]{3}$/.test(currencyRaw) ? currencyRaw : null,

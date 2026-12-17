@@ -187,7 +187,7 @@
 .adm-top-btn { width: 36px; height: 36px; border-radius: 9px; display: grid; place-items: center; color: var(--adm-ink-2); border: 1px solid transparent; }
 .adm-top-btn:hover { background: var(--adm-panel-2); border-color: var(--adm-line); color: var(--adm-ink); }
 .adm-menu-btn { display: none; }
-.adm-content { width: 100%; max-width: 1360px; margin: 0 auto; padding: 30px clamp(16px, 3vw, 34px) 70px; }
+.adm-content { width: 100%; max-width: 1360px; margin: 0 auto; padding: 30px clamp(16px, 3vw, 34px) 70px; overflow-x: clip; }
 
 /* Page header */
 .adm-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 18px; margin-bottom: 22px; flex-wrap: wrap; }
@@ -242,7 +242,12 @@
 .adm-card-head p { color: var(--adm-ink-3); font-size: 12.5px; margin-top: 3px; }
 .adm-card-section { padding: 16px 22px 20px; }
 .adm-card-section + .adm-card-section { border-top: 1px solid var(--adm-line); }
-.adm-stack { display: grid; gap: 16px; }
+/* Explicit minmax(0, 1fr) column: without it the implicit `auto` track grows to
+   the max min-content of the items (tables are 720–860px wide inside
+   .adm-table-wrap, a plain block whose intrinsic size still comes from its
+   contents) and the whole page overflows the viewport on mobile — content is
+   cut on the right and the storefront's dark body background shows through. */
+.adm-stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
 .adm-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
 .adm-grid-main { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: 16px; align-items: start; }
 
@@ -537,9 +542,9 @@
     transform: translateX(-104%);
     transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
     z-index: 70;
-    box-shadow: 0 0 60px rgba(0, 0, 0, 0.45);
+    box-shadow: none;
   }
-  .adm-sidebar.open { transform: translateX(0); }
+  .adm-sidebar.open { transform: translateX(0); box-shadow: 0 0 60px rgba(0, 0, 0, 0.45); }
   .adm-side-close { display: grid; }
   .adm-sidebar-backdrop { display: block; position: fixed; inset: 0; z-index: 65; background: rgba(18, 16, 13, 0.55); animation: adm-fade 0.18s ease; }
   @keyframes adm-fade { from { opacity: 0; } to { opacity: 1; } }

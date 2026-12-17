@@ -148,6 +148,13 @@ const TOAST_FR: Record<string, string> = {
   'Could not save category.': 'Impossible d’enregistrer la catégorie.',
   'Category deleted.': 'Catégorie supprimée.',
   'Could not delete category.': 'Impossible de supprimer la catégorie.',
+  'Check the category slug (lowercase words separated by hyphens), the two names and the sort order.': 'Vérifiez le slug (mots en minuscules séparés par des tirets), les deux noms et l’ordre de tri.',
+  'Check the category slug, the two names and the sort order.': 'Vérifiez le slug, les deux noms et l’ordre de tri.',
+  'That category slug already exists.': 'Ce slug de catégorie existe déjà.',
+  'A subcategory must be attached to an existing root category.': 'Une sous-catégorie doit être rattachée à une catégorie racine existante.',
+  'This category has subcategories, so it must stay a root category.': 'Cette catégorie a des sous-catégories : elle doit rester une catégorie racine.',
+  'Products still use this category. Move them first or deactivate the category instead.': 'Des produits utilisent encore cette catégorie. Déplacez-les d’abord ou désactivez plutôt la catégorie.',
+  'This category still has subcategories. Delete or move them first.': 'Cette catégorie a encore des sous-catégories. Supprimez-les ou déplacez-les d’abord.',
 };
 
 export default function AdminConsole() {
@@ -884,7 +891,7 @@ export default function AdminConsole() {
     }
   }
 
-  async function saveCategory(payload: { slug: string; name_en: string; name_fr: string; sort_order: number; active: boolean }, id?: string) {
+  async function saveCategory(payload: { slug: string; name_en: string; name_fr: string; sort_order: number; active: boolean; parent_id: string | null }, id?: string) {
     try {
       if (id) await api('/api/admin/categories', 'PATCH', { id, changes: payload });
       else await api('/api/admin/categories', 'POST', payload);
@@ -899,7 +906,7 @@ export default function AdminConsole() {
   }
 
   async function deleteCategory(row: { id: string; name_en: string }) {
-    const ok = await confirm({ title: lang === 'fr' ? `Supprimer « ${row.name_en} » ?` : `Delete “${row.name_en}”?`, message: lang === 'fr' ? 'Les catégories encore utilisées par des produits ne peuvent pas être supprimées.' : 'Categories still used by products cannot be deleted.', confirmLabel: lang === 'fr' ? 'Supprimer la catégorie' : 'Delete category', danger: true });
+    const ok = await confirm({ title: lang === 'fr' ? `Supprimer « ${row.name_en} » ?` : `Delete “${row.name_en}”?`, message: lang === 'fr' ? 'Les catégories encore utilisées par des produits, ou ayant des sous-catégories, ne peuvent pas être supprimées.' : 'Categories still used by products, or that still have subcategories, cannot be deleted.', confirmLabel: lang === 'fr' ? 'Supprimer la catégorie' : 'Delete category', danger: true });
     if (!ok) return;
     try {
       await api('/api/admin/categories', 'DELETE', { id: row.id });
