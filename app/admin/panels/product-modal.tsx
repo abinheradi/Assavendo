@@ -8,7 +8,7 @@ import { statusLabel } from '../labels';
 import {
   PRODUCT_STATUSES, PRODUCT_TYPES, TAX_CLASSES, type ProductRow, type Row,
 } from '../types';
-import { Alert, Btn, Modal, Switch, toLocalInput } from '../ui';
+import { Alert, Btn, fmtDate, Modal, Switch, toLocalInput } from '../ui';
 import { useAdmin } from '../context';
 
 export interface ProductForm {
@@ -170,6 +170,20 @@ export function ProductModal({
   const sourceUrl = typeof sourceListing?.source_url === 'string' && /^https?:\/\//i.test(sourceListing.source_url) ? sourceListing.source_url : null;
   const sourceImageUrl = typeof sourceListing?.image_url === 'string' && /^https?:\/\//i.test(sourceListing.image_url) ? sourceListing.image_url : null;
 
+  /* Reasons a published product still stays out of the public storefront. */
+  const publishBlockers = useMemo(() => {
+    if (form.status !== 'published') return [] as string[];
+    const now = Date.now();
+    const reasons: string[] = [];
+    if (!form.visible) reasons.push(fr ? 'il est masqué de la boutique' : 'it is hidden from the storefront');
+    if (form.b2b_only) reasons.push(fr ? 'il est réservé aux comptes B2B' : 'it is reserved for B2B accounts');
+    const startsAt = form.publish_at ? Date.parse(form.publish_at) : NaN;
+    if (Number.isFinite(startsAt) && startsAt > now) reasons.push(fr ? `sa publication est planifiée le ${fmtDate(form.publish_at, lang, true)}` : `it is scheduled for ${fmtDate(form.publish_at, lang, true)}`);
+    const endsAt = form.unpublish_at ? Date.parse(form.unpublish_at) : NaN;
+    if (Number.isFinite(endsAt) && endsAt <= now) reasons.push(fr ? 'sa date de retrait est dépassée' : 'its withdrawal date has passed');
+    return reasons;
+  }, [form.status, form.visible, form.b2b_only, form.publish_at, form.unpublish_at, fr, lang]);
+
   /* Categories listed as a tree (family → category → subcategory) so the
      select shows where each one sits before it is picked. */
   const categoryOptions = useMemo(() => {
@@ -325,7 +339,19 @@ export function ProductModal({
             <div style={{ display: 'grid', gap: 12 }}>
               <Switch checked={form.visible} onChange={(v) => set({ visible: v })} label={fr ? 'Visible dans la boutique' : 'Visible in the storefront'} />
               <Switch checked={form.b2b_only} onChange={(v) => set({ b2b_only: v })} label={fr ? 'B2B uniquement (réservé aux comptes professionnels)' : 'B2B only (reserved for professional accounts)'} />
+              {form.status === 'published' && (
+                <span className="hint">{fr ? 'Le statut « Publié » ne suffit pas : ces deux interrupteurs et les dates de publication décident de la présence réelle en boutique.' : 'The “Published” status alone is not enough: these two switches and the publication dates decide the actual storefront presence.'}</span>
+              )}
             </div>
+            {publishBlockers.length > 0 && (
+              <div style={{ marginTop: 12 }}>
+                <Alert kind="warn">
+                  {fr
+                    ? <>Produit <strong>publié</strong> mais absent de la boutique publique : {publishBlockers.join(', ')}.</>
+                    : <>Product <strong>published</strong> but missing from the public storefront: {publishBlockers.join(', ')}.</>}
+                </Alert>
+              </div>
+            )}
           </>
         )}
 

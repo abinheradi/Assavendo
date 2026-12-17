@@ -1205,7 +1205,13 @@ export default function AdminConsole() {
                             </td>
                             <td>
                               <Chip tone="info">{statusLabel(p.product_type || p.kind, lang)}</Chip>
-                              {p.b2b_only && <span className="cell-sub">{lang === 'fr' ? 'B2B uniquement' : 'B2B only'}</span>}
+                              {p.b2b_only && (
+                                <span className="cell-sub">
+                                  {p.status === 'published'
+                                    ? (lang === 'fr' ? 'B2B uniquement — absent de la boutique publique' : 'B2B only — hidden from the public storefront')
+                                    : (lang === 'fr' ? 'B2B uniquement' : 'B2B only')}
+                                </span>
+                              )}
                             </td>
                             <td className="cell-num">{formatMoney(p.base_price_minor, p.base_currency)}</td>
                             <td className="cell-num">{p.track_inventory ? (p.inventory_count ?? 0) : '∞'}</td>
