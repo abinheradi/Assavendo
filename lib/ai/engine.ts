@@ -37,7 +37,6 @@ import {
   orderedForDomain,
   pollAgentTask,
   runChatAcrossProviders,
-  nudgeAgentTask,
   startAgentAcrossProviders,
   type RouterAttempt,
 } from './router';
@@ -83,8 +82,10 @@ export const RUN_LOCK_STALE_MS = 150_000;
 
 const MAX_RESEARCH_BATCHES = 4;
 const MAX_DRAFT_ROUNDS = 3;
-const AGENT_POLL_TIMEOUT_S = 20 * 60;
-const AGENT_NUDGE_AFTER_POLLS = 4;
+/* The asynchronous agent is useful, but it must stay predictable: a 5 minute cap
+   keeps the run bounded in time and cost, and the run then falls back to a chat
+   provider instead of polling for twenty minutes with no visible end. */
+const AGENT_POLL_TIMEOUT_S = 5 * 60;
 
 export interface EngineCopy {
   noResearchProvider: string;
@@ -122,6 +123,10 @@ export interface EngineCopy {
   agentStructuredFailed: (message: string) => string;
   agentWorking: (polls: number) => string;
   agentStatus: (status: string, waitType: string | null) => string;
+  agentAskedQuestion: (question: string) => string;
+  agentTimeoutFallback: string;
+  agentWaitingFallback: string;
+  agentWaitingNoChat: string;
   badDraft: (provider: string) => string;
   noUsableDraft: (provider: string) => string;
   agentFallback: string;
@@ -139,7 +144,7 @@ const COPY: Record<RunLanguage, EngineCopy> = {
     agentStartFailed: 'Impossible de démarrer une tâche Manus.',
     agentNoCandidates: 'L’agent Manus s’est arrêté sans retourner de produits. Réessayez ou passez en mode fournisseurs de chat.',
     agentFailed: 'La tâche de l’agent Manus a échoué.',
-    agentTimeout: 'L’agent Manus n’a pas terminé en 20 minutes.',
+    agentTimeout: 'L’agent Manus n’a pas terminé dans le délai de 5 minutes.',
     agentNudge: 'L’agent attendait une réponse — demande envoyée pour qu’il termine avec les produits trouvés.',
     agentWaiting: 'L’agent attend une action à confirmer : ouvrez la tâche dans Manus pour la valider (aucune action externe n’est approuvée automatiquement).',
     agentStarted: 'Tâche de recherche autonome Manus démarrée.',
@@ -164,8 +169,12 @@ const COPY: Record<RunLanguage, EngineCopy> = {
     agentPollFailed: (message) => `Échec de l’interrogation de l’agent (nouvel essai prévu) : ${message}`,
     agentNote: (note) => `Note de l’agent : ${note}`,
     agentStructuredFailed: (message) => `Sortie structurée de l’agent invalide : ${message}`,
-    agentWorking: (polls) => `L’agent travaille… (interrogation ${polls})`,
-    agentStatus: (status, waitType) => `Statut de l’agent : ${status}${waitType ? ` — en attente de ${waitType}` : ''}. Nouvelle interrogation au prochain passage.`,
+    agentWorking: (polls) => `L’agent travaille… (point de suivi ${polls})`,
+    agentStatus: (status, waitType) => `Statut de l’agent : ${status}${waitType ? ` — en attente de ${waitType}` : ''}.`,
+    agentAskedQuestion: (question) => `L’agent a posé une question au lieu de livrer la recherche : « ${question} ». La recherche continue sans lui.`,
+    agentTimeoutFallback: 'Délai de 5 minutes dépassé pour l’agent : la recherche continue avec un fournisseur de chat.',
+    agentWaitingFallback: 'L’agent attendait une intervention humaine : la recherche continue avec un fournisseur de chat.',
+    agentWaitingNoChat: 'L’agent attendait une intervention humaine et aucun fournisseur de chat n’est disponible pour prendre la suite.',
     badDraft: (provider) => `Réponse de rédaction de ${provider} : JSON invalide — nouvel essai avec un autre fournisseur.`,
     noUsableDraft: (provider) => `Réponse de rédaction de ${provider} : aucun texte exploitable — nouvel essai avec un autre fournisseur.`,
     agentFallback: 'L’agent Manus n’a pas pu démarrer — bascule vers les fournisseurs de chat.',
@@ -207,7 +216,11 @@ const COPY: Record<RunLanguage, EngineCopy> = {
     agentNote: (note) => `Agent note: ${note}`,
     agentStructuredFailed: (message) => `Agent structured output failed: ${message}`,
     agentWorking: (polls) => `Agent working… (poll ${polls})`,
-    agentStatus: (status, waitType) => `Agent status: ${status}${waitType ? ` — waiting for ${waitType}` : ''}. Will poll again on the next pass.`,
+    agentStatus: (status, waitType) => `Agent status: ${status}${waitType ? ` — waiting for ${waitType}` : ''}.`,
+    agentAskedQuestion: (question) => `The agent asked a question instead of returning the research: “${question}”. Research continues without it.`,
+    agentTimeoutFallback: 'The 5 minute agent budget ran out: research continues with a chat provider.',
+    agentWaitingFallback: 'The agent was waiting for a human: research continues with a chat provider.',
+    agentWaitingNoChat: 'The agent was waiting for a human and no chat provider is available to continue.',
     badDraft: (provider) => `Drafting reply from ${provider} was not valid JSON — trying another provider.`,
     noUsableDraft: (provider) => `Drafting reply from ${provider} contained no usable draft — trying another provider.`,
     agentFallback: 'Manus agent could not start — falling back to chat providers.',
@@ -586,7 +599,6 @@ async function pollAgent(ctx: RunContext): Promise<'continue' | 'done' | 'error'
   }
   const progress = (run.progress ?? {}) as Record<string, unknown>;
   const polls = Number(progress.agent_polls ?? 0) + 1;
-  const nudges = Number(progress.agent_nudges ?? 0);
   // Measure from the task creation, but never let a lingering row block the provider forever.
   const startedAt = run.started_at ? new Date(run.started_at).getTime() : ctx.createdAtMs;
   const timedOut = Date.now() - startedAt > AGENT_POLL_TIMEOUT_S * 1000 && Date.now() - ctx.createdAtMs > AGENT_POLL_TIMEOUT_S * 1000;
@@ -640,26 +652,35 @@ async function pollAgent(ctx: RunContext): Promise<'continue' | 'done' | 'error'
     return 'error';
   }
 
-  if (timedOut) {
-    await failRun(ctx, ctx.copy.agentTimeout);
-    return 'error';
-  }
+  /* The agent is blocked on a human (it asked a question or wants an action
+     confirmed). Answering it ourselves produced loops of repeated questions, so
+     the run gives up on the agent and continues with a chat provider instead. */
+  const blockedOnHuman = info.status === 'waiting';
+  const overBudget = timedOut;
 
-  // Waiting: never confirm external actions automatically; only nudge plain questions.
-  let nudged = nudges;
-  const shouldNudge =
-    info.status === 'waiting' &&
-    info.waitType !== 'addonInteraction' &&
-    nudges < 2 &&
-    (polls >= AGENT_NUDGE_AFTER_POLLS || (polls === 1 && info.waitType === 'messageAskUser'));
-  if (shouldNudge) {
-    const sent = await nudgeAgentTask(supabase, run.provider_id, run.agent_task_id, ctx.copy.agentNudge);
-    if (sent.ok) {
-      nudged += 1;
-      addLog(ctx, 'info', ctx.copy.agentNudge);
-    } else {
-      addLog(ctx, 'warn', ctx.copy.agentWaiting);
+  if (overBudget || blockedOnHuman) {
+    const question = (info.lastMessage ?? '').trim();
+    if (question) addLog(ctx, 'info', ctx.copy.agentAskedQuestion(question.slice(0, 400)));
+    const chat = await loadProviderRuntime(supabase).then((p) => orderedForDomain(p, 'research')).then((p) => p.some((x) => x.protocol === 'openai_chat'));
+    if (!chat) {
+      await failRun(ctx, overBudget ? ctx.copy.agentTimeout : ctx.copy.agentWaitingNoChat);
+      return 'error';
     }
+    addLog(ctx, 'warn', overBudget ? ctx.copy.agentTimeoutFallback : ctx.copy.agentWaitingFallback);
+    await saveRun(ctx, {
+      status: 'running',
+      stage: 'research',
+      agent_task_id: null,
+      progress: {
+        ...progress,
+        agent_polls: polls,
+        agent_status: info.status,
+        agent_abandoned: true,
+        agent_abandoned_reason: overBudget ? 'timeout' : 'waiting_for_human',
+      },
+    });
+    await releaseLock(ctx);
+    return 'continue';
   }
 
   addLog(ctx, 'info', info.status === 'running'
@@ -672,7 +693,6 @@ async function pollAgent(ctx: RunContext): Promise<'continue' | 'done' | 'error'
     progress: {
       ...progress,
       agent_polls: polls,
-      agent_nudges: nudged,
       agent_status: info.status,
       agent_wait_type: info.waitType,
     },
@@ -1129,6 +1149,7 @@ async function driveClaimed(ctx: RunContext, deadlineAt?: number): Promise<Drive
 
     const useAgent =
       hasManus &&
+      (ctx.run.progress as Record<string, unknown> | null)?.agent_abandoned !== true &&
       (ctx.options.researchMode === 'agent_manus' ||
         (ctx.options.researchMode === 'auto' && (!hasChat || ctx.options.productType === 'physical_dropship')));
     const fallbackToChat = hasChat && ctx.options.researchMode !== 'agent_manus';

@@ -7,7 +7,7 @@ import {
   cancelPendingOrder,
   createIdempotencyKey,
   createPendingOrder,
-  getStoredQuote,
+  readStoredQuote,
   quoteIsExpired,
   type OrderAddress,
   type QuotePayload,
@@ -122,9 +122,20 @@ async function handleCheckout(request: NextRequest) {
       409,
     );
   }
-  const stored = await getStoredQuote(quoteId);
+  const { quote: stored, problem } = await readStoredQuote(quoteId);
   if (!stored) {
-    await logCheckoutEvent({ stage: 'quote_missing', ok: false, quoteId, locale });
+    await logCheckoutEvent({ stage: problem === 'malformed' ? 'quote_malformed' : 'quote_missing', ok: false, quoteId, locale });
+    if (problem === 'malformed') {
+      return fail(
+        {
+          error: locale === 'fr'
+            ? 'Le devis enregistré est incomplet. Recalculez le panier : rien n’a été débité.'
+            : 'The stored quote is incomplete. Recalculate the cart: nothing was charged.',
+          code: 'quote_malformed',
+        },
+        409,
+      );
+    }
     return fail({ error: locale === 'fr' ? 'Devis introuvable.' : 'Quote not found.' }, 404);
   }
   const payload = stored.payload;
@@ -243,11 +254,53 @@ async function handleCheckout(request: NextRequest) {
           ]
         : undefined;
 
+    /* The buyer must be charged exactly the total the quote displayed. Line
+       conversions are rounded per line, so absorb any minor drift instead of
+       silently charging a different amount; a real drift aborts the attempt. */
+    const lineSum = payload.lines.reduce(
+      (sum, line) => sum + toDisplayMinor(line.lineTotalMinor, baseCurrency, displayCurrency, appliedRate),
+      0,
+    );
+    const quotedTotal = payload.display.totalMinor;
+    const countedTotal = lineSum + (physicalGroups.length > 0 ? displayShipping : 0) - payload.display.discountMinor;
+    const drift = quotedTotal - countedTotal;
+    if (Math.abs(drift) > 10) {
+      await cancelPendingOrder(order.orderId, 'quote total mismatch', locale);
+      await logCheckoutEvent({
+        stage: 'total_mismatch',
+        ok: false,
+        quoteId,
+        orderId: order.orderId,
+        locale,
+        message: `quoted ${quotedTotal} vs computed ${countedTotal} (${displayCurrency})`,
+      });
+      return fail(
+        {
+          error: locale === 'fr'
+            ? 'Le total du panier a changé. Recalculez le panier : rien n’a été débité.'
+            : 'The cart total changed. Recalculate the cart: nothing was charged.',
+          code: 'total_mismatch',
+        },
+        409,
+      );
+    }
+    if (drift > 0) {
+      lineItems.push({
+        quantity: 1,
+        price_data: {
+          currency: displayCurrency.toLowerCase(),
+          unit_amount: drift,
+          product_data: { name: locale === 'fr' ? 'Ajustement d’arrondi' : 'Rounding adjustment' },
+        },
+      });
+    }
+    const discountAmount = payload.display.discountMinor + Math.max(0, -drift);
+
     let discounts: Stripe.Checkout.SessionCreateParams.Discount[] | undefined;
-    if (payload.display.discountMinor > 0) {
+    if (discountAmount > 0) {
       const coupon = await stripe.coupons.create(
         {
-          amount_off: payload.display.discountMinor,
+          amount_off: discountAmount,
           currency: displayCurrency.toLowerCase(),
           duration: 'once',
           name: payload.appliedCoupon?.code ? `Coupon ${payload.appliedCoupon.code}` : 'Discount',
