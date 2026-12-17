@@ -24,10 +24,41 @@ export async function GET(request: NextRequest) {
     const session = await stripe.checkout.sessions.retrieve(sessionId);
     const orderId = typeof session.metadata?.order_id === 'string' ? session.metadata.order_id : null;
     const sb = createAdminClient();
-    const { data: order } = orderId
+    let { data: order } = orderId
       ? await sb.from('orders').select('*').eq('id', orderId).maybeSingle()
       : await sb.from('orders').select('*').eq('stripe_session_id', sessionId).maybeSingle();
     if (!order) return NextResponse.json({ error: 'Order not found.' }, { status: 404 });
+
+    /* Self-healing payment reconciliation. A webhook can be misconfigured or
+       delayed; Stripe is the source of truth, so a paid session marks the order
+       paid here too (markOrderPaid is idempotent). Without this the confirmation
+       page could stay on "payment pending" forever even after a real payment. */
+    if (session.payment_status === 'paid' && order.payment_status !== 'paid') {
+      try {
+        const { markOrderPaid } = await import('../../../../lib/commerce/orders');
+        const details = session.collected_information?.shipping_details;
+        const customer = session.customer_details;
+        await markOrderPaid(order.id, {
+          sessionId: session.id,
+          paymentIntentId: typeof session.payment_intent === 'string' ? session.payment_intent : null,
+          amountTotalMinor: session.amount_total ?? null,
+          currency: session.currency ?? null,
+          taxMinor: session.total_details?.amount_tax ?? null,
+          stripeCustomerId: typeof session.customer === 'string' ? session.customer : null,
+          shippingAddress: details
+            ? { full_name: details.name ?? undefined, line1: details.address?.line1 ?? undefined, city: details.address?.city ?? undefined, country: details.address?.country ?? undefined, postal_code: details.address?.postal_code ?? null, phone: customer?.phone ?? null }
+            : null,
+          billingAddress: customer?.address
+            ? { full_name: customer.name ?? undefined, line1: customer.address.line1 ?? undefined, city: customer.address.city ?? undefined, country: customer.address.country ?? undefined, postal_code: customer.address.postal_code ?? null, phone: customer.phone ?? null }
+            : null,
+          stripeEventType: 'reconciled_from_success_page',
+        });
+        const { data: refreshed } = await sb.from('orders').select('*').eq('id', order.id).maybeSingle();
+        if (refreshed) order = refreshed;
+      } catch (reconcileError) {
+        console.error('Payment reconciliation failed', reconcileError instanceof Error ? reconcileError.message : 'unknown');
+      }
+    }
 
     const [{ data: items }, { data: events }, { data: grants }, { data: jobs }] = await Promise.all([
       sb.from('order_items').select('title_snapshot,quantity,line_total_minor,product_type,currency,snapshot').eq('order_id', order.id),

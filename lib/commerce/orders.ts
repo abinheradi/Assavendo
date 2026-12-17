@@ -496,6 +496,37 @@ export async function markOrderPaid(orderId: string, details: PaidSessionDetails
     await sb.from('order_events').insert(events.map((e) => ({ order_id: orderId, type: e.type, message: e.message, metadata: e.metadata ?? {} })));
   }
 
+  /* Confirmation e-mail: best effort, and its real outcome is recorded so the
+     storefront never claims an e-mail was sent when none was. */
+  if (order.customer_email) {
+    const { sendOrderPaidEmail } = await import('../notify/email');
+    const { formatMinor } = await import('../format');
+    const currency = String(order.display_currency || order.base_currency).toUpperCase();
+    const mail = await sendOrderPaidEmail({
+      to: order.customer_email,
+      orderNumber: order.order_number,
+      totalLabel: formatMinor(Number(order.total_minor), currency, 'fr'),
+      itemLines: orderItems.map((item) => ({
+        title: item.title_snapshot,
+        quantity: Number(item.quantity),
+        totalLabel: formatMinor(Number(item.line_total_minor ?? item.unit_price_minor ?? 0), currency, 'fr'),
+      })),
+      orderUrl: `${process.env.APP_URL ?? ''}/${String(order.locale ?? 'fr')}/order/${order.order_number}`,
+      locale: order.locale === 'en' ? 'en' : 'fr',
+      hasDownloads: orderItems.some((item) => item.product_type && isDigitalType(item.product_type)),
+    });
+    await sb.from('order_events').insert({
+      order_id: orderId,
+      type: mail.sent ? 'email_sent' : 'email_skipped',
+      message: mail.sent
+        ? `Confirmation e-mail sent to ${order.customer_email}.`
+        : mail.reason === 'not_configured'
+          ? 'Confirmation e-mail not sent: no e-mail provider is configured (RESEND_API_KEY / EMAIL_FROM).'
+          : `Confirmation e-mail failed: ${mail.detail ?? 'unknown error'}.`,
+      metadata: { reason: mail.reason },
+    });
+  }
+
   return { alreadyPaid: false };
 }
 
