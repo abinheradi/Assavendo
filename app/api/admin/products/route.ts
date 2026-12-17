@@ -1,3 +1,4 @@
+import { revalidateTag } from 'next/cache';
 import { NextRequest, NextResponse } from 'next/server';
 import { getAdminContext } from '../../../../lib/admin';
 import { PRODUCT_STATUSES, PRODUCT_TYPES } from '../../../../lib/commerce/types';
@@ -190,6 +191,7 @@ export async function POST(request: NextRequest) {
       console.error('Product insert failed', error.message);
       return NextResponse.json({ error: error.code === '23505' ? 'That product slug or SKU already exists.' : 'Could not create this product.' }, { status: 400 });
     }
+    revalidateTag('catalog');
     return NextResponse.json({ product: data }, { status: 201 });
   } catch {
     return NextResponse.json({ error: 'Invalid request body.' }, { status: 400 });
@@ -267,6 +269,7 @@ export async function PATCH(request: NextRequest) {
       console.error('Product update failed', error.message);
       return NextResponse.json({ error: error.code === '23505' ? 'That product slug or SKU already exists.' : 'Could not update product.' }, { status: 400 });
     }
+    revalidateTag('catalog');
     return NextResponse.json({ product: data });
   } catch {
     return NextResponse.json({ error: 'Invalid request body.' }, { status: 400 });
@@ -283,10 +286,12 @@ export async function DELETE(request: NextRequest) {
     if (orderItem) {
       const { error } = await ctx.supabase.from('products').update({ status: 'archived', visible: false }).eq('id', id);
       if (error) return NextResponse.json({ error: 'Could not archive product.' }, { status: 400 });
+      revalidateTag('catalog');
       return NextResponse.json({ ok: true, archived: true });
     }
     const { error } = await ctx.supabase.from('products').delete().eq('id', id);
     if (error) return NextResponse.json({ error: 'Could not delete product.' }, { status: 400 });
+    revalidateTag('catalog');
     return NextResponse.json({ ok: true });
   } catch {
     return NextResponse.json({ error: 'Invalid request body.' }, { status: 400 });

@@ -77,9 +77,9 @@ export default async function ProductPage({ params }: { params: Promise<{ locale
                 {product.gallery.slice(0, 8).map((src, i) => {
                   const isVideo = /\\.(mp4|webm)(?:$|[?#])/i.test(src);
                   return (
-                    <span key={i} className="cart-thumb" style={{ width: '100%', height: 'auto', aspectRatio: '1', overflow: 'hidden' }}>
+                    <span key={i} className="cart-thumb" style={{ width: '100%', height: 'auto', aspectRatio: '1', overflow: 'hidden', background: 'var(--bg-elevated)' }}>
                       {isVideo
-                        ? <video src={src} controls preload="metadata" aria-label={`${product.title} ${i + 1}`} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                        ? <video src={src} controls preload="metadata" aria-label={`${product.title} ${i + 1}`} style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
                         : <img src={src} alt={`${product.title} ${i + 1}`} />}
                     </span>
                   );

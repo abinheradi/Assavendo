@@ -1,0 +1,210 @@
+'use client';
+
+import { useState } from 'react';
+import { Link2, PackageCheck, ShieldCheck, TriangleAlert } from 'lucide-react';
+import type { AdminLang } from '../i18n';
+import type { Row } from '../types';
+import { Alert, Btn, Modal } from '../ui';
+import { useAdmin } from '../context';
+
+interface ImportedVariant {
+  sku: string | null;
+  name: string;
+  priceMinor: number | null;
+  stock: number | null;
+}
+
+interface ImportedProduct {
+  provider: 'aliexpress' | 'cj';
+  providerLabel: string;
+  sourceUrl: string;
+  externalId: string;
+  title: string;
+  description: string;
+  images: string[];
+  priceMinor: number | null;
+  currency: string;
+  moq: number | null;
+  specs: Array<{ label: string; value: string }>;
+  variants: ImportedVariant[];
+  shippingDays: { min: number; max: number } | null;
+  stock: number | null;
+  fetchedAt: string;
+}
+
+interface SupplierConfig {
+  key: string;
+  label: string;
+  configured: boolean;
+  missing: string[];
+}
+
+/**
+ * Imports a product straight from a supplier API (AliExpress Open Platform or CJ
+ * Dropshipping API v2). Every field — title, photos, price, variants, MOQ,
+ * specifications — comes from the supplier's own response, never from a guess.
+ */
+export function SupplierImportModal({
+  lang,
+  suppliers,
+  onClose,
+  onCreated,
+}: {
+  lang: AdminLang;
+  suppliers: Row[];
+  onClose: () => void;
+  onCreated: () => void;
+}) {
+  const fr = lang === 'fr';
+  const { api, toast } = useAdmin();
+  const [url, setUrl] = useState('');
+  const [supplierId, setSupplierId] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [configs, setConfigs] = useState<SupplierConfig[]>([]);
+  const [preview, setPreview] = useState<{ product: ImportedProduct; description: string } | null>(null);
+
+  const run = async (createDraft: boolean) => {
+    setBusy(true);
+    setError('');
+    try {
+      const res = await api('/api/admin/suppliers/import', 'POST', {
+        url: url.trim(),
+        createDraft,
+        ...(supplierId ? { supplierId } : {}),
+      });
+      if (Array.isArray(res.suppliers)) setConfigs(res.suppliers as SupplierConfig[]);
+      if (!createDraft) {
+        setPreview({ product: res.product as ImportedProduct, description: String(res.description ?? '') });
+        return;
+      }
+      toast('success', fr ? 'Brouillon créé depuis la fiche fournisseur.' : 'Draft created from the supplier record.');
+      onCreated();
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : fr ? 'Import impossible.' : 'Import failed.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const missing = configs.filter((c) => !c.configured);
+
+  return (
+    <Modal
+      eyebrow="Fournisseurs"
+      title={fr ? 'Importer depuis une API fournisseur' : 'Import from a supplier API'}
+      desc={fr
+        ? 'Collez le lien d’un produit AliExpress ou CJ Dropshipping : le titre, les photos, le prix, les variantes, le MOQ et les caractéristiques sont repris tels quels depuis la fiche officielle du fournisseur.'
+        : 'Paste an AliExpress or CJ Dropshipping product link: title, photos, price, variants, MOQ and specifications are taken verbatim from the supplier record.'}
+      onClose={onClose}
+      size="md"
+      footer={
+        <>
+          <Btn variant="secondary" onClick={onClose}>{fr ? 'Fermer' : 'Close'}</Btn>
+          <Btn variant="accent" loading={busy} disabled={!url.trim()} onClick={() => void run(Boolean(preview))} icon={<PackageCheck size={15} aria-hidden="true" />}>
+            {preview
+              ? (fr ? 'Créer le brouillon produit' : 'Create draft product')
+              : (fr ? 'Récupérer la fiche' : 'Fetch the record')}
+          </Btn>
+        </>
+      }
+    >
+      <div className="field">
+        <label htmlFor="sup-url">{fr ? 'Lien du produit' : 'Product link'}</label>
+        <div style={{ display: 'flex', gap: 8 }}>
+          <input
+            id="sup-url"
+            className="input"
+            placeholder="https://www.aliexpress.com/item/1005006xxxxx.html"
+            value={url}
+            onChange={(e) => { setUrl(e.target.value); setPreview(null); }}
+            autoComplete="off"
+          />
+        </div>
+        <span className="hint">{fr ? 'AliExpress et CJ Dropshipping sont pris en charge via leurs API officielles (aucun scraping).' : 'AliExpress and CJ Dropshipping are supported through their official APIs (no scraping).'}</span>
+      </div>
+
+      <div className="field">
+        <label htmlFor="sup-supplier">{fr ? 'Fournisseur d’expédition (optionnel)' : 'Fulfilment supplier (optional)'}</label>
+        <select id="sup-supplier" className="select" value={supplierId} onChange={(e) => setSupplierId(e.target.value)}>
+          <option value="">{fr ? 'Aucun' : 'None'}</option>
+          {suppliers.filter((s) => s.status === 'active').map((s) => (
+            <option key={s.id} value={s.id}>{s.name}</option>
+          ))}
+        </select>
+      </div>
+
+      {error && <Alert kind="error">{error}</Alert>}
+
+      {missing.length > 0 && (
+        <Alert kind="warn">
+          {fr
+            ? <>Clés API manquantes pour {missing.map((m) => m.label).join(', ')} : {missing.flatMap((m) => m.missing).join(', ')}. Ajoutez-les dans les variables d’environnement Vercel, puis réessayez.</>
+            : <>Missing API keys for {missing.map((m) => m.label).join(', ')}: {missing.flatMap((m) => m.missing).join(', ')}. Add them to the Vercel environment variables and retry.</>}
+        </Alert>
+      )}
+
+      {preview && (
+        <>
+          <div className="adm-section-title"><h3>{fr ? 'Fiche récupérée' : 'Fetched record'}</h3></div>
+          <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
+            {preview.product.images[0] && (
+              <img
+                src={preview.product.images[0]}
+                alt={preview.product.title}
+                style={{ width: 96, height: 96, objectFit: 'contain', background: 'var(--adm-bg-2, #f5f3ee)', borderRadius: 10 }}
+              />
+            )}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0 }}>
+              <strong style={{ overflowWrap: 'anywhere' }}>{preview.product.title}</strong>
+              <span className="hint">
+                {preview.product.providerLabel}
+                {preview.product.priceMinor !== null ? ` · ${(preview.product.priceMinor / 100).toFixed(2)} ${preview.product.currency}` : ''}
+                {preview.product.moq ? ` · MOQ ${preview.product.moq}` : ''}
+                {` · ${preview.product.images.length} ${fr ? 'image(s)' : 'image(s)'}`}
+                {preview.product.variants.length ? ` · ${preview.product.variants.length} ${fr ? 'variante(s)' : 'variant(s)'}` : ''}
+              </span>
+              <a className="hint" href={preview.product.sourceUrl} target="_blank" rel="noreferrer noopener" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                <Link2 size={12} aria-hidden="true" /> {fr ? 'Voir l’annonce d’origine' : 'Open the original listing'}
+              </a>
+            </div>
+          </div>
+
+          {preview.product.specs.length > 0 && (
+            <div className="adm-table-wrap" style={{ boxShadow: 'none', maxHeight: 220 }}>
+              <table className="adm-table adm-table-compact">
+                <thead><tr><th>{fr ? 'Caractéristique' : 'Specification'}</th><th>{fr ? 'Valeur' : 'Value'}</th></tr></thead>
+                <tbody>
+                  {preview.product.specs.slice(0, 25).map((spec, i) => (
+                    <tr key={`${spec.label}-${i}`}><td>{spec.label}</td><td>{spec.value}</td></tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          <Alert kind="info">
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <ShieldCheck size={14} aria-hidden="true" />
+              {fr
+                ? 'Le brouillon est créé en statut « Brouillon », masqué en boutique : vérifiez le prix de vente, la marge et le fournisseur avant publication.'
+                : 'The draft is created as “Draft” and hidden from the storefront: check the selling price, margin and supplier before publishing.'}
+            </span>
+          </Alert>
+        </>
+      )}
+
+      {!preview && !error && (
+        <Alert kind="info">
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <TriangleAlert size={14} aria-hidden="true" />
+            {fr
+              ? 'Aucun scraping : si le fournisseur refuse la requête, l’erreur exacte de son API est affichée ici.'
+              : 'No scraping: if the supplier rejects the request, its exact API error is shown here.'}
+          </span>
+        </Alert>
+      )}
+    </Modal>
+  );
+}

@@ -206,8 +206,14 @@ export function ProductPurchase({ product, locale }: { product: CatalogCard; loc
           />
           <button type="button" aria-label="+" disabled={effectiveMax !== null && quantity + multiple > effectiveMax} onClick={() => changeQuantity(quantity + multiple)}><Plus size={15} /></button>
         </div>
-        <button className="btn btn-primary btn-lg" onClick={handleAdd} disabled={busy || outOfStock}>
-          {outOfStock ? t('outOfStock') : busy ? t('adding') : added ? <><Check size={17} /> {t('added')}</> : t('addToCart')}
+        <button className="btn btn-primary btn-lg" onClick={handleAdd} disabled={busy || outOfStock} aria-busy={busy}>
+          {outOfStock
+            ? t('outOfStock')
+            : busy
+              ? <><span className="spinner" aria-hidden="true" /> {t('adding')}</>
+              : added
+                ? <><Check size={17} /> {t('added')}</>
+                : t('addToCart')}
         </button>
       </div>
       {effectiveMax !== null && effectiveMax <= 0 && !product.backorderAllowed && (

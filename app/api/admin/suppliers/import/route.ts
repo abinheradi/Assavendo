@@ -1,0 +1,125 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { getAdminContext } from '../../../../../lib/admin';
+import { createAdminClient } from '../../../../../lib/supabase/admin';
+import {
+  importSupplierProduct,
+  specsToText,
+  supplierConfigs,
+  SupplierImportError,
+  type ImportedProduct,
+} from '../../../../../lib/suppliers';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+export const maxDuration = 60;
+
+function slugify(value: string): string {
+  return value
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 70);
+}
+
+/**
+ * Supplier import endpoint.
+ *
+ * POST { url }                → returns the authoritative product record (preview).
+ * POST { url, createDraft:true } → stores it as a draft product so the operator can
+ *                                  review images, parameters and price before publishing.
+ */
+export async function POST(req: NextRequest) {
+  const ctx = await getAdminContext();
+  if (!ctx.user) return NextResponse.json({ error: 'Sign in required.' }, { status: 401 });
+  if (!ctx.isAdmin) return NextResponse.json({ error: 'Administrator access required.' }, { status: 403 });
+  if (!ctx.aal2) return NextResponse.json({ error: 'MFA verification required.', mfaRequired: true }, { status: 403 });
+
+  let body: Record<string, unknown>;
+  try {
+    body = (await req.json()) as Record<string, unknown>;
+  } catch {
+    return NextResponse.json({ error: 'Invalid request.' }, { status: 400 });
+  }
+
+  const url = typeof body.url === 'string' ? body.url : '';
+  const createDraft = body.createDraft === true;
+
+  let product: ImportedProduct;
+  try {
+    product = await importSupplierProduct(url);
+  } catch (error) {
+    if (error instanceof SupplierImportError) {
+      return NextResponse.json({ error: error.message, code: error.code, suppliers: supplierConfigs() }, { status: error.status });
+    }
+    const message = error instanceof Error ? error.message : 'Supplier import failed.';
+    return NextResponse.json({ error: message, code: 'supplier_import_failed', suppliers: supplierConfigs() }, { status: 502 });
+  }
+
+  if (!createDraft) {
+    return NextResponse.json({ product, suppliers: supplierConfigs(), description: specsToText(product, true) });
+  }
+
+  const sb = createAdminClient();
+  const baseSlug = slugify(product.title) || `${product.provider}-${product.externalId.toLowerCase()}`;
+  const supplierId = typeof body.supplierId === 'string' && /^[0-9a-f-]{36}$/i.test(body.supplierId) ? body.supplierId : null;
+
+  /* One draft per supplier reference: re-importing refreshes the same product. */
+  const { data: existing } = await sb
+    .from('products')
+    .select('id, slug')
+    .eq('metadata->>supplier_product_id', product.externalId)
+    .maybeSingle();
+
+  const row: Record<string, unknown> = {
+    slug: existing?.slug ?? baseSlug,
+    sku: product.variants[0]?.sku ?? `SUP-${product.externalId.slice(0, 24)}`,
+    title_en: product.title,
+    title_fr: product.title,
+    short_description_en: product.title.slice(0, 160),
+    short_description_fr: product.title.slice(0, 160),
+    description_en: `${product.description}\n\n${specsToText(product, false)}`.trim().slice(0, 20000),
+    description_fr: `${product.description}\n\n${specsToText(product, true)}`.trim().slice(0, 20000),
+    product_type: 'physical_dropship',
+    kind: 'physical',
+    status: 'draft',
+    visible: false,
+    b2b_only: false,
+    base_price_minor: product.priceMinor ?? 0,
+    base_currency: product.currency,
+    image_url: product.images[0] ?? null,
+    gallery: product.images.slice(1),
+    supplier_id: supplierId,
+    track_inventory: false,
+    min_order_quantity: product.moq ?? 1,
+    metadata: {
+      source: 'supplier_api',
+      supplier_provider: product.provider,
+      supplier_product_id: product.externalId,
+      supplier_source_url: product.sourceUrl,
+      supplier_specs: product.specs,
+      supplier_variants: product.variants,
+      supplier_shipping_days: product.shippingDays,
+      supplier_stock: product.stock,
+      supplier_imported_at: product.fetchedAt,
+    },
+    updated_at: new Date().toISOString(),
+  };
+
+  if (existing?.id) {
+    const { data, error } = await sb.from('products').update(row).eq('id', existing.id).select('id, slug').single();
+    if (error) return NextResponse.json({ error: 'Could not update the draft product.', code: 'draft_update_failed' }, { status: 500 });
+    return NextResponse.json({ product: data, imported: product, created: false });
+  }
+
+  const { data, error } = await sb.from('products').insert(row).select('id, slug').single();
+  if (error) {
+    const duplicate = error.code === '23505';
+    return NextResponse.json(
+      { error: duplicate ? 'A product with this slug or SKU already exists.' : 'Could not create the draft product.', code: duplicate ? 'duplicate' : 'draft_create_failed' },
+      { status: 400 },
+    );
+  }
+  return NextResponse.json({ product: data, imported: product, created: true }, { status: 201 });
+}

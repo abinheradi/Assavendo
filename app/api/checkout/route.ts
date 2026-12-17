@@ -15,9 +15,11 @@ import {
 import { currencyExponent } from '../../../lib/money';
 import { isUuid } from '../../../lib/commerce/store';
 import { LEGAL_VERSION } from '../../../lib/legal/meta';
+import { logCheckoutEvent } from '../../../lib/commerce/checkout-log';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+export const maxDuration = 60;
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
@@ -46,7 +48,30 @@ function toDisplayMinor(baseMinor: number, baseCurrency: string, displayCurrency
   return Math.round(baseMinor * appliedRate * 10 ** (currencyExponent(displayCurrency) - currencyExponent(baseCurrency)));
 }
 
+const CRASH_FR = 'Le paiement n’a pas pu démarrer. Aucun montant n’a été débité : réessayez dans un instant.';
+const CRASH_EN = 'Checkout could not start. You have not been charged: please try again in a moment.';
+
+/**
+ * Always answers JSON: an unexpected crash used to surface as an HTML platform
+ * error page, which the checkout screen reported as a vague “connection failed”.
+ */
 export async function POST(request: NextRequest) {
+  try {
+    return await handleCheckout(request);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'unknown error';
+    console.error('Checkout crashed', message);
+    await logCheckoutEvent({ stage: 'unhandled', ok: false, message, detail: { stack: error instanceof Error ? error.stack?.slice(0, 1200) : null } });
+    let locale = 'fr';
+    try {
+      const body = (await request.clone().json()) as Record<string, unknown>;
+      if (String(body?.locale ?? '') === 'en') locale = 'en';
+    } catch { /* keep the default */ }
+    return NextResponse.json({ error: locale === 'fr' ? CRASH_FR : CRASH_EN, code: 'checkout_crashed' }, { status: 500 });
+  }
+}
+
+async function handleCheckout(request: NextRequest) {
   const { token, fresh } = tokenFromRequest(request);
   const fail = (body: Record<string, unknown>, status: number) =>
     attachCartCookie(NextResponse.json(body, { status }), token, fresh);
@@ -98,7 +123,10 @@ export async function POST(request: NextRequest) {
     );
   }
   const stored = await getStoredQuote(quoteId);
-  if (!stored) return fail({ error: locale === 'fr' ? 'Devis introuvable.' : 'Quote not found.' }, 404);
+  if (!stored) {
+    await logCheckoutEvent({ stage: 'quote_missing', ok: false, quoteId, locale });
+    return fail({ error: locale === 'fr' ? 'Devis introuvable.' : 'Quote not found.' }, 404);
+  }
   const payload = stored.payload;
 
   // Shipping destination must be supplied and match the quoted country.
@@ -145,10 +173,12 @@ export async function POST(request: NextRequest) {
       );
     }
     console.error('Order creation failed', message);
+    await logCheckoutEvent({ stage: 'order_create', ok: false, quoteId, locale, message });
     return fail({ error: locale === 'fr' ? 'Impossible de créer la commande.' : 'Could not create the order.' }, 500);
   }
 
   if (!stripeConfigured) {
+    await logCheckoutEvent({ stage: 'stripe_config', ok: false, quoteId, orderId: order.orderId, locale, message: 'STRIPE_SECRET_KEY or APP_URL is missing' });
     await cancelPendingOrder(order.orderId, 'payment provider not configured', locale);
     return fail(
       {
@@ -263,13 +293,16 @@ export async function POST(request: NextRequest) {
     );
 
     await attachStripeSession(order.orderId, session.id);
+    await logCheckoutEvent({ stage: 'session_created', ok: true, quoteId, orderId: order.orderId, locale, detail: { session_id: session.id } });
     return attachCartCookie(
       NextResponse.json({ url: session.url, orderNumber: order.orderNumber, orderId: order.orderId }),
       token,
       fresh,
     );
   } catch (error) {
-    console.error('Checkout session creation failed', error instanceof Error ? error.message : 'unknown');
+    const detail = error instanceof Error ? error.message : String(error);
+    console.error('Checkout session creation failed', detail);
+    await logCheckoutEvent({ stage: 'session_create', ok: false, quoteId, orderId: order.orderId, locale, message: detail });
     await cancelPendingOrder(order.orderId, 'checkout session creation failed', locale).catch(() => undefined);
     return fail({ error: locale === 'fr' ? 'Le paiement sécurisé n’a pas pu démarrer. Réessayez.' : 'Secure checkout could not be started. Please try again.' }, 502);
   }
