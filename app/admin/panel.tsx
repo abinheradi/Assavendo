@@ -501,6 +501,20 @@ export default function AdminConsole() {
     return result.file as { bucket: string; path: string; size: number; mime: string };
   }, []);
 
+  const uploadMedia = useCallback(async (file: File, productId: string) => {
+    if (!supabase) throw new Error('Supabase browser client is not configured.');
+    const prepared = await fetch('/api/admin/media-upload', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ productId, filename: file.name, contentType: file.type, size: file.size }),
+    });
+    const payload = await prepared.json();
+    if (!prepared.ok) throw new Error(payload.error || 'Could not prepare media upload.');
+    const { error } = await supabase.storage.from(payload.bucket).uploadToSignedUrl(payload.path, payload.token, file, { contentType: payload.contentType, upsert: false });
+    if (error) throw new Error(error.message || 'Media upload failed.');
+    return { url: String(payload.publicUrl), path: String(payload.path), contentType: String(payload.contentType) };
+  }, [supabase]);
+
   const selectTab = useCallback((next: TabId) => {
     setTab(next);
     setDrawerOpen(false);
@@ -922,9 +936,10 @@ export default function AdminConsole() {
       reloadSettings,
       go: selectTab,
       uploadFile,
+      uploadMedia,
       signOut,
     };
-  }, [data, settings, api, toast, confirm, reload, reloadSettings, selectTab, uploadFile, signOut]);
+  }, [data, settings, api, toast, confirm, reload, reloadSettings, selectTab, uploadFile, uploadMedia, signOut]);
 
   /* ------------------------------------------------------------------ */
   /* Login / MFA                                                        */

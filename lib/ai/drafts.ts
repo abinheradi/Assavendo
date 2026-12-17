@@ -53,6 +53,19 @@ export interface DraftBuildContext {
   categoryMap: Map<string, string>;
   defaultCategoryId: string | null;
   campaignTag: string;
+  sourceListing?: {
+    title: string;
+    summary: string;
+    source_url: string | null;
+    image_url: string | null;
+    supplier_sku: string | null;
+    cost_price: number | null;
+    currency: string | null;
+    moq: number | null;
+    lead_time_days: number | null;
+    specs: string;
+    category_slug: string | null;
+  };
 }
 
 export interface DraftProductRow {
@@ -185,6 +198,12 @@ export function assembleDraftRow(
       draft: true,
       supplier_name: ctx.supplierName,
       supplier_sku: ctx.supplierSku,
+      ai_source_listing: ctx.sourceListing ? {
+        ...ctx.sourceListing,
+        verification_status: 'unverified_ai_research',
+        source_url: ctx.sourceListing.source_url && /^https?:\/\//i.test(ctx.sourceListing.source_url) ? ctx.sourceListing.source_url.slice(0, 2000) : null,
+        image_url: ctx.sourceListing.image_url && /^https?:\/\//i.test(ctx.sourceListing.image_url) ? ctx.sourceListing.image_url.slice(0, 2000) : null,
+      } : null,
       suggested_price: content.suggested_price,
       ai_created_at: new Date().toISOString(),
     },

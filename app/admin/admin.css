@@ -5,6 +5,9 @@
    ========================================================================== */
 
 .adm {
+  width: 100%;
+  max-width: none;
+  min-width: 0;
   --adm-bg: #f3f1ec;
   --adm-panel: #ffffff;
   --adm-panel-2: #faf9f6;
@@ -116,7 +119,7 @@
 /* App shell                                                                   */
 /* -------------------------------------------------------------------------- */
 
-.adm-app { display: grid; grid-template-columns: 248px minmax(0, 1fr); min-height: 100vh; }
+.adm-app { display: grid; grid-template-columns: 248px minmax(0, 1fr); width: 100%; min-width: 0; min-height: 100vh; }
 .adm-sidebar {
   position: sticky;
   top: 0;
@@ -553,7 +556,9 @@
   .adm-settings-nav button { white-space: nowrap; }
 }
 
-@media (max-width: 680px) {
+@media (max-width: 760px) {
+  .adm { width: 100%; background: var(--adm-bg); }
+  .adm-stats { grid-template-columns: minmax(0, 1fr); }
   .adm-content { padding: 20px 14px 80px; }
   .adm-topbar { padding: 0 12px; gap: 8px; }
   .adm-live { display: none; }

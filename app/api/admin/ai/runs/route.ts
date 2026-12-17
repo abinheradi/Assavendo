@@ -95,6 +95,26 @@ export async function POST(request: NextRequest) {
   }
 }
 
+export async function DELETE() {
+  const { c, r } = await guardAdmin();
+  if (r) return r;
+  try {
+    // Preserve queued/running/awaiting-agent jobs. Product drafts are separate records and are never deleted here.
+    const { data, error } = await c.supabase
+      .from('ai_runs')
+      .delete()
+      .in('status', ['succeeded', 'partial', 'failed', 'cancelled'])
+      .select('id');
+    if (error) {
+      console.error('AI run history delete failed', error.message);
+      return NextResponse.json({ error: 'Could not clear completed AI history.' }, { status: 500 });
+    }
+    return NextResponse.json({ deleted: data?.length ?? 0, activeRetained: true, draftsRetained: true });
+  } catch {
+    return NextResponse.json({ error: 'Could not clear completed AI history.' }, { status: 500 });
+  }
+}
+
 export async function PATCH(request: NextRequest) {
   const { c, r } = await guardAdmin();
   if (r) return r;
