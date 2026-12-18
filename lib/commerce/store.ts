@@ -58,7 +58,7 @@ export interface CatalogProduct extends ProductRow {
 }
 
 const PUBLISHED_SELECT =
-  'id,slug,sku,title_en,title_fr,description_en,description_fr,short_description_en,short_description_fr,product_type,kind,status,active,visible,b2b_only,category_id,base_price_minor,compare_at_price_minor,base_currency,unit_label,allow_fractional,min_order_quantity,order_multiple,max_order_quantity,pack_size,tier_mode,track_inventory,backorder_allowed,inventory_count,supplier_id,weight_grams,cost_price_minor,image_url,gallery,tags,tax_class,publish_at,unpublish_at,metadata,created_at,updated_at,categories(slug,name_en,name_fr)';
+  'id,slug,sku,title_en,title_fr,description_en,description_fr,short_description_en,short_description_fr,product_type,kind,status,active,visible,b2b_only,category_id,base_price_minor,compare_at_price_minor,base_currency,unit_label,allow_fractional,min_order_quantity,order_multiple,max_order_quantity,pack_size,tier_mode,track_inventory,backorder_allowed,inventory_count,supplier_id,weight_grams,cost_price_minor,image_url,gallery,video_urls,tags,tax_class,publish_at,unpublish_at,metadata,created_at,updated_at,categories(slug,name_en,name_fr)';
 
 /** Loads published products with active variants, quantity tiers and live availability. */
 async function loadPublishedCatalog(): Promise<CatalogProduct[]> {
@@ -99,7 +99,10 @@ async function loadPublishedCatalog(): Promise<CatalogProduct[]> {
     }
     return {
       ...p,
-      gallery: Array.isArray(p.gallery) ? p.gallery : [],
+      gallery: [
+        ...(Array.isArray(p.gallery) ? p.gallery : []),
+        ...(Array.isArray((p as unknown as { video_urls?: unknown }).video_urls) ? ((p as unknown as { video_urls: string[] }).video_urls) : []),
+      ].slice(0, 12),
       tags: Array.isArray(p.tags) ? p.tags : [],
       metadata: p.metadata ?? {},
       variants: variants.filter((v) => v.product_id === p.id),

@@ -19,6 +19,7 @@ import {
   uniqueSku,
   uniqueSlug,
 } from './drafts';
+import { enrichCandidateMedia } from './medias';
 import {
   buildAuditMessages,
   buildDraftMessages,
@@ -103,6 +104,7 @@ export interface EngineCopy {
   agentFinished: string;
   researchChat: string;
   researchDone: (n: number) => string;
+  mediaEnriched: (images: number, videos: number) => string;
   draftingSkipped: string;
   draftingFailedAll: string;
   draftingFallback: string;
@@ -151,6 +153,7 @@ const COPY: Record<RunLanguage, EngineCopy> = {
     agentFinished: 'Recherche Manus terminée',
     researchChat: 'Recherche via les fournisseurs de chat.',
     researchDone: (n) => `Recherche : ${n} produit(s) trouvé(s). Préparation des brouillons.`,
+    mediaEnriched: (images, videos) => `Médias de la fiche source : ${images} image(s) et ${videos} vidéo(s) enregistrée(s).`,
     draftingSkipped: 'Rédaction ignorée (mode brut) : les brouillons sont construits directement depuis la recherche.',
     draftingFailedAll: 'La rédaction a échoué sur tous les fournisseurs — contenu construit depuis la recherche.',
     draftingFallback: 'Aucun fournisseur n’a produit de texte exploitable — contenu construit depuis la recherche.',
@@ -197,6 +200,7 @@ const COPY: Record<RunLanguage, EngineCopy> = {
     agentFinished: 'Manus research finished',
     researchChat: 'Research through chat providers.',
     researchDone: (n) => `Research produced ${n} candidate(s). Preparing drafts.`,
+    mediaEnriched: (images, videos) => `Source listing media: ${images} image(s) and ${videos} video(s) collected.`,
     draftingSkipped: 'Drafting skipped (raw mode): drafts are built straight from the research.',
     draftingFailedAll: 'Drafting failed on every provider — content built from the research.',
     draftingFallback: 'No provider produced usable copy — content built from the research.',
@@ -382,14 +386,35 @@ async function recordAttempt(ctx: RunContext, attempt: RouterAttempt, entry: Tra
 
 async function loadSupplierProfile(supabase: SupabaseClient, supplierId: string | null): Promise<SupplierProfile | null> {
   if (!supplierId) return null;
-  const { data } = await supabase.from('suppliers').select('id,name,shipping_regions,sla_days,contact_email').eq('id', supplierId).maybeSingle();
+  const { data } = await supabase
+    .from('suppliers')
+    .select('id,name,shipping_regions,sla_days,contact_email,adapter,currency,default_margin_percent,default_moq,default_pack_size,warehouse_country,handling_days')
+    .eq('id', supplierId)
+    .maybeSingle();
   if (!data) return null;
-  const row = data as Record<string, unknown>;
+  return toSupplierProfile(data as Record<string, unknown>);
+}
+
+/** Numeric or null, tolerating Postgres numeric strings. */
+function numOrNull(value: unknown): number | null {
+  if (value === null || value === undefined || value === '') return null;
+  const n = Number(value);
+  return Number.isFinite(n) ? n : null;
+}
+
+function toSupplierProfile(row: Record<string, unknown>): SupplierProfile {
   return {
     id: String(row.id),
     name: String(row.name ?? 'Supplier'),
     regions: Array.isArray(row.shipping_regions) ? (row.shipping_regions as unknown[]).filter((x): x is string => typeof x === 'string') : [],
-    sla_days: row.sla_days === null || row.sla_days === undefined ? null : Number(row.sla_days),
+    sla_days: numOrNull(row.sla_days),
+    adapter: typeof row.adapter === 'string' ? row.adapter : null,
+    currency: typeof row.currency === 'string' ? row.currency : null,
+    default_margin_percent: numOrNull(row.default_margin_percent),
+    default_moq: numOrNull(row.default_moq),
+    default_pack_size: numOrNull(row.default_pack_size),
+    warehouse_country: typeof row.warehouse_country === 'string' ? row.warehouse_country : null,
+    handling_days: numOrNull(row.handling_days),
   };
 }
 
@@ -397,12 +422,7 @@ async function loadOtherSuppliers(supabase: SupabaseClient, excludeId: string | 
   const { data } = await supabase.from('suppliers').select('id,name,shipping_regions,sla_days,status').in('status', ['active', 'pending']).limit(30);
   return ((data ?? []) as Array<Record<string, unknown>>)
     .filter((s) => s.id !== excludeId)
-    .map((s) => ({
-      id: String(s.id),
-      name: String(s.name ?? 'Supplier'),
-      regions: Array.isArray(s.shipping_regions) ? (s.shipping_regions as unknown[]).filter((x): x is string => typeof x === 'string') : [],
-      sla_days: s.sla_days === null || s.sla_days === undefined ? null : Number(s.sla_days),
-    }));
+    .map(toSupplierProfile);
 }
 
 async function loadCategories(supabase: SupabaseClient): Promise<CategoryOption[]> {
@@ -457,6 +477,19 @@ async function failRun(ctx: RunContext, message: string): Promise<void> {
 /* -------------------------------------------------------------------------- */
 /* Stage 1 — research                                                         */
 /* -------------------------------------------------------------------------- */
+
+/** Reads each source page once so every image and video it shows reaches the draft. */
+async function enrichCandidatesMedia(ctx: RunContext, candidates: ResearchCandidate[]): Promise<ResearchCandidate[]> {
+  const targets = candidates.filter((c) => c.source_url && /^https?:\/\//i.test(c.source_url)).slice(0, 5);
+  if (!targets.length) return candidates;
+  const enriched = await Promise.all(targets.map((c) => enrichCandidateMedia(c)));
+  const byUrl = new Map(enriched.map((c) => [c.source_url, c]));
+  const merged = candidates.map((c) => byUrl.get(c.source_url) ?? c);
+  const images = merged.reduce((sum, c) => sum + (c.image_urls?.length ?? 0), 0);
+  const videos = merged.reduce((sum, c) => sum + (c.video_urls?.length ?? 0), 0);
+  addLog(ctx, 'info', ctx.copy.mediaEnriched(images, videos));
+  return merged;
+}
 
 interface ResearchInputs {
   supplier: SupplierProfile | null;
@@ -629,7 +662,10 @@ async function pollAgent(ctx: RunContext): Promise<'continue' | 'done' | 'error'
       await failRun(ctx, ctx.copy.agentNoCandidates);
       return 'error';
     }
-    const merged = dedupeCandidates(run.candidates ?? [], parsed.candidates).slice(0, ctx.options.count);
+    const merged = await enrichCandidatesMedia(
+      ctx,
+      dedupeCandidates(run.candidates ?? [], parsed.candidates).slice(0, ctx.options.count),
+    );
     addLog(ctx, 'info', `${ctx.copy.agentFinished}: ${merged.length} ${ctx.options.language === 'fr' ? 'produit(s)' : 'candidate(s)'}.`);
     setCurrent(ctx, 'research', null, null);
     await saveRun(ctx, {
@@ -944,6 +980,8 @@ async function draftAndCreateProducts(
       image_url: draft.image_url ?? candidate.image_url ?? null,
       /* Every image the source page displayed (main image excluded — it is image_url). */
       gallery: (candidate.image_urls ?? []).filter((u) => typeof u === 'string' && /^https?:\/\/\S+$/i.test(u)),
+      /* Every video the source page displayed (mp4/webm). */
+      video_urls: (candidate.video_urls ?? []).filter((u) => typeof u === 'string' && /^https?:\/\/\S+$/i.test(u)),
       suggested_price: draft.suggested_price,
     };
     let row = assembleDraftRow(
@@ -965,6 +1003,7 @@ async function draftAndCreateProducts(
           source_url: candidate.source_url,
           image_url: candidate.image_url,
           image_urls: candidate.image_urls ?? [],
+          video_urls: candidate.video_urls ?? [],
           supplier_sku: candidate.supplier_sku,
           cost_price: candidate.cost_price,
           currency: candidate.currency,
@@ -972,6 +1011,12 @@ async function draftAndCreateProducts(
           lead_time_days: candidate.lead_time_days,
           specs: candidate.specs,
           category_slug: candidate.category_slug,
+        },
+        supplierDefaults: {
+          moq: inputs.supplier?.default_moq ?? null,
+          packSize: inputs.supplier?.default_pack_size ?? null,
+          processingDays: inputs.supplier?.handling_days ?? inputs.supplier?.sla_days ?? null,
+          warehouseCountry: inputs.supplier?.warehouse_country ?? null,
         },
       },
       slug,
@@ -1013,18 +1058,38 @@ async function draftAndCreateProducts(
 }
 
 /** Simple deterministic QA flags shown in the run log (not blocking the draft creation). */
-function qualityReport(row: { base_price_minor: number; cost_price_minor: number | null; title_en: string; title_fr: string; description_fr: string; tags: string[]; image_url: string | null }): string[] {
+function qualityReport(row: {
+  base_price_minor: number;
+  cost_price_minor: number | null;
+  title_en: string;
+  title_fr: string;
+  description_en: string;
+  description_fr: string;
+  tags: string[];
+  image_url: string | null;
+  gallery: string[];
+  weight_grams: number | null;
+}): string[] {
   const issues: string[] = [];
   if (row.base_price_minor <= 0) issues.push('Prix manquant (coût et prix suggéré absents).');
   if (row.cost_price_minor !== null && row.base_price_minor > 0 && row.base_price_minor <= row.cost_price_minor) issues.push('Prix inférieur ou égal au coût.');
   if (row.title_fr && row.title_fr === row.title_en) issues.push('Titre français identique à l’anglais.');
   if (!row.tags.length) issues.push('Aucune étiquette.');
   if (!row.image_url) issues.push('Aucune image.');
-  if (row.description_fr && row.description_fr.length < 40) issues.push('Description française très courte.');
+  /* Empty copy used to slip through: `row.description_fr` is falsy for '' and the check was skipped. */
+  if (!row.description_en.trim()) issues.push('Description anglaise vide.');
+  else if (row.description_en.trim().length < 240) issues.push('Description anglaise très courte.');
+  if (!row.description_fr.trim()) issues.push('Description française vide.');
+  else if (row.description_fr.trim().length < 240) issues.push('Description française très courte.');
+  if (!row.gallery.length) issues.push('Galerie vide (une seule image importée).');
+  if (row.weight_grams === null) issues.push('Poids manquant (paramètre fournisseur non lu).');
   return issues;
 }
 
-async function runDraftingStage(ctx: RunContext, inputs: ResearchInputs, defaultMargin: number, deadlineAt?: number): Promise<{ done: boolean }> {
+async function runDraftingStage(ctx: RunContext, inputs: ResearchInputs, storeDefaultMargin: number, deadlineAt?: number): Promise<{ done: boolean }> {
+  /* Per-source margin wins over the store default (multi-supplier settings). */
+  const supplierMargin = inputs.supplier?.default_margin_percent;
+  const defaultMargin = supplierMargin !== null && supplierMargin !== undefined && supplierMargin > 0 ? supplierMargin : storeDefaultMargin;
   if (!ctx.run.candidates?.length) {
     await failRun(ctx, ctx.copy.noCandidates);
     return { done: true };
@@ -1191,6 +1256,7 @@ async function driveClaimed(ctx: RunContext, deadlineAt?: number): Promise<Drive
       return finish(true);
     }
     addLog(ctx, 'info', ctx.copy.researchDone(candidates.length));
+    candidates = await enrichCandidatesMedia(ctx, candidates);
     setCurrent(ctx, 'research', null, null);
     await saveRun(ctx, {
       status: 'running',

@@ -38,6 +38,32 @@ export async function PATCH(req: NextRequest) {
       if (!PAYMENT_STATUSES.includes(b.paymentStatus)) return NextResponse.json({ error: 'Invalid payment status.' }, { status: 400 });
       changes.payment_status = b.paymentStatus;
     }
+    /* An order cannot be shipped/delivered while the supplier hand-off is still pending:
+       that produced "delivered + fulfilled" orders whose fulfilment job never left pending. */
+    const claimsDelivery = changes.status === 'delivered' || changes.status === 'shipped' || changes.fulfillment_status === 'fulfilled';
+    if (claimsDelivery) {
+      const { data: jobs } = await supabase
+        .from('fulfillment_jobs')
+        .select('id,status,tracking_number')
+        .eq('order_id', id);
+      const rows = (jobs ?? []) as Array<{ status: string; tracking_number: string | null }>;
+      const shipped = rows.filter((j) => ['shipped', 'delivered'].includes(j.status));
+      const tracked = rows.filter((j) => j.tracking_number && j.tracking_number.trim());
+      if (rows.length && !shipped.length && !tracked.length) {
+        return NextResponse.json(
+          {
+            error:
+              'Impossible : la transmission fournisseur est encore « en attente » et aucun numéro de suivi n’est enregistré. '
+              + 'Renseignez le suivi (onglet Expédition) ou marquez le job comme expédié avant de valider la livraison.',
+            fulfillmentBlocked: true,
+          },
+          { status: 409 },
+        );
+      }
+      if (!rows.length && !current.payment_status.startsWith('paid')) {
+        return NextResponse.json({ error: 'An unpaid order cannot be marked as shipped or delivered.' }, { status: 409 });
+      }
+    }
     if (typeof b.notes === 'string') changes.notes = b.notes.slice(0, 4000);
     if (!Object.keys(changes).length) return NextResponse.json({ error: 'Nothing to update.' }, { status: 400 });
     changes.updated_at = new Date().toISOString();

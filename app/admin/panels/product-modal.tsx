@@ -10,6 +10,7 @@ import {
 } from '../types';
 import { Alert, Btn, fmtDate, Modal, Switch, toLocalInput } from '../ui';
 import { useAdmin } from '../context';
+import { productQualityIssues } from '../../../lib/commerce/product-quality';
 
 export interface ProductForm {
   id: string;
@@ -41,6 +42,18 @@ export interface ProductForm {
   backorder_allowed: boolean;
   allow_fractional: boolean;
   weight_grams: string;
+  length_mm: string;
+  width_mm: string;
+  height_mm: string;
+  hs_code: string;
+  barcode: string;
+  origin_country: string;
+  condition: string;
+  warranty_months: string;
+  processing_days: string;
+  video_urls: string;
+  supplier_sku: string;
+  supplier_url: string;
   tax_class: string;
   tags: string;
   gallery: string;
@@ -62,7 +75,9 @@ export function blankProduct(currency: string): ProductForm {
     visible: true, b2b_only: false, category_id: '', supplier_id: '', base_price: '', compare_at_price: '',
     base_currency: currency || 'USD', unit_label: 'unit', min_order_quantity: '1', order_multiple: '1',
     max_order_quantity: '', pack_size: '1', inventory_count: '', track_inventory: false, backorder_allowed: false,
-    allow_fractional: false, weight_grams: '', tax_class: 'standard', tags: '', gallery: '', image_url: '',
+    allow_fractional: false, weight_grams: '', length_mm: '', width_mm: '', height_mm: '', hs_code: '', barcode: '',
+    origin_country: '', condition: 'new', warranty_months: '', processing_days: '', video_urls: '', supplier_sku: '',
+    supplier_url: '', tax_class: 'standard', tags: '', gallery: '', image_url: '',
     publish_at: '', unpublish_at: '', cost_price: '', pricing_mode: 'manual', margin_percent: '', tier_mode: 'all_units', ai_source_listing: null,
   };
 }
@@ -100,6 +115,18 @@ export function productToForm(p: ProductRow | Row): ProductForm {
     backorder_allowed: p.backorder_allowed === true,
     allow_fractional: (p as Row).allow_fractional === true,
     weight_grams: p.weight_grams != null ? String(p.weight_grams) : '',
+    length_mm: (p as Row).length_mm != null ? String((p as Row).length_mm) : '',
+    width_mm: (p as Row).width_mm != null ? String((p as Row).width_mm) : '',
+    height_mm: (p as Row).height_mm != null ? String((p as Row).height_mm) : '',
+    hs_code: ((p as Row).hs_code as string) || '',
+    barcode: ((p as Row).barcode as string) || '',
+    origin_country: ((p as Row).origin_country as string) || '',
+    condition: ((p as Row).condition as string) || 'new',
+    warranty_months: (p as Row).warranty_months != null ? String((p as Row).warranty_months) : '',
+    processing_days: (p as Row).processing_days != null ? String((p as Row).processing_days) : '',
+    video_urls: Array.isArray((p as Row).video_urls) ? ((p as Row).video_urls as string[]).join('\n') : '',
+    supplier_sku: ((p as Row).supplier_sku as string) || '',
+    supplier_url: ((p as Row).supplier_url as string) || '',
     tax_class: p.tax_class || 'standard',
     tags: Array.isArray(p.tags) ? p.tags.join(', ') : '',
     gallery: Array.isArray(p.gallery) ? p.gallery.join('\n') : '',
@@ -183,6 +210,24 @@ export function ProductModal({
     if (Number.isFinite(endsAt) && endsAt <= now) reasons.push(fr ? 'sa date de retrait est dépassée' : 'its withdrawal date has passed');
     return reasons;
   }, [form.status, form.visible, form.b2b_only, form.publish_at, form.unpublish_at, fr, lang]);
+
+  /* Completeness checklist shared with the server-side publication gate. */
+  const qualityIssues = useMemo(() => productQualityIssues({
+    product_type: form.product_type,
+    title_en: form.title_en,
+    title_fr: form.title_fr,
+    description_en: form.description_en,
+    description_fr: form.description_fr,
+    image_url: form.image_url,
+    gallery: form.gallery.split(/\r?\n/).map((x) => x.trim()).filter(Boolean),
+    weight_grams: form.weight_grams === '' ? null : Number(form.weight_grams),
+    length_mm: form.length_mm === '' ? null : Number(form.length_mm),
+    width_mm: form.width_mm === '' ? null : Number(form.width_mm),
+    height_mm: form.height_mm === '' ? null : Number(form.height_mm),
+    min_order_quantity: form.min_order_quantity === '' ? null : Number(form.min_order_quantity),
+  }), [form.product_type, form.title_en, form.title_fr, form.description_en, form.description_fr, form.image_url, form.gallery, form.weight_grams, form.length_mm, form.width_mm, form.height_mm, form.min_order_quantity]);
+  const blockingIssues = qualityIssues.filter((i) => i.blocking);
+  const advisoryIssues = qualityIssues.filter((i) => !i.blocking);
 
   /* Categories listed as a tree (family → category → subcategory) so the
      select shows where each one sits before it is picked. */
@@ -318,6 +363,22 @@ export function ProductModal({
                 </select>
                 {isPhysical && !form.supplier_id && <span className="hint">{fr ? 'Requis avant de pouvoir publier un produit physique.' : 'Required before a physical product can be published.'}</span>}
               </div>
+              {qualityIssues.length > 0 && (
+                <div className="field span-2">
+                  <Alert kind={blockingIssues.length ? 'warn' : 'info'}>
+                    <strong>
+                      {blockingIssues.length
+                        ? (fr ? `Fiche incomplète — publication bloquée (${blockingIssues.length})` : `Incomplete listing — publication blocked (${blockingIssues.length})`)
+                        : (fr ? 'Points à compléter pour une fiche parfaite' : 'Points to complete for a perfect listing')}
+                    </strong>
+                    <ul style={{ margin: '6px 0 0 18px', padding: 0 }}>
+                      {[...blockingIssues, ...advisoryIssues].map((issue) => (
+                        <li key={`${issue.field}-${issue.fr}`}>{fr ? issue.fr : issue.en}</li>
+                      ))}
+                    </ul>
+                  </Alert>
+                </div>
+              )}
               <div className="field span-2">
                 <label htmlFor="pm-short-en">{fr ? 'Description courte — Anglais' : 'Short description — English'}</label>
                 <input id="pm-short-en" className="input" maxLength={300} value={form.short_description_en} onChange={(e) => set({ short_description_en: e.target.value })} />
@@ -452,10 +513,44 @@ export function ProductModal({
                 <input id="pm-pack" className="input" type="number" min="1" step="1" value={form.pack_size} onChange={(e) => set({ pack_size: e.target.value })} />
               </div>
               {isPhysical && (
-                <div className="field">
-                  <label htmlFor="pm-weight">{fr ? 'Poids (grammes)' : 'Weight (grams)'}</label>
-                  <input id="pm-weight" className="input" type="number" min="0" step="1" value={form.weight_grams} onChange={(e) => set({ weight_grams: e.target.value })} />
-                </div>
+                <>
+                  <div className="field">
+                    <label htmlFor="pm-weight">{fr ? 'Poids (grammes)' : 'Weight (grams)'}</label>
+                    <input id="pm-weight" className="input" type="number" min="0" step="1" value={form.weight_grams} onChange={(e) => set({ weight_grams: e.target.value })} />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="pm-length">{fr ? 'Longueur (mm)' : 'Length (mm)'}</label>
+                    <input id="pm-length" className="input" type="number" min="1" step="1" value={form.length_mm} onChange={(e) => set({ length_mm: e.target.value })} />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="pm-width">{fr ? 'Largeur (mm)' : 'Width (mm)'}</label>
+                    <input id="pm-width" className="input" type="number" min="1" step="1" value={form.width_mm} onChange={(e) => set({ width_mm: e.target.value })} />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="pm-height">{fr ? 'Hauteur (mm)' : 'Height (mm)'}</label>
+                    <input id="pm-height" className="input" type="number" min="1" step="1" value={form.height_mm} onChange={(e) => set({ height_mm: e.target.value })} />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="pm-warranty">{fr ? 'Garantie (mois)' : 'Warranty (months)'}</label>
+                    <input id="pm-warranty" className="input" type="number" min="0" max="240" step="1" value={form.warranty_months} onChange={(e) => set({ warranty_months: e.target.value })} />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="pm-processing">{fr ? 'Délai de préparation (jours)' : 'Processing time (days)'}</label>
+                    <input id="pm-processing" className="input" type="number" min="0" max="365" step="1" value={form.processing_days} onChange={(e) => set({ processing_days: e.target.value })} />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="pm-origin">{fr ? 'Pays d’origine (ISO)' : 'Country of origin (ISO)'}</label>
+                    <input id="pm-origin" className="input" maxLength={2} placeholder="CN" value={form.origin_country} onChange={(e) => set({ origin_country: e.target.value.toUpperCase() })} />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="pm-condition">{fr ? 'État' : 'Condition'}</label>
+                    <select id="pm-condition" className="select" value={form.condition} onChange={(e) => set({ condition: e.target.value })}>
+                      <option value="new">{fr ? 'Neuf' : 'New'}</option>
+                      <option value="refurbished">{fr ? 'Reconditionné' : 'Refurbished'}</option>
+                      <option value="used">{fr ? 'Occasion' : 'Used'}</option>
+                    </select>
+                  </div>
+                </>
               )}
               <div className="field">
                 <label htmlFor="pm-inventory">{fr ? 'Stock (articles physiques)' : 'Inventory (physical items)'}</label>
@@ -533,6 +628,27 @@ export function ProductModal({
                 <label htmlFor="pm-gallery">{fr ? 'URLs des médias de galerie (images ou vidéos, une par ligne)' : 'Gallery media URLs (images or videos, one per line)'}</label>
                 <textarea id="pm-gallery" className="textarea" rows={3} placeholder={'https://…\nhttps://…'} value={form.gallery} onChange={(e) => set({ gallery: e.target.value })} />
                 <span className="hint">{fr ? 'Jusqu’à 8 médias (images et vidéos MP4/WebM). Affichés dans la galerie du produit.' : 'Up to 8 items (images and MP4/WebM videos). Shown in the product gallery.'}</span>
+              </div>
+              <div className="field span-2">
+                <label htmlFor="pm-videos">{fr ? 'Vidéos produit (une URL MP4/WebM par ligne)' : 'Product videos (one MP4/WebM URL per line)'}</label>
+                <textarea id="pm-videos" className="textarea" rows={2} placeholder={'https://…/demo.mp4'} value={form.video_urls} onChange={(e) => set({ video_urls: e.target.value })} />
+                <span className="hint">{fr ? 'Jusqu’à 4 vidéos, affichées dans la galerie.' : 'Up to 4 videos, shown in the product gallery.'}</span>
+              </div>
+              <div className="field">
+                <label htmlFor="pm-hs">{fr ? 'Code SH (douane)' : 'HS code (customs)'}</label>
+                <input id="pm-hs" className="input" maxLength={12} value={form.hs_code} onChange={(e) => set({ hs_code: e.target.value })} />
+              </div>
+              <div className="field">
+                <label htmlFor="pm-barcode">{fr ? 'Code-barres (EAN/UPC)' : 'Barcode (EAN/UPC)'}</label>
+                <input id="pm-barcode" className="input" maxLength={14} value={form.barcode} onChange={(e) => set({ barcode: e.target.value })} />
+              </div>
+              <div className="field">
+                <label htmlFor="pm-supplier-sku">{fr ? 'SKU fournisseur' : 'Supplier SKU'}</label>
+                <input id="pm-supplier-sku" className="input" maxLength={60} value={form.supplier_sku} onChange={(e) => set({ supplier_sku: e.target.value })} />
+              </div>
+              <div className="field">
+                <label htmlFor="pm-supplier-url">{fr ? 'Page source du fournisseur' : 'Supplier source page'}</label>
+                <input id="pm-supplier-url" className="input" type="url" value={form.supplier_url} onChange={(e) => set({ supplier_url: e.target.value })} />
               </div>
               <div className="field span-2">
                 <label htmlFor="pm-tags">{fr ? 'Tags (séparés par des virgules)' : 'Tags (comma-separated)'}</label>
