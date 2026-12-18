@@ -106,7 +106,7 @@ export async function GET(request: NextRequest, context: { params: Promise<{ tok
         ? 'Notre service de fichiers ne répond pas pour le moment. Réessayez dans une minute : votre accès n’a pas été consommé.'
         : 'Our file service is not answering right now. Try again in a minute: your access was not consumed.', 502);
   }
-  const result = data as { ok: boolean; reason?: string; bucket?: string; path?: string; title?: string };
+  const result = data as { ok: boolean; reason?: string; bucket?: string; path?: string; title?: string; size?: number; mime?: string | null };
   if (!result.ok) {
     const messages: Record<string, { fr: string; en: string }> = {
       not_found: { fr: 'Lien de téléchargement introuvable.', en: 'Download link not found.' },
@@ -142,14 +142,22 @@ export async function GET(request: NextRequest, context: { params: Promise<{ tok
     return problemPage(locale, locale === 'fr' ? msg.fr : msg.en, locale === 'fr' ? text.fr : text.en, result.reason === 'not_found' ? 404 : 410);
   }
 
-  /* The buyer must receive a file, never a page: ask storage for an attachment with a readable
-     name. Some storage deployments reject the custom name, so the plain signed URL is the
-     fallback — a working download without a pretty name beats no download at all. */
+  /* Delivery, in order of preference:
+
+     1. Stream the file through this endpoint when it fits the platform response limit. Same
+        origin, `Content-Disposition: attachment`, readable name: it downloads identically in
+        Chrome, Firefox and Safari, on desktop and on phones, which a cross-origin redirect to
+        `application/zip` does not.
+     2. Otherwise hand out a plain signed URL. Storage answers 500 when the signed link carries a
+        custom file name, so the plain link is the one that actually works. */
   const path = result.path ?? '';
+  const bucket = result.bucket ?? 'product-files';
   if (!path) {
+    await logFailure(sb, token, 'no_storage_path', `bucket=${bucket}`, ipHash, userAgent);
     return problemPage(locale, locale === 'fr' ? 'Fichier momentanément indisponible' : 'File temporarily unavailable',
       locale === 'fr' ? 'Ce fichier n’a plus d’emplacement de stockage. Écrivez-nous, nous le rétablissons.' : 'This file no longer has a storage location. Write to us and we restore it.', 502);
   }
+
   const extension = /\.[a-z0-9]{1,8}$/i.exec(path)?.[0] ?? '';
   const baseName = (result.title || 'fichier')
     .normalize('NFKD')
@@ -157,31 +165,42 @@ export async function GET(request: NextRequest, context: { params: Promise<{ tok
     .replace(/[^A-Za-z0-9._-]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 80) || 'fichier';
-  const bucket = result.bucket ?? 'product-files';
+  const fileName = `${baseName}${extension}`;
+  const MAX_STREAM_BYTES = 4 * 1024 * 1024;
+  const size = typeof result.size === 'number' ? result.size : null;
+
+  if (size !== null && size <= MAX_STREAM_BYTES) {
+    try {
+      const { data: file, error } = await sb.storage.from(bucket).download(path);
+      if (file && !error) {
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        return new NextResponse(bytes, {
+          status: 200,
+          headers: {
+            'Content-Type': result.mime || file.type || 'application/octet-stream',
+            'Content-Length': String(bytes.byteLength),
+            'Content-Disposition': `attachment; filename="${fileName}"`,
+            'Cache-Control': 'no-store, must-revalidate',
+            'X-Content-Type-Options': 'nosniff',
+            'Referrer-Policy': 'no-referrer',
+          },
+        });
+      }
+      if (error) await logFailure(sb, token, 'stream_failed', error.message, ipHash, userAgent);
+    } catch (error) {
+      await logFailure(sb, token, 'stream_threw', error instanceof Error ? error.message : String(error), ipHash, userAgent);
+    }
+  }
 
   let signedUrl: string | null = null;
   try {
-    const withName = await sb.storage.from(bucket).createSignedUrl(path, 60, { download: `${baseName}${extension}` });
-    signedUrl = withName.data?.signedUrl ?? null;
-    if (withName.error) {
-      await logFailure(sb, token, 'sign_named_failed', withName.error.message, ipHash, userAgent);
-    }
+    const signed = await sb.storage.from(bucket).createSignedUrl(path, 60);
+    signedUrl = signed.data?.signedUrl ?? null;
+    if (signed.error) await logFailure(sb, token, 'sign_failed', signed.error.message, ipHash, userAgent);
   } catch (error) {
-    await logFailure(sb, token, 'sign_named_threw', error instanceof Error ? error.message : String(error), ipHash, userAgent);
+    await logFailure(sb, token, 'sign_threw', error instanceof Error ? error.message : String(error), ipHash, userAgent);
   }
   if (!signedUrl) {
-    try {
-      const plain = await sb.storage.from(bucket).createSignedUrl(path, 60);
-      signedUrl = plain.data?.signedUrl ?? null;
-      if (plain.error) {
-        await logFailure(sb, token, 'sign_plain_failed', plain.error.message, ipHash, userAgent);
-      }
-    } catch (error) {
-      await logFailure(sb, token, 'sign_plain_threw', error instanceof Error ? error.message : String(error), ipHash, userAgent);
-    }
-  }
-  if (!signedUrl) {
-    await logFailure(sb, token, 'sign_failed', `path=${path} bucket=${bucket}`, ipHash, userAgent);
     return problemPage(locale, locale === 'fr' ? 'Fichier momentanément indisponible' : 'File temporarily unavailable',
       locale === 'fr' ? 'Réessayez dans une minute, ou écrivez-nous si le problème persiste.' : 'Try again in a minute, or write to us if it persists.', 502);
   }
