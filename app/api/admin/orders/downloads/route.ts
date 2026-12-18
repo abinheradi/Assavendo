@@ -69,7 +69,7 @@ export async function POST(req: NextRequest) {
     locale,
     orderUrl: `${appUrl}/${locale}/account`,
     downloads: grants.map((grant) => ({
-      url: downloadUrl(grant.id, locale),
+      url: downloadUrl(grant.token, locale),
       title: grant.title,
       expiresAt: grant.expiresAt,
       maxDownloads: grant.maxDownloads,

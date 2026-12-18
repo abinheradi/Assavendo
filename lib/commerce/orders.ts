@@ -372,7 +372,7 @@ export async function markOrderPaid(orderId: string, details: PaidSessionDetails
     for (const grant of delivery.grants) {
       if (grant.revokedAt) continue;
       downloadLinks.push({
-        token: grant.id,
+        token: grant.token,
         title: grant.title,
         expiresAt: grant.expiresAt,
         maxDownloads: grant.maxDownloads,

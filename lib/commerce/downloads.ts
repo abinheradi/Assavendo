@@ -15,6 +15,8 @@ import { isDigitalType, type ProductType } from './types';
 
 export interface DownloadGrant {
   id: string;
+  /** The capability that goes into links: `download_grants.token`, never the row id. */
+  token: string;
   title: string;
   expiresAt: string | null;
   maxDownloads: number | null;
@@ -25,6 +27,7 @@ export interface DownloadGrant {
 
 interface GrantRow {
   id: string;
+  token: string;
   title: string | null;
   expires_at: string | null;
   max_downloads: number | null;
@@ -36,6 +39,7 @@ interface GrantRow {
 function toGrant(row: GrantRow): DownloadGrant {
   return {
     id: row.id,
+    token: row.token,
     title: row.title ?? '',
     expiresAt: row.expires_at,
     maxDownloads: row.max_downloads,
@@ -84,7 +88,7 @@ export async function ensureDownloadGrants(orderId: string): Promise<{
   const existing = async () => {
     const { data } = await sb
       .from('download_grants')
-      .select('id, title, expires_at, max_downloads, download_count, revoked_at, order_item_id')
+      .select('id, token, title, expires_at, max_downloads, download_count, revoked_at, order_item_id')
       .eq('order_id', orderId)
       .order('created_at');
     return ((data ?? []) as GrantRow[]).map(toGrant);
