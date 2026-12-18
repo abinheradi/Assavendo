@@ -103,7 +103,7 @@ async function loadPublishedCatalog(): Promise<CatalogProduct[]> {
       gallery: [
         ...(Array.isArray(p.gallery) ? p.gallery : []),
         ...(Array.isArray((p as unknown as { video_urls?: unknown }).video_urls) ? ((p as unknown as { video_urls: string[] }).video_urls) : []),
-      ].slice(0, 12),
+      ].slice(0, 20),
       tags: Array.isArray(p.tags) ? p.tags : [],
       metadata: p.metadata ?? {},
       variants: variants.filter((v) => v.product_id === p.id),

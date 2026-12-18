@@ -17,6 +17,7 @@ export interface ImportedProduct {
   title: string;
   description: string;
   images: string[];
+  videos: string[];
   priceMinor: number | null;
   currency: string;
   moq: number | null;
@@ -61,6 +62,38 @@ export function cleanImage(url: unknown): string | null {
   return trimmed.replace(/_\d+x\d+(?=\.(?:jpg|jpeg|png|webp))/i, '');
 }
 
+const VIDEO_URL = /https?:\/\/[^\s"'<>\\]+\.(?:mp4|webm|mov|m4v)(?:\?[^\s"'<>\\]*)?/gi;
+
+/**
+ * Supplier payloads bury their videos in different shapes (`videoList`, `ae_video_dtos`,
+ * description HTML…). Walking the whole response and keeping every playable URL is the only
+ * reliable way to stop losing them, which is why imported products used to arrive without video.
+ */
+export function extractVideos(payload: unknown, max = 6): string[] {
+  const found: string[] = [];
+  const walk = (node: unknown, depth: number) => {
+    if (depth > 8 || found.length >= max) return;
+    if (typeof node === 'string') {
+      const clean = node.replace(/\\\//g, '/').replace(/&amp;/g, '&');
+      for (const match of clean.match(VIDEO_URL) ?? []) {
+        const url = match.trim();
+        if (!found.includes(url)) found.push(url);
+        if (found.length >= max) return;
+      }
+      return;
+    }
+    if (Array.isArray(node)) {
+      for (const item of node) walk(item, depth + 1);
+      return;
+    }
+    if (node && typeof node === 'object') {
+      for (const value of Object.values(node as Record<string, unknown>)) walk(value, depth + 1);
+    }
+  };
+  walk(payload, 0);
+  return found.slice(0, max);
+}
+
 export function dedupeImages(list: Array<string | null>): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
@@ -69,5 +102,5 @@ export function dedupeImages(list: Array<string | null>): string[] {
     seen.add(item);
     out.push(item);
   }
-  return out.slice(0, 12);
+  return out.slice(0, 20);
 }

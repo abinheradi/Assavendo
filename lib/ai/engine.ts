@@ -23,6 +23,7 @@ import {
   uniqueSlug,
 } from './drafts';
 import { enrichCandidateMedia } from './medias';
+import { importSupplierProduct } from '../suppliers';
 import { extractPriceTiers } from './specs';
 import {
   buildAuditMessages,
@@ -514,7 +515,24 @@ async function enrichCandidatesMedia(ctx: RunContext, candidates: ResearchCandid
   if (!targets.length) return candidates;
   const enriched = await Promise.all(targets.map((c) => enrichCandidateMedia(c)));
   const byUrl = new Map(enriched.map((c) => [c.source_url, c]));
-  const merged = candidates.map((c) => byUrl.get(c.source_url) ?? c);
+  const scraped = candidates.map((c) => byUrl.get(c.source_url) ?? c);
+
+  /* A supplier page hides most of its gallery behind scripts; the supplier API knows the whole
+     record. When the scrape came back thin, the API fills in the missing photos and videos. */
+  const merged = await Promise.all(scraped.map(async (c) => {
+    const source = c.source_url ?? '';
+    if (!/cjdropshipping\.|aliexpress\./i.test(source)) return c;
+    if ((c.image_urls?.length ?? 0) >= 10 && (c.video_urls?.length ?? 0) > 0) return c;
+    try {
+      const record = await importSupplierProduct(source);
+      const images = Array.from(new Set([...(c.image_urls ?? []), ...record.images])).slice(0, 20);
+      const videos = Array.from(new Set([...(c.video_urls ?? []), ...record.videos])).slice(0, 6);
+      return { ...c, image_url: c.image_url ?? record.images[0] ?? null, image_urls: images, video_urls: videos };
+    } catch {
+      return c;
+    }
+  }));
+
   const images = merged.reduce((sum, c) => sum + (c.image_urls?.length ?? 0), 0);
   const videos = merged.reduce((sum, c) => sum + (c.video_urls?.length ?? 0), 0);
   addLog(ctx, 'info', ctx.copy.mediaEnriched(images, videos));

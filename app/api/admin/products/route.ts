@@ -104,7 +104,7 @@ function applyAdvanced(target: Record<string, unknown>, source: Record<string, u
     target.tags = tags;
   }
   if (has(source, 'gallery')) {
-    const gallery = cleanUrlList(source.gallery, 8);
+    const gallery = cleanUrlList(source.gallery, 20);
     if (!gallery) return 'Gallery must be a list of image URLs.';
     target.gallery = gallery;
   }
