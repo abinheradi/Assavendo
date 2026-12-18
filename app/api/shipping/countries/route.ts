@@ -26,7 +26,7 @@ export async function GET() {
       .sort();
     return NextResponse.json(
       { countries, worldwide, configured: true },
-      { headers: { 'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600' } },
+      { headers: { 'Cache-Control': 'public, s-maxage=60, stale-while-revalidate=300' } },
     );
   } catch {
     return NextResponse.json({ error: 'Shipping destinations are unavailable.' }, { status: 502 });
