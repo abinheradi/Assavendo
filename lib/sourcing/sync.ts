@@ -117,7 +117,7 @@ export async function syncSupplier(supabase: SupabaseClient, supplierId: string)
 
   let records: Awaited<ReturnType<typeof fetchFeed>>;
   try {
-    records = await fetchFeed(supplier.feed_url);
+    records = await fetchFeed(supplier.feed_url, 12_000);
   } catch (error) {
     result.errors.push(`Feed download failed: ${errorText(error)}`);
     return result;

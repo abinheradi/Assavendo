@@ -77,7 +77,7 @@ Le worker est `lib/sourcing/sync.ts`, appelé par deux chemins :
 
 | Chemin | Déclenchement |
 | --- | --- |
-| `GET /api/cron/suppliers` | Vercel Cron horaire (`0 * * * *`, `CRON_SECRET`), 2 fournisseurs par passage, les plus anciens d'abord |
+| `GET /api/cron/suppliers` | Vercel Cron **quotidien** (`0 5 * * *`, `CRON_SECRET`) — le plan Hobby refuse les crons infra-journaliers ; jusqu'à 8 fournisseurs par passage dans un budget de 40 s |
 | `POST /api/admin/suppliers/sync` | Bouton **Synchroniser** de l'onglet Fournisseurs (admin + MFA) |
 
 Sont synchronisés les fournisseurs `sync_enabled = true` dont `feed_url` est renseignée et dont

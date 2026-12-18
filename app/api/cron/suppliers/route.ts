@@ -6,8 +6,9 @@ import { syncSupplier, type SyncResult } from '../../../../lib/sourcing/sync';
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
-/** Suppliers processed per invocation (each feed download is bounded to 20 s). */
-const MAX_PER_RUN = 2;
+/** Hard ceilings: the function must answer before the platform timeout. */
+const MAX_PER_RUN = 8;
+const TIME_BUDGET_MS = 40_000;
 
 function authorized(request: NextRequest): boolean {
   const secret = process.env.CRON_SECRET;
@@ -20,7 +21,8 @@ function authorized(request: NextRequest): boolean {
 }
 
 /**
- * Scheduled supplier synchronisation (Vercel Cron, hourly).
+ * Scheduled supplier synchronisation (Vercel Cron, daily — the Hobby plan rejects
+ * sub-daily schedules, so the per-supplier interval is used to decide who is due).
  * Only suppliers with `sync_enabled = true` and a due interval are processed, oldest first,
  * so a large supplier list spreads over several invocations instead of timing out.
  */
@@ -55,7 +57,9 @@ export async function GET(request: NextRequest) {
       .slice(0, MAX_PER_RUN);
 
     const results: SyncResult[] = [];
-    for (const supplier of due) {
+    const started = Date.now();
+    for (const supplier of due.slice(0, MAX_PER_RUN)) {
+      if (Date.now() - started > TIME_BUDGET_MS) break;
       results.push(await syncSupplier(supabase, supplier.id));
     }
 
