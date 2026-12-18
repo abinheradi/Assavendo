@@ -1,6 +1,7 @@
 /* Prompt builders, JSON schemas and tolerant result normalisers for AI runs. */
 
 import { asNumber, asString, asStringList, asUrl } from './json';
+import { describeCountries } from '../commerce/regions';
 import type { ChatMessage } from './adapters';
 import type { DraftItem, ResearchCandidate } from './types';
 
@@ -46,7 +47,7 @@ const RESEARCH_JSON_SHAPE =
 
 function supplierBlock(s: SupplierProfile): string {
   const parts = [`- ${s.name}`];
-  if (s.regions.length) parts.push(`ships to: ${s.regions.join(', ')}`);
+  if (s.regions.length) parts.push(`ships to: ${describeCountries(s.regions, 'en', 12)}`);
   if (s.sla_days !== null && s.sla_days !== undefined) parts.push(`fulfilment SLA: ${s.sla_days} days`);
   if (s.website) parts.push(`website/catalogue: ${s.website}`);
   if (s.warehouse_country) parts.push(`ships from: ${s.warehouse_country}`);

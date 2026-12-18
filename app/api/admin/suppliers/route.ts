@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAdminContext } from '../../../../lib/admin';
 import { MAPPABLE_FIELDS } from '../../../../lib/ai/specs';
+import { normalizeCountryCodes } from '../../../../lib/commerce/regions';
 
 export const dynamic = 'force-dynamic';
 
@@ -73,10 +74,8 @@ function buildSettings(b: Record<string, unknown>): { row?: Record<string, unkno
     row.status = status;
   }
   if (b.shipping_regions !== undefined) {
-    const regions = Array.isArray(b.shipping_regions)
-      ? b.shipping_regions.filter((x): x is string => typeof x === 'string').map((x) => x.trim().toUpperCase()).filter((x) => /^[A-Z]{2}$|^ALL$/.test(x)).slice(0, 100)
-      : [];
-    row.shipping_regions = regions;
+    /* "ALL" (or MONDE / WORLD) means the supplier ships everywhere. */
+    row.shipping_regions = normalizeCountryCodes(b.shipping_regions as string[] | string | null).slice(0, 100);
   }
   if (b.sla_days !== undefined) {
     const sla = nullNumber(b.sla_days, 0, 365, true);

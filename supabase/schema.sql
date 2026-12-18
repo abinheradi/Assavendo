@@ -32,7 +32,9 @@ create table public.suppliers (
 alter table public.products add constraint products_supplier_fk foreign key(supplier_id) references public.suppliers(id) on delete set null;
 create table public.shipping_zones (
  id uuid primary key default gen_random_uuid(), supplier_id uuid not null references public.suppliers(id) on delete cascade,
- name text not null check (char_length(name) between 2 and 120), country_codes text[] not null check (cardinality(country_codes) between 1 and 100),
+ name text not null check (char_length(name) between 2 and 120),
+ -- 'ALL' = worldwide (every destination, including countries added later); otherwise ISO alpha-2 codes.
+ country_codes text[] not null check (cardinality(country_codes) between 1 and 100),
  amount_minor bigint not null check (amount_minor >= 0), base_currency char(3) not null default 'USD' check (base_currency ~ '^[A-Z]{3}$'),
  min_delivery_days int not null default 3 check (min_delivery_days between 0 and 365), max_delivery_days int not null default 10 check (max_delivery_days between min_delivery_days and 365),
  active boolean not null default false, created_at timestamptz not null default now(), updated_at timestamptz not null default now()

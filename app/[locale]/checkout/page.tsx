@@ -7,7 +7,7 @@ import { ArrowLeft, ArrowRight, Clock, Lock, ShieldCheck, TriangleAlert } from '
 import { useStore } from '../../../components/shop/store-provider';
 import { createTranslator, isLocale, issueMessage, type Locale } from '../../../lib/i18n';
 import { formatMinor, formatCountdown, countryName } from '../../../lib/format';
-import { SHOP_COUNTRIES } from '../../../lib/commerce/options';
+import { useDestinationCountries } from '../../../components/shop/use-destinations';
 
 interface QuoteState {
   id: string;
@@ -92,6 +92,7 @@ export default function CheckoutPage() {
   const pathname = usePathname();
   const locale: Locale = isLocale(pathname?.split('/')[1]) ? (pathname.split('/')[1] as Locale) : store.locale;
   const t = createTranslator(locale);
+  const destinations = useDestinationCountries(locale);
   const fr = locale === 'fr';
   const [email, setEmail] = useState('');
   const [name, setName] = useState('');
@@ -371,7 +372,7 @@ export default function CheckoutPage() {
                     }}
                   >
                     <option value="">—</option>
-                    {SHOP_COUNTRIES.map((code) => <option key={code} value={code}>{countryName(code, locale)}</option>)}
+                    {destinations.map((code) => <option key={code} value={code}>{countryName(code, locale)}</option>)}
                   </select>
                 </div>
                 <div className="field span-2">
@@ -401,7 +402,7 @@ export default function CheckoutPage() {
                     <label htmlFor="bi-country">{fr ? 'Pays' : 'Country'} *</label>
                     <select id="bi-country" className="select" value={billing.country} onChange={(e) => setBilling({ ...billing, country: e.target.value })}>
                       <option value="">—</option>
-                      {SHOP_COUNTRIES.map((code) => <option key={code} value={code}>{countryName(code, locale)}</option>)}
+                      {destinations.map((code) => <option key={code} value={code}>{countryName(code, locale)}</option>)}
                     </select>
                   </div>
                 </div>

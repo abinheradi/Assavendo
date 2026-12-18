@@ -211,7 +211,8 @@ export function SupplierModal({
             </div>
             <div className="field">
               <label htmlFor="sm-regions">{fr ? 'Régions de livraison (ISO)' : 'Shipping regions (ISO)'}</label>
-              <input id="sm-regions" className="input" placeholder="TZ, KE, UG" value={form.shipping_regions} onChange={(e) => set({ shipping_regions: e.target.value })} />
+              <input id="sm-regions" className="input" placeholder={fr ? 'TZ, KE, UG — ou ALL' : 'TZ, KE, UG — or ALL'} value={form.shipping_regions} onChange={(e) => set({ shipping_regions: e.target.value })} />
+              <span className="hint">{fr ? 'Écrivez ALL pour « tous les pays ».' : 'Type ALL for “all countries”.'}</span>
               <span className="hint">{fr ? 'Codes pays séparés par des virgules.' : 'Comma-separated country codes.'}</span>
             </div>
           </div>
