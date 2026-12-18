@@ -195,13 +195,17 @@ export interface AttributeRow {
  */
 export function attributeRows(specs: unknown, attributes: CategoryAttribute[], locale: Locale): AttributeRow[] {
   const bag = cleanSpecs(specs);
+  /* Supplier feeds spell keys their own way (« Net weight », « net_weight »): the match ignores
+     case and separators so a known characteristic keeps its translated label. */
+  const keyOf = (key: string) => key.toLowerCase().replace(/[\s_.-]+/g, '');
+  const byKey = new Map(Object.entries(bag).map(([key, value]) => [keyOf(key), { key, value }]));
   const rows: AttributeRow[] = [];
   const used = new Set<string>();
   for (const attribute of attributes) {
-    const value = bag[attribute.key];
-    if (!value) continue;
-    used.add(attribute.key);
-    rows.push({ key: attribute.key, label: locale === 'fr' ? attribute.fr : attribute.en, value });
+    const hit = byKey.get(keyOf(attribute.key));
+    if (!hit) continue;
+    used.add(hit.key);
+    rows.push({ key: hit.key, label: locale === 'fr' ? attribute.fr : attribute.en, value: hit.value });
   }
   for (const [key, value] of Object.entries(bag)) {
     if (used.has(key)) continue;
