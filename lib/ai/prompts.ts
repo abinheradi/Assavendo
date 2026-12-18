@@ -205,7 +205,8 @@ export function buildDraftMessages(
     'Rules:',
     '- title_en and title_fr: at most 90 characters, natural and commercial, no keyword stuffing, no ALL CAPS.',
     '- short_description_en / short_description_fr: one sentence, at most 160 characters.',
-    '- description_en / description_fr: 90 to 160 words in a neutral professional tone, structured in 2-3 short paragraphs separated by a blank line. No HTML, no markdown.',
+    '- description_en / description_fr: 60 to 100 words in a neutral professional tone, 2 short paragraphs separated by a blank line. No HTML, no markdown.',
+    '- title_fr must be a real French title: never copy title_en, never leave both identical.',
     '- Never invent certifications, warranties, brand claims or measurements that are not in the candidate.',
     '- tags: 3 to 5 lowercase keywords, ASCII only, single words or joined with hyphens.',
     '- sku: short uppercase code (letters, digits, hyphens) or null. unit_label: "unit", "piece", "pack", "license" or "hour".',
@@ -213,6 +214,7 @@ export function buildDraftMessages(
     '- category_slug must be one of the provided slugs or null.',
     '- Keep the exact same order and 1-based "index" as the candidates.',
     '- French copy uses proper French typography (apostrophes, accents). Do not translate brand names.',
+    '- Keep the reply compact: the whole JSON must fit in the response budget, so favour short sentences over long ones.',
     '- Reply with ONE JSON object and nothing else (no markdown, no commentary, no code fence):',
     '{"drafts": [{"index": 1, "title_en": "", "title_fr": "", "short_description_en": "", "short_description_fr": "", "description_en": "", "description_fr": "", "tags": [""], "sku": null, "unit_label": "unit", "category_slug": null, "suggested_price": null, "image_url": null}]}',
   ].join('\n');
