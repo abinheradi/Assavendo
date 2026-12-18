@@ -116,13 +116,42 @@ export function SupplierImportModal({
           <input
             id="sup-url"
             className="input"
-            placeholder="https://www.aliexpress.com/item/1005006xxxxx.html"
+            placeholder="https://www.aliexpress.com/item/1005006xxxxx.html  ·  https://www.cjdropshipping.com/product/x.html?pid=CJABCDE-1234567890"
             value={url}
             onChange={(e) => { setUrl(e.target.value); setPreview(null); }}
             autoComplete="off"
           />
         </div>
         <span className="hint">{fr ? 'AliExpress et CJ Dropshipping sont pris en charge via leurs API officielles (aucun scraping).' : 'AliExpress and CJ Dropshipping are supported through their official APIs (no scraping).'}</span>
+      </div>
+
+      <div style={{ border: '1px solid var(--adm-line)', borderRadius: 10, padding: '12px 14px', margin: '4px 0 4px', background: 'var(--adm-bg-2, #faf8f4)' }}>
+        <strong style={{ display: 'block', marginBottom: 8, fontSize: 13 }}>
+          {fr ? 'Où trouver ce lien ?' : 'Where do I find this link?'}
+        </strong>
+        <div style={{ fontSize: 13, lineHeight: 1.55 }}>
+          <p style={{ margin: '0 0 8px' }}>
+            <strong>CJ Dropshipping</strong> — {fr
+              ? 'connectez-vous sur cjdropshipping.com, ouvrez le produit (catalogue « Dropshipping » ou « Mes produits ») : l’identifiant est dans l’adresse de la fiche, après « ?pid= ».'
+              : 'sign in on cjdropshipping.com, open the product (Dropshipping catalogue or “My products”): the id is in the page address, after “?pid=”.'}
+            <br />
+            <code style={{ fontSize: 12 }}>…product/1234567.html?pid=CJABCDE-1234567890</code>
+            {' '}{fr ? 'ou simplement' : 'or just'} <code style={{ fontSize: 12 }}>CJABCDE-1234567890</code>
+          </p>
+          <p style={{ margin: '0 0 8px' }}>
+            <strong>AliExpress</strong> — {fr
+              ? 'ouvrez la page du produit et copiez l’adresse : le numéro de l’article suit « /item/ ».'
+              : 'open the product page and copy the address: the item number follows “/item/”.'}
+            <br />
+            <code style={{ fontSize: 12 }}>https://www.aliexpress.com/item/1005006123456789.html</code>
+            {' '}{fr ? 'ou simplement' : 'or just'} <code style={{ fontSize: 12 }}>1005006123456789</code>
+          </p>
+          <p style={{ margin: 0, color: 'var(--adm-ink-3)' }}>
+            {fr
+              ? 'Rien n’est deviné : le titre, les photos, le prix, les variantes et le MOQ sont relus depuis la fiche officielle du fournisseur au moment de l’import.'
+              : 'Nothing is guessed: title, photos, price, variants and MOQ are read from the supplier’s official record at import time.'}
+          </p>
+        </div>
       </div>
 
       <div className="field">

@@ -53,11 +53,25 @@ export async function GET(request: NextRequest, context: { params: Promise<{ tok
   const ipHash = createHash('sha256').update(ip).digest('hex').slice(0, 32);
   const userAgent = request.headers.get('user-agent') ?? '';
 
-  const { data, error } = await sb.rpc('av_consume_download', {
-    p_token: token,
-    p_ip_hash: ipHash,
-    p_user_agent: userAgent.slice(0, 300),
-  });
+  const consume = (value: string) =>
+    sb.rpc('av_consume_download', {
+      p_token: value,
+      p_ip_hash: ipHash,
+      p_user_agent: userAgent.slice(0, 300),
+    });
+
+  let { data, error } = await consume(token);
+
+  /* Compatibility: e-mails sent before the link was built from `download_grants.token` carried
+     the row id. Both are random UUIDs already sent to that buyer, so accepting the id as an
+     alias repairs those messages instead of leaving the customer with a dead link. */
+  if (!error && data && (data as { ok?: boolean; reason?: string }).ok === false
+      && (data as { reason?: string }).reason === 'not_found') {
+    const { data: legacy } = await sb.from('download_grants').select('token').eq('id', token).maybeSingle();
+    const legacyToken = (legacy as { token?: string } | null)?.token;
+    if (legacyToken) ({ data, error } = await consume(legacyToken));
+  }
+
   if (error || !data) {
     return problemPage(locale, locale === 'fr' ? 'Téléchargement momentanément indisponible' : 'Download temporarily unavailable',
       locale === 'fr'

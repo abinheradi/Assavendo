@@ -74,7 +74,14 @@ export async function importFromCj(url: string, timeoutMs = 20_000): Promise<Imp
     );
   }
   const pid = cjProductId(url);
-  if (!pid) throw new SupplierImportError('Lien CJ Dropshipping invalide : identifiant produit (pid) introuvable.', 'cj_bad_link');
+  if (!pid) {
+    throw new SupplierImportError(
+      'Identifiant produit CJ introuvable dans ce lien. Dans votre compte CJ Dropshipping, ouvrez la fiche produit : '
+      + 'l’identifiant est dans l’adresse, après « ?pid= », sous la forme CJ1234567-1234567890. '
+      + 'Collez l’adresse complète, ou seulement cet identifiant.',
+      'cj_bad_link',
+    );
+  }
 
   const token = await accessToken(timeoutMs);
   const controller = new AbortController();
