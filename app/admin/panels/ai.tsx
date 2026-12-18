@@ -1075,10 +1075,10 @@ export function AiPanel({ lang, onOpenProducts }: { lang: AdminLang; onOpenProdu
                             <td>
                               <div className="adm-row-actions">
                                 <button type="button" className="adm-link-btn" onClick={() => { void loadRunDetail(run.id); }}>{uiText('runDetail')}</button>
-                                {run.status === 'awaiting_agent' && (
+                                {ACTIVE_STATUSES.includes(run.status) && (
                                   <button type="button" className="adm-link-btn" disabled={pollingRunId === run.id} onClick={() => void pollRun(run)}>
                                     {pollingRunId === run.id ? <Loader2 size={13} className="spin" aria-hidden="true" /> : <RefreshCcw size={13} aria-hidden="true" />}
-                                    {uiText('pollNow')}
+                                    {run.status === 'awaiting_agent' ? uiText('pollNow') : uiText('runResume')}
                                   </button>
                                 )}
                                 {live && (
@@ -1313,9 +1313,9 @@ export function AiPanel({ lang, onOpenProducts }: { lang: AdminLang; onOpenProdu
                     </button>
                   )}
                 </div>
-                {detailRun.status === 'awaiting_agent' && (
+                {ACTIVE_STATUSES.includes(detailRun.status) && (
                   <Btn variant="primary" icon={<RefreshCcw size={14} aria-hidden="true" />} loading={pollingRunId === detailRun.id} onClick={() => void pollRun(detailRun)}>
-                    {uiText('pollNow')}
+                    {detailRun.status === 'awaiting_agent' ? uiText('pollNow') : uiText('runResume')}
                   </Btn>
                 )}
                 {ACTIVE_STATUSES.includes(detailRun.status) && (

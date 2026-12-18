@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { after, NextRequest, NextResponse } from 'next/server';
 import { badRequest, guardAdmin, UUID_RE } from '../../../../../lib/ai/guard';
 import { createRun, driveRun, normalizeOptions, PRODUCT_TYPE_OPTIONS } from '../../../../../lib/ai/engine';
 import type { AiRunRow } from '../../../../../lib/ai/types';
@@ -87,6 +87,18 @@ export async function POST(request: NextRequest) {
     const { data: fresh } = await c.supabase.from('ai_runs').select('*').eq('id', created.id).maybeSingle();
     if (!fresh) return NextResponse.json({ error: 'Run created but could not be loaded.' }, { status: 500 });
     const run = trimRun(fresh as AiRunRow, true);
+    /* Keep working after the response: an autonomous agent step takes minutes and
+       the run used to stop dead as soon as the browser stopped polling. */
+    const finished = 'skipped' in driven ? false : driven.done;
+    if (!finished) {
+      after(async () => {
+        try {
+          await driveRun(c.supabase, created.id, { deadlineAt: Date.now() + 45_000 });
+        } catch {
+          // the failure is recorded on the run itself
+        }
+      });
+    }
     if ('skipped' in driven) return NextResponse.json({ run, done: false, pending: true }, { status: 201 });
     return NextResponse.json({ run, done: driven.done, pending: !driven.done }, { status: 201 });
   } catch (error) {
@@ -143,6 +155,15 @@ export async function PATCH(request: NextRequest) {
       const driven = await driveRun(c.supabase, id, { deadlineAt: Date.now() + 45_000 });
       const { data: fresh } = await c.supabase.from('ai_runs').select('*').eq('id', id).maybeSingle();
       const run = trimRun((fresh ?? row) as AiRunRow, true);
+      if (!('skipped' in driven) && !driven.done) {
+        after(async () => {
+          try {
+            await driveRun(c.supabase, id, { deadlineAt: Date.now() + 45_000 });
+          } catch {
+            // the failure is recorded on the run itself
+          }
+        });
+      }
       if ('skipped' in driven) {
         return NextResponse.json({ run, done: false, pending: !['succeeded', 'partial', 'failed', 'cancelled'].includes(run.status), busy: true });
       }
