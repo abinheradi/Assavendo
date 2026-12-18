@@ -113,3 +113,42 @@ image_url: image_link
 
 Les flux mélangent grammes et kilos. `mapRecord()` normalise : `0.294`, `1,2 kg` et `294` donnent
 respectivement 294 g, 1200 g et 294 g.
+
+## 9. Adaptation au vocabulaire de chaque source
+
+Un même paramètre ne s'appelle pas pareil partout : *net weight* / *Poids net* / *Gewicht* /
+*Peso netto* ; *Dimension* / *Size* / *Abmessungen* / *Afmetingen*. L'import lit désormais la
+fiche avec **les mots de la source**, pas seulement avec un dictionnaire fixe.
+
+### Côté fournisseur — `suppliers.parameter_mapping`
+
+Réglable dans l'onglet Fournisseurs, champ *Vocabulaire des paramètres de cette source* :
+
+```
+weight_grams: Peso netto | Gewicht
+dimensions: Abmessungen | Size
+origin_country: Herkunftsland | Country of origin
+warranty_months: Garanzia
+moq: Quantità minima
+pack_size: Taglia pacco
+hs_code: Codice doganale
+barcode: EAN
+```
+
+Les libellés déclarés passent **avant** le vocabulaire intégré (FR/EN/DE/NL/IT/ES), qui reste
+le repli. Vérifié : sans mapping, une fiche italienne perdait poids, garantie, MOQ, lot et code
+douanier ; avec mapping, les huit champs sont lus.
+
+Champs reconnus : `weight_grams`, `dimensions`, `origin_country`, `warranty_months`, `moq`,
+`pack_size`, `hs_code`, `barcode` (constante `MAPPABLE_FIELDS` dans `lib/ai/specs.ts`).
+
+### Côté produit — paramètres conservés et complétables
+
+L'onglet **Logistique** de la fiche produit affiche désormais les *Paramètres du fournisseur*
+(`products.specs`, un « nom : valeur » par ligne) : tous les paramètres de la source sont
+conservés, quel que soit le fournisseur, et restent modifiables. Le bouton **Remplir les
+champs vides** relit ce texte et complète poids, dimensions, origine, garantie, HS, code-barres,
+MOQ et conditionnement — sans jamais écraser une valeur déjà saisie.
+
+C'est ce même extracteur qui alimente l'import IA (`assembleDraftRow`), donc un produit importé
+arrive avec ses paramètres déjà répartis entre les champs canoniques **et** le texte d'origine.

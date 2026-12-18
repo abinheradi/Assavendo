@@ -128,8 +128,58 @@ export function countryToIso2(name: string | null | undefined): string | null {
   return null;
 }
 
-/** Parses the supplier parameter block (and the summary) into structured values. */
-export function extractSpecs(specs: string | null | undefined, summary?: string | null): ExtractedSpecs {
+/** Canonical fields that can be re-labelled per source. */
+export const MAPPABLE_FIELDS = [
+  'weight_grams',
+  'dimensions',
+  'origin_country',
+  'warranty_months',
+  'moq',
+  'pack_size',
+  'hs_code',
+  'barcode',
+] as const;
+
+export type ParameterMapping = Record<string, string[] | string>;
+
+const BUILTIN_LABELS: Record<(typeof MAPPABLE_FIELDS)[number], string> = {
+  weight_grams: 'net\\s*weight|netto\\s*gewicht|weight|poids(?:\\s*net)?|gewicht|peso|重量',
+  dimensions: 'dimension(?:s)?|size|abmessungen|ma(?:ß|ss)e|afmetingen|dimensi[oó]n',
+  origin_country: 'land\\s*van\\s*herkomst|country\\s*of\\s*origin|origin|pays\\s*d[’\']origine|provenance|herkunftsland|原产地|产地',
+  warranty_months: 'garantie|warranty|guarantee|garantía',
+  moq: 'moq|minimum\\s*order(?:\\s*quantity)?|min\\.?\\s*order|commande\\s*minimum|quantité\\s*minimale',
+  pack_size: 'pack\\s*of|lot\\s*de|paquet\\s*de|set\\s*of|pack\\s*size',
+  hs_code: 'hs\\s*code|customs\\s*code|code\\s*sh|taric',
+  barcode: 'ean|upc|gtin|barcode|code[-\\s]?barre',
+};
+
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * Alternation of labels for one canonical field: the source-specific labels configured on the
+ * supplier come first, then the built-in FR/EN/DE/NL vocabulary.
+ */
+export function labelPattern(field: (typeof MAPPABLE_FIELDS)[number], mapping?: ParameterMapping): string {
+  const raw = mapping?.[field];
+  const custom = (Array.isArray(raw) ? raw : typeof raw === 'string' ? raw.split('|') : [])
+    .map((label) => String(label ?? '').trim())
+    .filter((label) => label.length >= 2 && label.length <= 60)
+    .slice(0, 12)
+    .map((label) => escapeRegex(label).replace(/\s+/g, '\\s*'));
+  return [...custom, BUILTIN_LABELS[field]].join('|');
+}
+
+/**
+ * Parses the supplier parameter block (and the summary) into structured values.
+ * `mapping` adapts the reading to the vocabulary of one source (see suppliers.parameter_mapping).
+ */
+export function extractSpecs(
+  specs: string | null | undefined,
+  summary?: string | null,
+  mapping?: ParameterMapping,
+): ExtractedSpecs {
   const source = `${specs ?? ''}\n${summary ?? ''}`.replace(/\\\*/g, ' x ').replace(/\\/g, ' ');
   if (!source.trim()) return { ...EMPTY, attributes: {} };
   const text = source.replace(/\u00a0/g, ' ');
@@ -146,9 +196,10 @@ export function extractSpecs(specs: string | null | undefined, summary?: string 
   }
 
   /* ---- Weight ---- */
+  const weightLabels = labelPattern('weight_grams', mapping);
   const weight = firstNumber([
-    /(?:net\s*weight|netto\s*gewicht|weight|poids(?:\s*net)?|gewicht|peso|重量|重量（g）)\s*[:：]?\s*([\d.,]+)\s*(kg|kgs|g|gr|grams?|grammes?|mg|oz|lbs?|pounds?)\b/i,
-    /([\d.,]+)\s*(kg|kgs|g|gr|grams?|grammes?|oz|lbs?|pounds?)\b[^\n]{0,24}?(?:net\s*weight|poids|weight)\b/i,
+    new RegExp(`(?:${weightLabels})\\s*[:：]?\\s*([\\d.,]+)\\s*(kg|kgs|g|gr|grams?|grammes?|mg|oz|lbs?|pounds?)\\b`, 'i'),
+    new RegExp(`([\\d.,]+)\\s*(kg|kgs|g|gr|grams?|grammes?|oz|lbs?|pounds?)\\b[^\\n]{0,24}?(?:${weightLabels})\\b`, 'i'),
   ], text);
   let weightGrams: number | null = null;
   if (weight) {
@@ -162,9 +213,14 @@ export function extractSpecs(specs: string | null | undefined, summary?: string 
 
   /* ---- Dimensions ---- */
   let dims: [number, number, number] | null = null;
-  const dimMatch = text.match(
-    /([\d.,]+)\s*(?:x|×|\*|by)\s*([\d.,]+)\s*(?:x|×|\*|by)\s*([\d.,]+)\s*(mm|cm|m|in|inch|inches|″|")?\b/i,
+  const dimensionLabels = labelPattern('dimensions', mapping);
+  const dimensionPattern = new RegExp(
+    `([\\d.,]+)\\s*(?:x|×|\\*|by)\\s*([\\d.,]+)\\s*(?:x|×|\\*|by)\\s*([\\d.,]+)\\s*(mm|cm|m|in|inch|inches|″|")?\\b`,
+    'i',
   );
+  /* A labelled line wins over a bare "12x8x6cm" found elsewhere in the text. */
+  const labelledDimensions = new RegExp(`(?:${dimensionLabels})\\s*[:：]?\\s*([^\\n]{4,60})`, 'i').exec(text);
+  const dimMatch = (labelledDimensions ? dimensionPattern.exec(labelledDimensions[1]) : null) ?? dimensionPattern.exec(text);
   if (dimMatch) {
     const unit = (dimMatch[4] ?? 'mm').toLowerCase();
     const factor = DIMENSION_UNIT_TO_MM[unit] ?? 1;
@@ -178,16 +234,15 @@ export function extractSpecs(specs: string | null | undefined, summary?: string 
   }
 
   /* ---- Origin ---- */
-  const originMatch = text.match(
-    /(?:land\s*van\s*herkomst|country\s*of\s*origin|origin|pays\s*d['’]origine|provenance|herkunftsland|原产地|产地)\s*[:：]?\s*([^\n;,]{2,60})/i,
-  );
+  const originMatch = new RegExp(`(?:${labelPattern('origin_country', mapping)})\\s*[:：]?\\s*([^\\n;,]{2,60})`, 'i').exec(text);
   const originCountry = countryToIso2(originMatch?.[1] ?? null);
 
   /* ---- Warranty ---- */
   let warrantyMonths: number | null = null;
-  const warrantyMatch = text.match(
-    /(?:garantie|warranty|guarantee|garantía)\b[^\n\d]{0,30}(\d{1,2})\s*[- ]?\s*(an|ans|année|années|year|years|jaar|jahre|mois|month|months)?/i,
-  );
+  const warrantyMatch = new RegExp(
+    `(?:${labelPattern('warranty_months', mapping)})\\b[^\\n\\d]{0,30}(\\d{1,2})\\s*[- ]?\\s*(an|ans|année|années|year|years|jaar|jahre|mois|month|months)?`,
+    'i',
+  ).exec(text);
   if (warrantyMatch) {
     const amount = toNumber(warrantyMatch[1]);
     const unit = (warrantyMatch[2] ?? '').toLowerCase();
@@ -198,21 +253,19 @@ export function extractSpecs(specs: string | null | undefined, summary?: string 
   }
 
   /* ---- MOQ / pack ---- */
-  const moqMatch = text.match(
-    /(?:moq|minimum\s*order\s*(?:quantity)?|min\.?\s*order|commande\s*minimum|quantité\s*minimale)\s*[:：]?\s*([\d.,]+)/i,
-  );
+  const moqMatch = new RegExp(`(?:${labelPattern('moq', mapping)})\\s*[:：]?\\s*([\\d.,]+)`, 'i').exec(text);
   const moqValue = toNumber(moqMatch?.[1] ?? '');
   const moq = moqValue !== null && moqValue >= 1 && moqValue <= 100_000 ? Math.floor(moqValue) : null;
 
-  const packMatch = text.match(/(?:pack\s*of|lot\s*de|paquet\s*de|set\s*of|pack\s*size)\s*[:：]?\s*(\d{1,4})\b/i);
+  const packMatch = new RegExp(`(?:${labelPattern('pack_size', mapping)})\\s*[:：]?\\s*(\\d{1,4})\\b`, 'i').exec(text);
   const packValue = toNumber(packMatch?.[1] ?? '');
   const packSize = packValue !== null && packValue >= 1 && packValue <= 1000 ? Math.floor(packValue) : null;
 
   /* ---- Compliance ---- */
-  const hsMatch = text.match(/(?:hs\s*code|customs\s*code|code\s*sh|taric)\s*[:：]?\s*([\d.\s]{6,16})/i);
+  const hsMatch = new RegExp(`(?:${labelPattern('hs_code', mapping)})\\s*[:：]?\\s*([\\d.\\s]{6,16})`, 'i').exec(text);
   const hsCode = hsMatch ? hsMatch[1].replace(/[^\d]/g, '').slice(0, 12) || null : null;
 
-  const barcodeMatch = text.match(/(?:ean|upc|gtin|barcode|code[-\s]?barre)\s*[:：]?\s*(\d[\d\s]{7,15})/i);
+  const barcodeMatch = new RegExp(`(?:${labelPattern('barcode', mapping)})\\s*[:：]?\\s*(\\d[\\d\\s]{7,15})`, 'i').exec(text);
   const barcode = barcodeMatch ? barcodeMatch[1].replace(/\D/g, '').slice(0, 14) || null : null;
 
   return {
