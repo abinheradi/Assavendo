@@ -39,6 +39,34 @@ function problemPage(locale: string, title: string, detail: string, status: numb
  * Every access consumes one download atomically, is journaled, then issues a short-lived
  * signed URL from private storage. Files are never publicly addressable.
  */
+/**
+ * Records a failed delivery so support can answer with facts. Best effort: a logging failure
+ * must never mask the buyer's problem.
+ */
+async function logFailure(
+  sb: ReturnType<typeof createAdminClient>,
+  grantToken: string,
+  outcome: string,
+  detail: string,
+  ipHash: string,
+  userAgent: string,
+) {
+  try {
+    const { data } = await sb.from('download_grants').select('id').eq('token', grantToken).maybeSingle();
+    const grantId = (data as { id?: string } | null)?.id;
+    if (!grantId) return;
+    await sb.from('download_events').insert({
+      grant_id: grantId,
+      ip_hash: ipHash,
+      user_agent: userAgent.slice(0, 300),
+      outcome,
+      detail: detail.slice(0, 500),
+    });
+  } catch {
+    /* nothing to do */
+  }
+}
+
 export async function GET(request: NextRequest, context: { params: Promise<{ token: string }> }) {
   const { token } = await context.params;
   const locale = request.nextUrl.searchParams.get('locale') === 'en' ? 'en' : 'fr';
@@ -114,10 +142,14 @@ export async function GET(request: NextRequest, context: { params: Promise<{ tok
     return problemPage(locale, locale === 'fr' ? msg.fr : msg.en, locale === 'fr' ? text.fr : text.en, result.reason === 'not_found' ? 404 : 410);
   }
 
-  /* `download` makes storage answer with `Content-Disposition: attachment` and a real file
-     name. Without it the browser gets an inline response from another origin and Firefox
-     sometimes refuses the download outright (the buyer then loses a download for nothing). */
+  /* The buyer must receive a file, never a page: ask storage for an attachment with a readable
+     name. Some storage deployments reject the custom name, so the plain signed URL is the
+     fallback — a working download without a pretty name beats no download at all. */
   const path = result.path ?? '';
+  if (!path) {
+    return problemPage(locale, locale === 'fr' ? 'Fichier momentanément indisponible' : 'File temporarily unavailable',
+      locale === 'fr' ? 'Ce fichier n’a plus d’emplacement de stockage. Écrivez-nous, nous le rétablissons.' : 'This file no longer has a storage location. Write to us and we restore it.', 502);
+  }
   const extension = /\.[a-z0-9]{1,8}$/i.exec(path)?.[0] ?? '';
   const baseName = (result.title || 'fichier')
     .normalize('NFKD')
@@ -125,13 +157,40 @@ export async function GET(request: NextRequest, context: { params: Promise<{ tok
     .replace(/[^A-Za-z0-9._-]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 80) || 'fichier';
-  const { data: signed, error: signError } = await sb.storage
-    .from(result.bucket ?? 'product-files')
-    .createSignedUrl(path, 60, { download: `${baseName}${extension}` });
-  if (signError || !signed?.signedUrl) {
-    console.error('Signed URL failed', signError?.message ?? 'unknown');
+  const bucket = result.bucket ?? 'product-files';
+
+  let signedUrl: string | null = null;
+  try {
+    const withName = await sb.storage.from(bucket).createSignedUrl(path, 60, { download: `${baseName}${extension}` });
+    signedUrl = withName.data?.signedUrl ?? null;
+    if (withName.error) {
+      await logFailure(sb, token, 'sign_named_failed', withName.error.message, ipHash, userAgent);
+    }
+  } catch (error) {
+    await logFailure(sb, token, 'sign_named_threw', error instanceof Error ? error.message : String(error), ipHash, userAgent);
+  }
+  if (!signedUrl) {
+    try {
+      const plain = await sb.storage.from(bucket).createSignedUrl(path, 60);
+      signedUrl = plain.data?.signedUrl ?? null;
+      if (plain.error) {
+        await logFailure(sb, token, 'sign_plain_failed', plain.error.message, ipHash, userAgent);
+      }
+    } catch (error) {
+      await logFailure(sb, token, 'sign_plain_threw', error instanceof Error ? error.message : String(error), ipHash, userAgent);
+    }
+  }
+  if (!signedUrl) {
+    await logFailure(sb, token, 'sign_failed', `path=${path} bucket=${bucket}`, ipHash, userAgent);
     return problemPage(locale, locale === 'fr' ? 'Fichier momentanément indisponible' : 'File temporarily unavailable',
       locale === 'fr' ? 'Réessayez dans une minute, ou écrivez-nous si le problème persiste.' : 'Try again in a minute, or write to us if it persists.', 502);
   }
-  return NextResponse.redirect(signed.signedUrl, { status: 302, headers: { 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' } });
+
+  try {
+    return NextResponse.redirect(signedUrl, { status: 302, headers: { 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' } });
+  } catch (error) {
+    await logFailure(sb, token, 'redirect_failed', error instanceof Error ? error.message : String(error), ipHash, userAgent);
+    return problemPage(locale, locale === 'fr' ? 'Fichier momentanément indisponible' : 'File temporarily unavailable',
+      locale === 'fr' ? 'Réessayez dans une minute, ou écrivez-nous si le problème persiste.' : 'Try again in a minute, or write to us if it persists.', 502);
+  }
 }
