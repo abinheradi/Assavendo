@@ -53,3 +53,63 @@ Elles sont éditables dans le formulaire produit (onglets Logistique / Médias) 
 1. Lancer une analyse IA sur une fiche marketplace (plusieurs images) et vérifier en base : `gallery` > 0, `video_urls` si la fiche en contient, `weight_grams` non nul, `description_fr` ≠ `description_en`.
 2. Tenter de publier un brouillon incomplet depuis l'admin : l'enregistrement doit être refusé avec la liste des champs manquants.
 3. Modifier un fournisseur (marge, MOQ, devise) puis relancer une analyse : les nouveaux brouillons reprennent ces réglages.
+
+## 6. Paliers de prix et variantes
+
+Une fiche marketplace affiche presque toujours un tarif dégressif et des options (couleur, taille).
+Ils sont désormais importés avec le brouillon :
+
+- **Paliers** — `candidate.price_tiers` (lu par le modèle) ou, à défaut, `extractPriceTiers()`
+  qui relit la fiche (« 1-39 units: 12.20 EUR », « à partir de 40 pièces : 11,11 € »,
+  « 40+ pcs $9.90 »). Les prix sont convertis dans la devise de la boutique puis écrits
+  dans `product_price_tiers`.
+- **Variantes** — `candidate.variants` → `product_variants`, avec libellé français
+  (Noir, Blanc, Argent…) et SKU dérivé du SKU fournisseur.
+
+**Garde-fous** (`buildTierRows`) : un palier n'est conservé que s'il démarre au-delà du MOQ,
+qu'il est **moins cher** que le prix unitaire et qu'il reste **au-dessus de 50 %** de ce prix,
+et que la suite est strictement décroissante. Sinon la fiche est ignorée : mieux vaut aucun
+palier qu'un prix de vente erroné.
+
+## 7. Synchronisation des flux fournisseurs
+
+Le worker est `lib/sourcing/sync.ts`, appelé par deux chemins :
+
+| Chemin | Déclenchement |
+| --- | --- |
+| `GET /api/cron/suppliers` | Vercel Cron horaire (`0 * * * *`, `CRON_SECRET`), 2 fournisseurs par passage, les plus anciens d'abord |
+| `POST /api/admin/suppliers/sync` | Bouton **Synchroniser** de l'onglet Fournisseurs (admin + MFA) |
+
+Sont synchronisés les fournisseurs `sync_enabled = true` dont `feed_url` est renseignée et dont
+`last_sync_at` dépasse `sync_interval_minutes`. Formats acceptés : **CSV** (`,` `;` tabulation),
+**JSON** (`[{…}]` ou `{products|items|data|results: […]}`), **XML** (`<item>`/`<product>`, y compris
+préfixes `g:`). Sans `column_mapping`, les colonnes courantes sont détectées automatiquement
+(`sku`, `name`, `price`, `stock`, `weight`, `image_url`, `ean`, `hs_code`…).
+
+Comportement :
+
+1. rattachement des lignes aux produits par `supplier_sku` (puis `sku`) ;
+2. mise à jour du coût (converti devise fournisseur → devise boutique), du stock si le produit suit
+   son inventaire, du poids et des médias **uniquement s'ils manquent** ;
+3. prix recalculé **seulement** pour les produits en `cost_plus_margin` — un prix manuel reste
+   celui du marchand ;
+4. les lignes inconnues deviennent des **brouillons** (`source: feed_sync`, 50 max par passage),
+   jamais des produits publiés ;
+5. `suppliers.last_sync_at` est mis à jour et un résumé est écrit dans `audit_log`
+   (`action = supplier.feed_sync`).
+
+Exemple de mapping CSV :
+
+```
+sku: item_code
+title: product_name
+cost_price: price_eur
+stock: qty
+weight_grams: weight_kg
+image_url: image_link
+```
+
+## 8. Conversion des poids à la synchronisation
+
+Les flux mélangent grammes et kilos. `mapRecord()` normalise : `0.294`, `1,2 kg` et `294` donnent
+respectivement 294 g, 1200 g et 294 g.

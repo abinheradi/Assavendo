@@ -227,6 +227,7 @@ export default function AdminConsole() {
   const [orderDetail, setOrderDetail] = useState<OrderRow | null>(null);
   const [couponOpen, setCouponOpen] = useState<CouponForm | null>(null);
   const [supplierOpen, setSupplierOpen] = useState<SupplierForm | null>(null);
+  const [syncingSupplier, setSyncingSupplier] = useState<string | null>(null);
   const [zoneOpen, setZoneOpen] = useState<ZoneForm | null>(null);
   const [fulfillmentEdit, setFulfillmentEdit] = useState<FulfillmentForm | null>(null);
   const [categoryOpen, setCategoryOpen] = useState(false);
@@ -835,6 +836,28 @@ export default function AdminConsole() {
     }
   }
 
+  /** Runs the feed synchronisation for one supplier and reports what changed. */
+  async function syncSupplierNow(row: { id: string; name: string; feed_url?: string | null }) {
+    if (!row.feed_url) {
+      toast('error', lang === 'fr' ? 'Renseignez d’abord l’URL du flux produit de ce fournisseur.' : 'Set this supplier’s product feed URL first.');
+      return;
+    }
+    setSyncingSupplier(row.id);
+    try {
+      const res = await api('/api/admin/suppliers/sync', 'POST', { id: row.id });
+      const result = res.result as { fetched: number; updated: number; created: number; skipped: number; errors: string[] };
+      const parts = lang === 'fr'
+        ? [`${result.fetched} ligne(s) lue(s)`, `${result.updated} produit(s) mis à jour`, `${result.created} brouillon(s) créé(s)`, `${result.skipped} ignorée(s)`]
+        : [`${result.fetched} row(s) read`, `${result.updated} product(s) updated`, `${result.created} draft(s) created`, `${result.skipped} skipped`];
+      toast(result.errors?.length ? 'error' : 'success', [parts.join(' · '), result.errors?.[0] ?? ''].filter(Boolean).join(' — '));
+      await load();
+    } catch (e) {
+      toast('error', e instanceof Error ? e.message : 'Could not synchronise this supplier.');
+    } finally {
+      setSyncingSupplier(null);
+    }
+  }
+
   async function toggleSupplier(row: { id: string; name: string; status: string }) {
     const next = row.status === 'active' ? 'paused' : 'active';
     if (next === 'paused') {
@@ -1389,13 +1412,17 @@ export default function AdminConsole() {
                           <tr key={s.id}>
                             <td><span className="cell-main">{s.name}</span><span className="cell-sub">{s.contact_email || (lang === 'fr' ? 'contact non renseigné' : 'no contact')} · {lang === 'fr' ? 'Secret : ' : 'Secret: '}{s.api_secret_ref || s.api_key_ref ? (lang === 'fr' ? 'configuré côté serveur' : 'configured server-side') : (lang === 'fr' ? 'non configuré' : 'not configured')}</span></td>
                             <td><span className="cell-main">{s.adapter || 'manual'}</span><span className="cell-sub">{s.auth_type || 'api_key'}{s.warehouse_country ? ` · ${s.warehouse_country}` : ''}</span></td>
-                            <td><span className="cell-sub">{[s.currency && `${lang === 'fr' ? 'devise' : 'currency'} ${s.currency}`, s.default_margin_percent != null && `${lang === 'fr' ? 'marge' : 'margin'} ${s.default_margin_percent}%`, s.default_moq != null && `MOQ ${s.default_moq}`, s.handling_days != null && (lang === 'fr' ? `prépa ${s.handling_days} j` : `handling ${s.handling_days} d`), s.sync_enabled && (lang === 'fr' ? 'synchro active' : 'sync on')].filter(Boolean).join(' · ') || '—'}</span></td>
+                            <td>
+                              <span className="cell-sub">{[s.currency && `${lang === 'fr' ? 'devise' : 'currency'} ${s.currency}`, s.default_margin_percent != null && `${lang === 'fr' ? 'marge' : 'margin'} ${s.default_margin_percent}%`, s.default_moq != null && `MOQ ${s.default_moq}`, s.handling_days != null && (lang === 'fr' ? `prépa ${s.handling_days} j` : `handling ${s.handling_days} d`), s.sync_enabled && (lang === 'fr' ? 'synchro active' : 'sync on')].filter(Boolean).join(' · ') || '—'}</span>
+                              {s.last_sync_at && <span className="cell-sub">{lang === 'fr' ? 'Synchro : ' : 'Synced: '}{fmtDate(s.last_sync_at, lang)}</span>}
+                            </td>
                             <td>{(Array.isArray(s.shipping_regions) ? s.shipping_regions : []).join(', ') || '—'}</td>
                             <td>{s.sla_days != null ? (lang === 'fr' ? `${s.sla_days} jours` : `${s.sla_days} days`) : '—'}</td>
                             <td><Chip tone={statusChipClass(s.status) as any}>{statusLabel(s.status, lang)}</Chip></td>
                             <td>
                               <div className="adm-row-actions">
                                 <button type="button" className="adm-link-btn" onClick={() => setSupplierOpen(supplierToForm(s))}>{lang === 'fr' ? 'Modifier' : 'Edit'}</button>
+                                <button type="button" className="adm-link-btn" disabled={syncingSupplier === s.id || !s.feed_url} title={!s.feed_url ? (lang === 'fr' ? 'Aucun flux configuré' : 'No feed configured') : undefined} onClick={() => void syncSupplierNow(s)}>{syncingSupplier === s.id ? (lang === 'fr' ? 'Synchro…' : 'Syncing…') : (lang === 'fr' ? 'Synchroniser' : 'Sync now')}</button>
                                 <button type="button" className="adm-link-btn" onClick={() => void toggleSupplier(s)}>{s.status === 'active' ? (lang === 'fr' ? 'Mettre en pause' : 'Pause') : (lang === 'fr' ? 'Activer' : 'Activate')}</button>
                               </div>
                             </td>

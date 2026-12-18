@@ -146,6 +146,10 @@ export interface ResearchCandidate {
   /** Parameters exactly as displayed on the source page (one "name: value" per line). */
   specs: string;
   category_slug: string | null;
+  /** Volume price ladder shown by the supplier ("from 40 units: 11.11"). */
+  price_tiers?: Array<{ min_quantity: number; max_quantity: number | null; unit_price: number }>;
+  /** Colour/size/… options offered by the supplier. */
+  variants?: Array<{ name: string; sku: string | null; price: number | null; attributes?: Record<string, string> }>;
 }
 
 export interface DraftItem {

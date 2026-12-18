@@ -40,7 +40,7 @@ export interface ResearchPromptInput {
 }
 
 const RESEARCH_JSON_SHAPE =
-  '{"summary": string, "candidates": [{"title": string, "summary": string, "source_url": string|null, "image_url": string|null, "image_urls": [string], "video_urls": [string], "supplier_sku": string|null, "cost_price": number|null, "currency": string|null, "moq": integer|null, "lead_time_days": integer|null, "specs": string, "category_slug": string|null}]}';
+  '{"summary": string, "candidates": [{"title": string, "summary": string, "source_url": string|null, "image_url": string|null, "image_urls": [string], "video_urls": [string], "supplier_sku": string|null, "cost_price": number|null, "currency": string|null, "moq": integer|null, "lead_time_days": integer|null, "specs": string, "category_slug": string|null, "price_tiers": [{"min_quantity": integer, "max_quantity": integer|null, "unit_price": number}], "variants": [{"name": string, "sku": string|null, "price": number|null}]}]}';
 
 function supplierBlock(s: SupplierProfile): string {
   const parts = [`- ${s.name}`];
@@ -82,6 +82,8 @@ export function buildResearchMessages(input: ResearchPromptInput): ChatMessage[]
     '- source_url and image_url must be full http(s) URLs or null.',
     '- image_url is the main product image; image_urls lists EVERY product image shown on the source page (up to 8, main image first, full http(s) URLs); video_urls lists every product video shown on the page (mp4/webm URLs), [] when there is none.',
     '- specs must reproduce the product parameters exactly as the source page displays them: one "name: value" line per parameter, same order, no summarising, no translation, no invented values. An empty string only when the page shows no parameters.',
+    '- price_tiers reproduces the volume price ladder published on the page (min_quantity, max_quantity or null, unit_price in the same currency as cost_price). Use [] when the page shows no ladder, never invent a discount.',
+    '- variants lists the options the page actually offers (colour, size, capacity…), with sku and price when displayed. Use [] for a product sold in a single version.',
     '- category_slug must be one of the slugs provided, or null.',
     `- Return between 1 and ${input.count} candidates, the most relevant first.`,
     `- Titles and summaries must be written in ${fr ? 'French' : 'English'}.`,
@@ -155,6 +157,28 @@ function manusSchemaCandidate(): Record<string, unknown> {
       lead_time_days: { type: ['integer', 'null'] },
       specs: { type: 'string' },
       category_slug: { type: ['string', 'null'] },
+      price_tiers: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: {
+            min_quantity: { type: 'integer' },
+            max_quantity: { type: ['integer', 'null'] },
+            unit_price: { type: 'number' },
+          },
+        },
+      },
+      variants: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: {
+            name: { type: 'string' },
+            sku: { type: ['string', 'null'] },
+            price: { type: ['number', 'null'] },
+          },
+        },
+      },
     },
   };
 }
@@ -199,6 +223,8 @@ export function buildManusResearchPrompt(input: ResearchPromptInput): string {
   lines.push(`- Write title and summary in ${fr ? 'French' : 'English'}.`);
   lines.push('- image_url is the main product image; image_urls lists EVERY product image shown on the source page (up to 8, main image first, full http(s) URLs); video_urls lists every product video shown on the page (mp4/webm URLs).');
   lines.push('- specs must reproduce the product parameters exactly as the source page displays them: one "name: value" line per parameter, same order, no summarising, no translation, no invented values.');
+  lines.push('- price_tiers reproduces the volume price ladder of the page (min_quantity, max_quantity, unit_price in the cost_price currency); [] when there is none.');
+  lines.push('- variants lists the options the page actually sells (colour, size…); [] for a single-version product.');
   lines.push('- Work fully autonomously: never request confirmation, never ask the user a question, never wait for approval. If a detail is missing, use null and finish.');
   lines.push('- Budget: aim to finish in under 5 minutes; the task is abandoned after that and the merchant is charged for nothing.');
   lines.push('- Finish with the structured output result once your candidate list is complete.');
@@ -475,6 +501,39 @@ export function normalizeResearchResult(raw: Record<string, unknown> | null, lim
       if (!/mp4|webm|m3u8|mov|video/i.test(url)) continue;
       videoUrls.push(url);
     }
+    /* Volume ladder: ordered, bounded and never negative — a bad tier would change the selling price. */
+    const priceTiers: Array<{ min_quantity: number; max_quantity: number | null; unit_price: number }> = [];
+    for (const entry of pickArray(item, ['price_tiers', 'tiers', 'price_breaks', 'quantity_prices'])) {
+      if (!entry || typeof entry !== 'object') continue;
+      const tier = entry as Record<string, unknown>;
+      const min = asNumber(tier.min_quantity ?? tier.min ?? tier.from);
+      const max = asNumber(tier.max_quantity ?? tier.max ?? tier.to);
+      const unit = asNumber(tier.unit_price ?? tier.price ?? tier.value);
+      if (min === null || unit === null) continue;
+      if (min < 1 || min > 100_000 || unit <= 0 || unit > 1_000_000) continue;
+      if (max !== null && (max < min || max > 100_000)) continue;
+      priceTiers.push({ min_quantity: Math.floor(min), max_quantity: max === null ? null : Math.floor(max), unit_price: Math.round(unit * 100) / 100 });
+      if (priceTiers.length >= 5) break;
+    }
+    priceTiers.sort((a, b) => a.min_quantity - b.min_quantity);
+
+    const variants: Array<{ name: string; sku: string | null; price: number | null }> = [];
+    const seenVariants = new Set<string>();
+    for (const entry of pickArray(item, ['variants', 'options', 'variant_list'])) {
+      if (!entry || typeof entry !== 'object') continue;
+      const variant = entry as Record<string, unknown>;
+      const name = plainText(variant.name ?? variant.title ?? variant.value, 120).replace(/\s+/g, ' ').trim();
+      if (!name || seenVariants.has(name.toLowerCase())) continue;
+      seenVariants.add(name.toLowerCase());
+      const price = asNumber(variant.price ?? variant.unit_price);
+      variants.push({
+        name: name.slice(0, 120),
+        sku: asString(variant.sku, 60) || null,
+        price: price !== null && price > 0 && price <= 1_000_000 ? Math.round(price * 100) / 100 : null,
+      });
+      if (variants.length >= 20) break;
+    }
+
     candidates.push({
       title,
       summary: plainText(item.summary ?? item.description ?? item.short_description, 800),
@@ -489,6 +548,8 @@ export function normalizeResearchResult(raw: Record<string, unknown> | null, lim
       lead_time_days: leadRaw !== null && leadRaw >= 0 && leadRaw <= 365 ? Math.floor(leadRaw) : null,
       specs: plainText(item.specs ?? item.specifications ?? item.details, 1200),
       category_slug: cleanSlug(item.category_slug ?? item.category, 80),
+      price_tiers: priceTiers,
+      variants,
     });
     if (candidates.length >= limit) break;
   }

@@ -13,6 +13,8 @@ import { getFxRate } from '../rates';
 import { extractJsonObject } from './json';
 import {
   assembleDraftRow,
+  buildTierRows,
+  buildVariantRows,
   computeDraftPrice,
   DRAFT_INSERT_FIELDS,
   toMinor,
@@ -20,6 +22,7 @@ import {
   uniqueSlug,
 } from './drafts';
 import { enrichCandidateMedia } from './medias';
+import { extractPriceTiers } from './specs';
 import {
   buildAuditMessages,
   buildDraftMessages,
@@ -105,6 +108,7 @@ export interface EngineCopy {
   researchChat: string;
   researchDone: (n: number) => string;
   mediaEnriched: (images: number, videos: number) => string;
+  catalogExtras: (tiers: number, variants: number) => string;
   draftingSkipped: string;
   draftingFailedAll: string;
   draftingFallback: string;
@@ -154,6 +158,7 @@ const COPY: Record<RunLanguage, EngineCopy> = {
     researchChat: 'Recherche via les fournisseurs de chat.',
     researchDone: (n) => `Recherche : ${n} produit(s) trouvé(s). Préparation des brouillons.`,
     mediaEnriched: (images, videos) => `Médias de la fiche source : ${images} image(s) et ${videos} vidéo(s) enregistrée(s).`,
+    catalogExtras: (tiers, variants) => `Paramètres commerciaux : ${tiers} palier(s) de prix et ${variants} variante(s) importés.`,
     draftingSkipped: 'Rédaction ignorée (mode brut) : les brouillons sont construits directement depuis la recherche.',
     draftingFailedAll: 'La rédaction a échoué sur tous les fournisseurs — contenu construit depuis la recherche.',
     draftingFallback: 'Aucun fournisseur n’a produit de texte exploitable — contenu construit depuis la recherche.',
@@ -201,6 +206,7 @@ const COPY: Record<RunLanguage, EngineCopy> = {
     researchChat: 'Research through chat providers.',
     researchDone: (n) => `Research produced ${n} candidate(s). Preparing drafts.`,
     mediaEnriched: (images, videos) => `Source listing media: ${images} image(s) and ${videos} video(s) collected.`,
+    catalogExtras: (tiers, variants) => `Commercial settings: ${tiers} price tier(s) and ${variants} variant(s) imported.`,
     draftingSkipped: 'Drafting skipped (raw mode): drafts are built straight from the research.',
     draftingFailedAll: 'Drafting failed on every provider — content built from the research.',
     draftingFallback: 'No provider produced usable copy — content built from the research.',
@@ -953,10 +959,14 @@ async function draftAndCreateProducts(
     let candidateCurrency = (candidate.currency || inputs.currency).toUpperCase();
     if (!/^[A-Z]{3}$/.test(candidateCurrency)) candidateCurrency = inputs.currency;
     let costMinor = toMinor(candidate.cost_price, candidateCurrency);
+    let fxRate = 1;
     if (costMinor !== null && candidateCurrency !== inputs.currency) {
       try {
         const fx = await getFxRate(candidateCurrency, inputs.currency);
-        if (fx.rate > 0) costMinor = Math.round(costMinor * fx.rate);
+        if (fx.rate > 0) {
+          fxRate = fx.rate;
+          costMinor = Math.round(costMinor * fx.rate);
+        }
       } catch {
         costMinor = null;
       }
@@ -1028,7 +1038,7 @@ async function draftAndCreateProducts(
     for (let attempt = 0; attempt < 3 && !inserted; attempt++) {
       const payload: Record<string, unknown> = {};
       for (const field of DRAFT_INSERT_FIELDS) payload[field] = (row as unknown as Record<string, unknown>)[field];
-      const { error } = await supabase.from('products').insert(payload).select('id').maybeSingle();
+      const { data: created, error } = await supabase.from('products').insert(payload).select('id').maybeSingle();
       if (!error) {
         inserted = true;
         state.created += 1;
@@ -1036,6 +1046,19 @@ async function draftAndCreateProducts(
         addLog(ctx, 'info', ctx.copy.draftCreated(row.title_en));
         const issues = qualityReport(row);
         if (issues.length) addLog(ctx, 'warn', `${row.title_en}: ${issues.join(' ')}`);
+        const createdId = (created as { id?: string } | null)?.id;
+        if (createdId) {
+          const extras = await attachCatalogExtras(supabase, createdId, candidate, {
+            unitPriceMinor: basePriceMinor,
+            fxRate,
+            currency: inputs.currency,
+            minOrderQuantity: Number(row.min_order_quantity) || 1,
+            supplierSku: candidate.supplier_sku,
+          });
+          if (extras.tiers || extras.variants) {
+            addLog(ctx, 'info', ctx.copy.catalogExtras(extras.tiers, extras.variants));
+          }
+        }
         break;
       }
       if (/slug/i.test(error.message)) {
@@ -1055,6 +1078,50 @@ async function draftAndCreateProducts(
     state0.nextIndex = i + 1;
   }
   state0.nextIndex = Math.max(state0.nextIndex, i);
+}
+
+/**
+ * Stores the volume price ladder and the supplier options of a freshly created draft.
+ * Both are best-effort: a failure here must never invalidate the product that was created.
+ */
+async function attachCatalogExtras(
+  supabase: SupabaseClient,
+  productId: string,
+  candidate: ResearchCandidate,
+  opts: { unitPriceMinor: number; fxRate: number; currency: string; minOrderQuantity: number; supplierSku: string | null },
+): Promise<{ tiers: number; variants: number }> {
+  let tiers = 0;
+  let variants = 0;
+  try {
+    const declared = candidate.price_tiers ?? [];
+    const parsed = declared.length ? [] : extractPriceTiers(candidate.specs, candidate.summary);
+    const tierRows = buildTierRows(declared.length ? declared : parsed, {
+      unitPriceMinor: opts.unitPriceMinor,
+      fxRate: opts.fxRate,
+      currency: opts.currency,
+      minOrderQuantity: opts.minOrderQuantity,
+    });
+    if (tierRows.length) {
+      const { error } = await supabase.from('product_price_tiers').insert(
+        tierRows.map((tier) => ({ ...tier, product_id: productId })),
+      );
+      if (!error) tiers = tierRows.length;
+    }
+  } catch {
+    // tiers stay empty
+  }
+  try {
+    const variantRows = buildVariantRows(candidate.variants, opts.supplierSku);
+    if (variantRows.length) {
+      const { error } = await supabase.from('product_variants').insert(
+        variantRows.map((variant) => ({ ...variant, product_id: productId, active: true })),
+      );
+      if (!error) variants = variantRows.length;
+    }
+  } catch {
+    // variants stay empty
+  }
+  return { tiers, variants };
 }
 
 /** Simple deterministic QA flags shown in the run log (not blocking the draft creation). */
