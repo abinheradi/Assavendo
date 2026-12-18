@@ -68,6 +68,25 @@ async function logFailure(
 }
 
 export async function GET(request: NextRequest, context: { params: Promise<{ token: string }> }) {
+  try {
+    return await handle(request, context);
+  } catch (error) {
+    /* Any surprise must still look like an explanation, never like a broken server — and it must
+       leave a trace, so support can read what actually happened. */
+    const message = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+    console.error('Download route failed', message);
+    try {
+      const { token } = await context.params;
+      await logFailure(createAdminClient(), token, 'unhandled', message, 'unknown', '');
+    } catch {
+      /* logging must never hide the original failure */
+    }
+    return problemPage('fr', 'Téléchargement momentanément indisponible',
+      'Une erreur interne est survenue. Réessayez dans une minute, ou écrivez-nous : nous vous envoyons le fichier.', 502);
+  }
+}
+
+async function handle(request: NextRequest, context: { params: Promise<{ token: string }> }) {
   const { token } = await context.params;
   const locale = request.nextUrl.searchParams.get('locale') === 'en' ? 'en' : 'fr';
   if (!UUID_RE.test(token)) {
