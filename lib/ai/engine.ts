@@ -8,6 +8,7 @@
         candidate inserted with status='draft' (linked to the supplier).
    Every provider call goes through the failover router. Server-only. */
 
+import { ingestProductImages } from '../media/ingest';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { getFxRate } from '../rates';
 import { extractJsonObject } from './json';
@@ -109,6 +110,8 @@ export interface EngineCopy {
   researchDone: (n: number) => string;
   mediaEnriched: (images: number, videos: number) => string;
   catalogExtras: (tiers: number, variants: number) => string;
+  imagesCopied: (count: number) => string;
+  imagesCopyFailed: (title: string) => string;
   draftingSkipped: string;
   draftingFailedAll: string;
   draftingFallback: string;
@@ -159,6 +162,8 @@ const COPY: Record<RunLanguage, EngineCopy> = {
     researchDone: (n) => `Recherche : ${n} produit(s) trouvé(s). Préparation des brouillons.`,
     mediaEnriched: (images, videos) => `Médias de la fiche source : ${images} image(s) et ${videos} vidéo(s) enregistrée(s).`,
     catalogExtras: (tiers, variants) => `Paramètres commerciaux : ${tiers} palier(s) de prix et ${variants} variante(s) importés.`,
+    imagesCopied: (count) => `${count} image(s) copiée(s) dans le stockage de la boutique.`,
+    imagesCopyFailed: (title) => `${title} : la copie des images a échoué, l'image du fournisseur reste utilisée.`,
     draftingSkipped: 'Rédaction ignorée (mode brut) : les brouillons sont construits directement depuis la recherche.',
     draftingFailedAll: 'La rédaction a échoué sur tous les fournisseurs — contenu construit depuis la recherche.',
     draftingFallback: 'Aucun fournisseur n’a produit de texte exploitable — contenu construit depuis la recherche.',
@@ -207,6 +212,8 @@ const COPY: Record<RunLanguage, EngineCopy> = {
     researchDone: (n) => `Research produced ${n} candidate(s). Preparing drafts.`,
     mediaEnriched: (images, videos) => `Source listing media: ${images} image(s) and ${videos} video(s) collected.`,
     catalogExtras: (tiers, variants) => `Commercial settings: ${tiers} price tier(s) and ${variants} variant(s) imported.`,
+    imagesCopied: (count) => `${count} image(s) copied into the store storage.`,
+    imagesCopyFailed: (title) => `${title}: copying the images failed, the supplier image is still in use.`,
     draftingSkipped: 'Drafting skipped (raw mode): drafts are built straight from the research.',
     draftingFailedAll: 'Drafting failed on every provider — content built from the research.',
     draftingFallback: 'No provider produced usable copy — content built from the research.',
@@ -1073,6 +1080,14 @@ async function draftAndCreateProducts(
           });
           if (extras.tiers || extras.variants) {
             addLog(ctx, 'info', ctx.copy.catalogExtras(extras.tiers, extras.variants));
+          }
+          /* Copy the supplier photos into our storage right away: a hotlinked marketplace
+             image breaks the listing the day the supplier renames the file. */
+          try {
+            const moved = await ingestProductImages(supabase, createdId);
+            if (moved.moved > 0) addLog(ctx, 'info', ctx.copy.imagesCopied(moved.moved));
+          } catch {
+            addLog(ctx, 'warn', ctx.copy.imagesCopyFailed(row.title_en));
           }
         }
         break;

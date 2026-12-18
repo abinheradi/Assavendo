@@ -9,6 +9,15 @@ import { formatMinor, formatQuantity } from '../../../lib/format';
 import { useDestinationCountries } from '../../../components/shop/use-destinations';
 import { CountryPicker } from '../../../components/shop/country-picker';
 
+/**
+ * Shipping groups are optional in a cart payload (an empty cart, an older cached
+ * response or a pricing failure returns fewer fields). Reading them defensively
+ * avoids a blank page on the exact spot that used to crash.
+ */
+function physicalGroups(pricing: { shippingGroups?: Array<{ type: string }> } | null): Array<{ type: string }> {
+  return Array.isArray(pricing?.shippingGroups) ? pricing.shippingGroups : [];
+}
+
 export default function CartPage({ params }: { params: Promise<{ locale: string }> }) {
   const [locale, setLocale] = useState<'fr' | 'en'>('fr');
   useEffect(() => {
@@ -161,7 +170,7 @@ export default function CartPage({ params }: { params: Promise<{ locale: string 
                 value={store.countryBusy ? (store.country ?? '') : (pricing.countryCode ?? '')}
                 onChange={(code) => void store.setCountry(code || null)}
               />
-              {pricing.shippingGroups.some((g) => g.type === 'physical') && !pricing.countryCode && (
+              {physicalGroups(pricing).length > 0 && !pricing.countryCode && (
                 <span className="field-error">{t('issue_shipping_country_required')}</span>
               )}
             </div>
@@ -204,7 +213,7 @@ export default function CartPage({ params }: { params: Promise<{ locale: string 
             <div className="summary-row">
               <span>{t('shipping')}</span>
               <span>
-                {pricing.shippingGroups.some((g) => g.type === 'physical')
+                {physicalGroups(pricing).length > 0
                   ? pricing.countryCode ? formatMinor(pricing.display.shippingMinor, currency, locale) : t('calculatedAtCheckout')
                   : pricing.display.shippingMinor === 0 ? t('free') : formatMinor(pricing.display.shippingMinor, currency, locale)}
               </span>

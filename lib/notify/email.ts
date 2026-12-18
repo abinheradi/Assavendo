@@ -33,29 +33,76 @@ function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
 }
 
-/** Sends the "payment confirmed" e-mail. Never throws: the caller records the outcome. */
+/**
+ * Sends the "payment confirmed" e-mail. Never throws: the caller records the outcome.
+ * Written as a shop notification, not a marketing message: what was bought, what was
+ * charged, what happens next, and where to ask a question.
+ */
 export async function sendOrderPaidEmail(input: OrderEmailInput): Promise<EmailResult> {
   if (!emailConfigured()) return { sent: false, reason: 'not_configured' };
   const fr = input.locale === 'fr';
   const subject = fr
-    ? `Commande ${input.orderNumber} confirmée — Assavendo`
-    : `Order ${input.orderNumber} confirmed — Assavendo`;
+    ? `Commande ${input.orderNumber} payée : la suite, étape par étape`
+    : `Order ${input.orderNumber} paid: what happens next`;
+
   const rows = input.itemLines
-    .map((line) => `<tr><td style="padding:6px 0">${escapeHtml(line.title)}</td><td style="padding:6px 0;text-align:right">× ${line.quantity}</td><td style="padding:6px 0;text-align:right">${escapeHtml(line.totalLabel)}</td></tr>`)
+    .map(
+      (line) =>
+        `<tr><td style="padding:7px 0;border-bottom:1px solid #eee">${escapeHtml(line.title)}</td>` +
+        `<td style="padding:7px 0;border-bottom:1px solid #eee;text-align:right;white-space:nowrap">× ${line.quantity}</td>` +
+        `<td style="padding:7px 0;border-bottom:1px solid #eee;text-align:right;white-space:nowrap">${escapeHtml(line.totalLabel)}</td></tr>`,
+    )
     .join('');
-  const html = `<!doctype html><html><body style="font-family:system-ui,-apple-system,Segoe UI,sans-serif;color:#111;line-height:1.5">
-  <h1 style="font-size:20px;margin:0 0 4px">${fr ? 'Paiement confirmé' : 'Payment confirmed'}</h1>
-  <p style="margin:0 0 16px;color:#555">${fr ? 'Merci pour votre commande' : 'Thank you for your order'} <strong>${escapeHtml(input.orderNumber)}</strong>.</p>
-  <table style="width:100%;border-collapse:collapse;margin:0 0 12px">${rows}</table>
-  <p style="margin:0 0 16px;font-size:16px"><strong>${fr ? 'Total payé' : 'Total paid'} : ${escapeHtml(input.totalLabel)}</strong></p>
-  <p style="margin:0 0 16px">
-    ${input.hasDownloads
-      ? (fr ? 'Vos téléchargements sont disponibles depuis la page de la commande.' : 'Your downloads are available on the order page.')
-      : (fr ? 'Nous préparons l’expédition et vous recevrez le suivi dès l’envoi.' : 'We are preparing the shipment; tracking follows as soon as it ships.')}
-  </p>
-  <p style="margin:0 0 16px"><a href="${escapeHtml(input.orderUrl)}" style="color:#b4442a">${fr ? 'Voir ma commande' : 'View my order'}</a></p>
-  <p style="margin:24px 0 0;font-size:12px;color:#777">Assavendo</p>
+
+  const nextSteps = input.hasDownloads
+    ? (fr
+      ? 'Vos fichiers sont disponibles immédiatement depuis la page de la commande. Le lien reste accessible depuis votre compte, avec le nombre de téléchargements restants et sa date d’expiration.'
+      : 'Your files are available right away on the order page. The link stays reachable from your account, along with the remaining downloads and its expiry date.')
+    : (fr
+      ? 'Nous préparons l’expédition avec le fournisseur. Dès que le colis part, le numéro de suivi apparaît sur la page de la commande et nous vous envoyons un second e-mail.'
+      : 'We are preparing the shipment with the supplier. As soon as the parcel leaves, the tracking number appears on the order page and we send you a second e-mail.');
+
+  const html = `<!doctype html><html lang="${fr ? 'fr' : 'en'}"><body style="margin:0;padding:24px;background:#f7f5f1;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#1d1b18;line-height:1.55">
+  <div style="max-width:560px;margin:0 auto;background:#fff;border-radius:10px;padding:28px">
+    <p style="margin:0 0 6px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#8a857c">Assavendo</p>
+    <h1 style="margin:0 0 6px;font-size:21px">${fr ? 'Paiement reçu, commande confirmée' : 'Payment received, order confirmed'}</h1>
+    <p style="margin:0 0 20px;color:#555">${fr ? 'Commande' : 'Order'} <strong>${escapeHtml(input.orderNumber)}</strong></p>
+    <table style="width:100%;border-collapse:collapse;margin:0 0 12px;font-size:14px">
+      <thead><tr>
+        <th style="text-align:left;padding-bottom:6px;font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:#8a857c">${fr ? 'Article' : 'Item'}</th>
+        <th style="text-align:right;padding-bottom:6px;font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:#8a857c">${fr ? 'Qté' : 'Qty'}</th>
+        <th style="text-align:right;padding-bottom:6px;font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:#8a857c">${fr ? 'Montant' : 'Amount'}</th>
+      </tr></thead>
+      <tbody>${rows}</tbody>
+    </table>
+    <p style="margin:0 0 20px;font-size:16px">${fr ? 'Total débité' : 'Total charged'} : <strong>${escapeHtml(input.totalLabel)}</strong></p>
+    <h2 style="margin:0 0 6px;font-size:15px">${fr ? 'Et maintenant ?' : 'What happens next'}</h2>
+    <p style="margin:0 0 20px;font-size:14px;color:#333">${nextSteps}</p>
+    <p style="margin:0 0 24px"><a href="${escapeHtml(input.orderUrl)}" style="display:inline-block;background:#b4442a;color:#fff;text-decoration:none;padding:11px 18px;border-radius:6px;font-size:14px">${fr ? 'Ouvrir ma commande' : 'Open my order'}</a></p>
+    <p style="margin:0 0 6px;font-size:13px;color:#555">${fr
+      ? 'Une question sur cette commande ? Répondez simplement à cet e-mail : la réponse arrive dans notre boîte support et nous répondons sous un jour ouvré.'
+      : 'A question about this order? Just reply to this e-mail: it reaches our support inbox and we answer within one business day.'}</p>
+    <p style="margin:18px 0 0;font-size:12px;color:#8a857c;border-top:1px solid #eee;padding-top:12px">${fr
+      ? 'Assavendo — boutique en ligne éditée au Royaume-Uni. Ce message concerne votre commande ; il n’est pas une newsletter.'
+      : 'Assavendo — online store registered in the United Kingdom. This message concerns your order; it is not a newsletter.'}</p>
+  </div>
 </body></html>`;
+
+  const text = [
+    fr ? 'Paiement reçu, commande confirmée' : 'Payment received, order confirmed',
+    `${fr ? 'Commande' : 'Order'} ${input.orderNumber}`,
+    '',
+    ...input.itemLines.map((line) => `- ${line.title} × ${line.quantity} : ${line.totalLabel}`),
+    '',
+    `${fr ? 'Total débité' : 'Total charged'} : ${input.totalLabel}`,
+    '',
+    nextSteps,
+    '',
+    `${fr ? 'Votre commande' : 'Your order'} : ${input.orderUrl}`,
+    '',
+    fr ? 'Une question ? Répondez à cet e-mail, nous répondons sous un jour ouvré.' : 'A question? Reply to this e-mail, we answer within one business day.',
+    'Assavendo',
+  ].join('\n');
 
   try {
     const res = await fetch('https://api.resend.com/emails', {
@@ -69,6 +116,7 @@ export async function sendOrderPaidEmail(input: OrderEmailInput): Promise<EmailR
         to: [input.to],
         subject,
         html,
+        text,
         ...(process.env.EMAIL_REPLY_TO ? { reply_to: process.env.EMAIL_REPLY_TO } : {}),
       }),
       signal: AbortSignal.timeout(15_000),

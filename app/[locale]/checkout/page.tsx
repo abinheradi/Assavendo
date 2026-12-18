@@ -123,7 +123,7 @@ export default function CheckoutPage() {
   }, []);
 
   const checkoutPaused = store.settings.checkout_status === 'sales_paused';
-  const hasPhysical = Boolean(pricing?.lines.some((l) => l.physical));
+  const hasPhysical = Boolean(Array.isArray(pricing?.lines) && pricing.lines.some((l) => l.physical));
   const blockingErrors = pricing?.issues.filter((i) => i.severity === 'error') ?? [];
   const canQuote = Boolean(pricing && pricing.lines.length > 0 && blockingErrors.length === 0);
 
@@ -184,7 +184,7 @@ export default function CheckoutPage() {
       setQuote(data.quote as QuoteState);
       await store.refreshCart();
     } catch {
-      setQuoteError(fr ? 'Connexion impossible.' : 'Connection failed.');
+      setQuoteError(fr ? 'La connexion au serveur a échoué. Vérifiez votre réseau, puis réessayez : votre panier est conservé.' : 'The connection to the server failed. Check your network, then try again: your cart is kept.');
     } finally {
       setQuoteBusy(false);
     }
@@ -195,11 +195,11 @@ export default function CheckoutPage() {
   const handlePay = async () => {
     setPayError(null);
     if (!quote) {
-      setPayError(fr ? 'Confirmez d’abord les prix.' : 'Confirm prices first.');
+      setPayError(fr ? 'Calculez d’abord le prix final : il fige la devise, la remise et les frais de port.' : 'Calculate the final price first: it locks the currency, the discount and the shipping cost.');
       return;
     }
     if (!email.match(/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/)) {
-      setPayError(fr ? 'Renseignez une adresse e-mail valide.' : 'Enter a valid email address.');
+      setPayError(fr ? 'Indiquez une adresse e-mail valide : c’est là que partent le reçu et le suivi de commande.' : 'Enter a valid e-mail address: that is where the receipt and the order updates go.');
       emailRef.current?.focus();
       return;
     }
@@ -216,7 +216,7 @@ export default function CheckoutPage() {
       return;
     }
     if (quoteExpired) {
-      setPayError(fr ? 'Le devis a expiré. Recalculez les prix.' : 'The quote has expired. Recalculate prices.');
+      setPayError(fr ? 'Ce devis a expiré (validité 15 minutes). Recalculez le prix, puis payez dans la foulée.' : 'This quote has expired (15-minute validity). Recalculate the price, then pay right away.');
       return;
     }
     setPayBusy(true);
@@ -485,7 +485,7 @@ export default function CheckoutPage() {
           </div>
           <div className="summary-row">
             <span>{t('tax')}</span>
-            <span className="summary-note" style={{ margin: 0 }}>{fr ? 'Calculées par le prestataire de paiement si activé' : 'Calculated by the payment provider when enabled'}</span>
+            <span className="summary-note" style={{ margin: 0 }}>{fr ? 'Calculées au paiement selon le pays de livraison' : 'Calculated at payment from the delivery country'}</span>
           </div>
           <div className="summary-row total">
             <span>Total</span>
@@ -495,7 +495,7 @@ export default function CheckoutPage() {
           {checkoutPaused && (
             <div className="alert alert-warning" role="status" style={{ marginBottom: 12 }}>
               <TriangleAlert size={16} />
-              <div>{fr ? 'Les ventes en ligne sont momentanément en pause. Votre panier est conservé ; le paiement sera de nouveau disponible très vite.' : 'Online sales are paused for now. Your cart is kept; payment will be available again shortly.'}</div>
+              <div>{fr ? 'Les ventes en ligne sont en pause pour quelques minutes. Votre panier reste intact : rien n’a été débité, et le paiement revient dès la reprise.' : 'Online sales are paused for now. Your cart is kept; payment will be available again shortly.'}</div>
             </div>
           )}
           <button className="btn btn-primary btn-block btn-lg" onClick={handlePay} disabled={payBusy || !quote || quoteExpired || checkoutPaused}>

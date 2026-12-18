@@ -249,6 +249,8 @@ export function buildDraftMessages(
     '- description_en / description_fr: 60 to 100 words in a neutral professional tone, 2 short paragraphs separated by a blank line. No HTML, no markdown.',
     '- title_fr must be a real French title: never copy title_en, never leave both identical.',
     '- Never invent certifications, warranties, brand claims or measurements that are not in the candidate.',
+    '- Never quote the supplier price, the wholesale ladder or the minimum order quantity in the title or the descriptions: the buyer reads our retail page, not the supplier listing. Write about use, materials, dimensions and compatibility only.',
+    '- Write like a shop owner describing the object once, for a buyer who is deciding: concrete facts, plain sentences, no marketing superlatives ("revolutionary", "must-have", "perfect for everyone"), no lists of adjectives, no exclamation marks.',
     '- tags: 3 to 5 lowercase keywords, ASCII only, single words or joined with hyphens.',
     '- sku: short uppercase code (letters, digits, hyphens) or null. unit_label: "unit", "piece", "pack", "license" or "hour".',
     `- suggested_price: retail price suggestion as a number in ${ctx.currency}, only if the cost is unknown; otherwise null.`,

@@ -49,8 +49,11 @@ export default async function ProductPage({ params }: { params: Promise<{ locale
     description: product.shortDescription || product.description,
     sku: product.sku ?? undefined,
     image: product.image ? [product.image] : undefined,
+    brand: { '@type': 'Brand', name: 'Assavendo' },
+    url: `${(process.env.APP_URL || 'https://assavendo.store').replace(/\/$/, '')}/${locale}/product/${product.slug}`,
     offers: {
       '@type': 'Offer',
+      url: `${(process.env.APP_URL || 'https://assavendo.store').replace(/\/$/, '')}/${locale}/product/${product.slug}`,
       priceCurrency: product.baseCurrency,
       price: (product.basePriceMinor / 10 ** currencyExp(product.baseCurrency)).toFixed(2),
       availability: product.availableQuantity !== null && product.availableQuantity <= 0 ? 'https://schema.org/OutOfStock' : 'https://schema.org/InStock',

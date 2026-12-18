@@ -194,6 +194,24 @@ function cleanMedia(values: unknown[], max: number, exclude: string | null): str
   return out;
 }
 
+/**
+ * Removes the supplier's own pricing from customer-facing copy. A published page must never
+ * show what we pay: it exposes the margin and confuses the buyer with a currency and a
+ * quantity ladder that belong to the source, not to the store.
+ */
+export function stripSupplierPricing(text: string): string {
+  if (!text) return text;
+  const sentences = text.split(/(?<=[.!?])\s+/);
+  const keep = sentences.filter((sentence) => {
+    const mentionsMoney = /(\d[\d\s.,]*)\s*(€|\$|USD|EUR|CNY|RMB|¥|£)/i.test(sentence) || /(€|\$|¥|£)\s?\d/i.test(sentence);
+    if (!mentionsMoney) return true;
+    /* Keep a sentence about OUR price or a deposit; drop the wholesale ladder. */
+    return /(frais de port|shipping|livraison|delivery|acompte|deposit|rembours|refund)/i.test(sentence) === false
+      && !/(unité|unit|pièce|piece|pcs|à partir de|from \d|minimum order|commande minimum|moq)/i.test(sentence);
+  });
+  return keep.join(' ').replace(/\s{2,}/g, ' ').trim();
+}
+
 /** Appends the source parameters verbatim so the imported listing keeps what the supplier page displays. */
 function withSpecs(description: string, specs: string | undefined, heading: string): string {
   const block = String(specs ?? '').trim();
@@ -221,7 +239,7 @@ export function buildDescription(
     body = body ? `${body}\n\n${fallback}`.trim() : fallback;
   }
   if (!body) body = String(title ?? '').trim();
-  return withSpecs(body, specs, heading).slice(0, 10000);
+  return withSpecs(stripSupplierPricing(body), specs, heading).slice(0, 10000);
 }
 
 export function assembleDraftRow(
@@ -256,8 +274,8 @@ export function assembleDraftRow(
     title_fr: (content.title_fr || content.title_en).slice(0, 180),
     short_description_en: content.short_description_en.slice(0, 300),
     short_description_fr: (content.short_description_fr || content.short_description_en).slice(0, 300),
-    description_en: buildDescription(content.description_en, content.title_en, listing?.summary ?? content.short_description_en, specsText, 'Parameters (as displayed by the supplier):'),
-    description_fr: buildDescription(content.description_fr, content.title_fr || content.title_en, listing?.summary ?? content.short_description_fr ?? content.short_description_en, specsText, 'Paramètres (tels qu’affichés par le fournisseur) :'),
+    description_en: buildDescription(content.description_en, content.title_en, listing?.summary ?? content.short_description_en, specsText, 'Technical specifications'),
+    description_fr: buildDescription(content.description_fr, content.title_fr || content.title_en, listing?.summary ?? content.short_description_fr ?? content.short_description_en, specsText, 'Caractéristiques techniques'),
     base_price_minor: Math.max(0, Math.round(basePriceMinor)),
     base_currency: ctx.currency,
     product_type: ctx.productType,

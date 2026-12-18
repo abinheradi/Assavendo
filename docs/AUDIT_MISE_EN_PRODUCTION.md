@@ -125,7 +125,7 @@ européenne.
 | **Pages d'erreur** | aucun `error.tsx` ni `not-found.tsx` : un crash affiche le message brut Next, une URL fausse aussi | 1 h |
 | **Crash « reading 'some' »** | `pricing.shippingGroups.some(...)` sans garde (panier, 2 endroits) — c'est la signature exacte du crash observé ; un payload de panier sans ce champ casse la page | 30 min |
 | **Images** | toutes les images produit sont des liens chauds `s.alicdn.com` (retirées par AliExpress = fiche cassée) ; `next/image` utilisé nulle part | 2 h |
-| **Filtres boutique** | `/shop?family=digital` (3 appels à l'action de la page d'accueil) est ignoré par la page → les liens ne filtrent rien ; pas de recherche | 3 h |
+| ~~Filtres boutique~~ | **Faux positif vérifié** : `shop-browser.tsx` lit bien `?family=`, `?q=` et `?category=` ; la recherche existe dans l'en-tête. Rien à corriger | — |
 | **Débit** | aucune limitation de débit sur `/api/quote`, `/api/cart`, `/api/checkout`, `/api/contact`, `/api/tools/*` → création de sessions Stripe et scans de sites au frais de la boutique | 2 h |
 | **E-mails** | 1 seul envoi réussi, 2 « skipped » historiques : refaire un test complet (confirmation, expédition, remboursement) après configuration Resend | 1 h |
 | **Fuite de marge** | la description publiée cite le prix fournisseur (« 11,11 € l'unité à partir de 40 unités ») dans une boutique en USD : à retirer du prompt de génération | 1 h |
@@ -188,6 +188,25 @@ européenne.
 - [ ] Sauvegarde/restauration Supabase vérifiée
 
 ---
+
+## 9 bis. Correctifs livrés après cet audit
+
+- **Crash panier** : `pricing.shippingGroups` et `pricing.lines` lus défensivement (panier, paiement,
+  fiche produit : variantes, paliers). Plus de page blanche sur un payload incomplet.
+- **Pages d'erreur et 404** : `app/[locale]/error.tsx`, `app/[locale]/not-found.tsx`,
+  `app/not-found.tsx`, composant `StatusScreen` (bilingue, avec référence d'incident).
+- **SEO** : `app/robots.ts` (admin et API exclus) et `app/sitemap.ts` (pages statiques + produits,
+  avec alternates FR/EN), JSON-LD produit complété (marque, URL).
+- **Images** : `lib/media/ingest.ts` copie les photos fournisseur dans le bucket public
+  `product-media` (garde-fous type/taille, timeout), appelé à chaque import IA, plus une route
+  admin `POST /api/admin/products/ingest-images` et un bouton **Copier les images** dans l'onglet
+  Produits. La fiche publiée ne dépend plus du CDN d'AliExpress.
+- **Fuite de marge** : `stripSupplierPricing()` retire les phrases de prix fournisseur des
+  descriptions générées, les prompts interdisent de citer le prix de gros, et la description
+  publiée de la BT-58L a été nettoyée en base (plus de « 11,11 € l'unité »).
+- **Textes client** : 90 chaînes FR/EN réécrites (accueil, boutique, panier, paiement, commande,
+  suivi, compte, services, contact, pied de page), messages d'erreur du paiement, e-mail de
+  confirmation réécrit (étapes suivantes, version texte, réponse au support).
 
 ## 10. Réponse directe
 
