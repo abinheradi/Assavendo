@@ -6,8 +6,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Clock, Lock, ShieldCheck, TriangleAlert } from 'lucide-react';
 import { useStore } from '../../../components/shop/store-provider';
 import { createTranslator, isLocale, issueMessage, type Locale } from '../../../lib/i18n';
-import { formatMinor, formatCountdown, countryName } from '../../../lib/format';
+import { formatMinor, formatCountdown } from '../../../lib/format';
 import { useDestinationCountries } from '../../../components/shop/use-destinations';
+import { CountryPicker } from '../../../components/shop/country-picker';
 
 interface QuoteState {
   id: string;
@@ -356,24 +357,22 @@ export default function CheckoutPage() {
                       <span className="inline-busy" role="status" aria-live="polite">…</span>
                     )}
                   </label>
-                  <select
+                  <CountryPicker
                     id="sh-country"
-                    className="select"
-                    autoComplete="shipping country"
-                    aria-busy={store.countryBusy}
+                    countries={destinations}
+                    locale={locale}
+                    placeholder={t('countryChoose')}
+                    emptyLabel={fr ? 'Aucun pays trouvé.' : 'No country found.'}
+                    disabled={store.countryBusy}
                     value={shipping.country}
-                    onChange={(e) => {
+                    onChange={(next) => {
                       /* Shipping cost and taxes depend on this country: apply it to the
                          cart right away instead of asking the buyer to go back to the cart. */
-                      const next = e.target.value;
                       setShipping((prev) => ({ ...prev, country: next }));
                       setQuote(null);
                       void store.setCountry(next || null);
                     }}
-                  >
-                    <option value="">—</option>
-                    {destinations.map((code) => <option key={code} value={code}>{countryName(code, locale)}</option>)}
-                  </select>
+                  />
                 </div>
                 <div className="field span-2">
                   <label htmlFor="sh-phone">{t('phone')}</label>
@@ -400,10 +399,15 @@ export default function CheckoutPage() {
                   </div>
                   <div className="field">
                     <label htmlFor="bi-country">{fr ? 'Pays' : 'Country'} *</label>
-                    <select id="bi-country" className="select" value={billing.country} onChange={(e) => setBilling({ ...billing, country: e.target.value })}>
-                      <option value="">—</option>
-                      {destinations.map((code) => <option key={code} value={code}>{countryName(code, locale)}</option>)}
-                    </select>
+                    <CountryPicker
+                      id="bi-country"
+                      countries={destinations}
+                      locale={locale}
+                      placeholder={t('countryChoose')}
+                      emptyLabel={fr ? 'Aucun pays trouvé.' : 'No country found.'}
+                      value={billing.country}
+                      onChange={(next) => setBilling({ ...billing, country: next })}
+                    />
                   </div>
                 </div>
               )}

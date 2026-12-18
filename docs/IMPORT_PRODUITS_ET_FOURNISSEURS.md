@@ -171,3 +171,22 @@ Ce qui change :
   table ISO complète (249 codes) et les sélecteurs du panier / du paiement s'élargissent en
   conséquence — jamais plus étroits qu'avant, donc aucune régression pour les boutiques à zones
   limitées ni pour les produits numériques.
+
+### Priorité des règles : le pays nommé gagne
+
+`pickZoneForCountry` (dans `lib/commerce/regions.ts`) choisit le tarif appliqué :
+
+1. si une zone **cite explicitement** le pays, c'est elle qui gagne ;
+2. sinon, la zone `ALL` sert de **repli** ;
+3. deux zones explicites pour le même pays = ambiguïté, le paiement refuse (config à corriger).
+
+Exemple en production : `Tanzania $3`, `Kenya $8`, `Rwanda $10`, `Uganda $9` restent en place, et
+une zone `ALL $9 (5–15 j)` couvre le reste du monde. Un client au Nigeria paie 9 $, un client en
+Tanzanie paie toujours 3 $, et aucun pays n'est refusé.
+
+### Sélecteur de pays avec recherche
+
+Un menu natif à 249 entrées est inutilisable : `components/shop/country-picker.tsx` fournit une
+combobox (recherche par nom ou par code ISO, accents ignorés, navigation clavier ↑ ↓ Entrée
+Échap, rôles ARIA `combobox`/`listbox`). Elle remplace les menus déroulants du **panier** et du
+**paiement** (adresse de livraison et de facturation).

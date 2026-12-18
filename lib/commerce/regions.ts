@@ -54,6 +54,17 @@ export function describeCountries(codes: string[] | null | undefined, lang: 'fr'
     : `${list.slice(0, max).join(', ')} +${list.length - max}`;
 }
 
+/**
+ * Picks the rate to apply among the zones covering a destination: an explicit country list
+ * always beats a worldwide rule, so a local tariff survives next to "ALL". Returns the
+ * competing zones (empty = nothing covers the destination, >1 = genuinely ambiguous).
+ */
+export function pickZoneForCountry<T extends { country_codes: string[] | null }>(zones: T[], countryCode: string | null | undefined): T[] {
+  const candidates = zones.filter((zone) => zoneCoversCountry(zone.country_codes, countryCode));
+  const specific = candidates.filter((zone) => !isWorldwide(zone.country_codes));
+  return specific.length ? specific : candidates;
+}
+
 /** Does this token look like a worldwide keyword (used by form validation)? */
 export function isWorldwideWord(token: string): boolean {
   return WORLDWIDE_WORDS.has(String(token ?? '').trim().toUpperCase());
