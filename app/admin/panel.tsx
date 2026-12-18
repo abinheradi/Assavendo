@@ -229,6 +229,8 @@ export default function AdminConsole() {
   const [couponOpen, setCouponOpen] = useState<CouponForm | null>(null);
   const [supplierOpen, setSupplierOpen] = useState<SupplierForm | null>(null);
   const [syncingSupplier, setSyncingSupplier] = useState<string | null>(null);
+  /** Supplier import lives in the AI panel; the suppliers screen opens it from here. */
+  const [supplierImportRequest, setSupplierImportRequest] = useState(false);
   const [copyingImages, setCopyingImages] = useState(false);
   const [zoneOpen, setZoneOpen] = useState<ZoneForm | null>(null);
   const [fulfillmentEdit, setFulfillmentEdit] = useState<FulfillmentForm | null>(null);
@@ -1422,14 +1424,28 @@ export default function AdminConsole() {
               )}
 
               {tab === 'ai' && (
-                <AiPanel lang={lang} onOpenProducts={() => selectTab('products')} />
+                <AiPanel
+                  lang={lang}
+                  onOpenProducts={() => selectTab('products')}
+                  openSupplierImport={supplierImportRequest}
+                  onSupplierImportOpened={() => setSupplierImportRequest(false)}
+                />
               )}
 
               {tab === 'suppliers' && (
                 <>
                   <div className="adm-head">
                     <div><div className="adm-eyebrow">{meta.eyebrow}</div><h1>{meta.title}</h1><p>{meta.lede}</p></div>
-                    <div className="adm-head-actions"><Btn variant="accent" icon={<Plus size={16} aria-hidden="true" />} onClick={() => setSupplierOpen(blankSupplier())}>{lang === 'fr' ? 'Ajouter un fournisseur' : 'Add supplier'}</Btn></div>
+                    <div className="adm-head-actions">
+                      <Btn
+                        variant="secondary"
+                        icon={<PackageCheck size={15} aria-hidden="true" />}
+                        onClick={() => { setSupplierImportRequest(true); selectTab('ai'); }}
+                      >
+                        {lang === 'fr' ? 'Importer un produit (AliExpress / CJ)' : 'Import a product (AliExpress / CJ)'}
+                      </Btn>
+                      <Btn variant="accent" icon={<Plus size={16} aria-hidden="true" />} onClick={() => setSupplierOpen(blankSupplier())}>{lang === 'fr' ? 'Ajouter un fournisseur' : 'Add supplier'}</Btn>
+                    </div>
                   </div>
                   <div className="adm-table-wrap">
                     <table className="adm-table">
@@ -1449,7 +1465,20 @@ export default function AdminConsole() {
                             <td>
                               <div className="adm-row-actions">
                                 <button type="button" className="adm-link-btn" onClick={() => setSupplierOpen(supplierToForm(s))}>{lang === 'fr' ? 'Modifier' : 'Edit'}</button>
-                                <button type="button" className="adm-link-btn" disabled={syncingSupplier === s.id || !s.feed_url} title={!s.feed_url ? (lang === 'fr' ? 'Aucun flux configuré' : 'No feed configured') : undefined} onClick={() => void syncSupplierNow(s)}>{syncingSupplier === s.id ? (lang === 'fr' ? 'Synchro…' : 'Syncing…') : (lang === 'fr' ? 'Synchroniser' : 'Sync now')}</button>
+                                {s.feed_url ? (
+                                  <button type="button" className="adm-link-btn" disabled={syncingSupplier === s.id} onClick={() => void syncSupplierNow(s)}>{syncingSupplier === s.id ? (lang === 'fr' ? 'Synchro…' : 'Syncing…') : (lang === 'fr' ? 'Synchroniser le flux' : 'Sync feed')}</button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    className="adm-link-btn"
+                                    onClick={() => { setSupplierImportRequest(true); selectTab('ai'); }}
+                                    title={lang === 'fr'
+                                      ? 'Ce fournisseur n’a pas de flux CSV/XML : ses produits s’importent un par un depuis leur lien.'
+                                      : 'This supplier has no CSV/XML feed: its products are imported one by one from their link.'}
+                                  >
+                                    {lang === 'fr' ? 'Importer un produit' : 'Import a product'}
+                                  </button>
+                                )}
                                 <button type="button" className="adm-link-btn" onClick={() => void toggleSupplier(s)}>{s.status === 'active' ? (lang === 'fr' ? 'Mettre en pause' : 'Pause') : (lang === 'fr' ? 'Activer' : 'Activate')}</button>
                               </div>
                             </td>

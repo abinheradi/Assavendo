@@ -240,8 +240,11 @@ export function SupplierModal({
             <input id="sm-api" className="input" placeholder="https://developers.cjdropshipping.com/api2.0" value={form.api_base_url} onChange={(e) => set({ api_base_url: e.target.value })} />
           </div>
           <div className="field">
-            <label htmlFor="sm-feed">{fr ? 'URL du flux produit (CSV/XML)' : 'Product feed URL (CSV/XML)'}</label>
+            <label htmlFor="sm-feed">{fr ? 'URL du flux produit (CSV/XML) — facultatif' : 'Product feed URL (CSV/XML) — optional'}</label>
             <input id="sm-feed" className="input" placeholder="https://supplier.example/catalog.csv" value={form.feed_url} onChange={(e) => set({ feed_url: e.target.value })} />
+            <span className="hint">{fr
+              ? 'Un flux est un fichier CSV/XML que le fournisseur publie avec ses références, prix et stocks : il permet de mettre le catalogue à jour en un clic (« Synchroniser »). Sans flux, la case reste vide et les produits s’importent un par un depuis leur lien, via le bouton « Importer un produit ». CJ Dropshipping fonctionne ainsi (API, sans flux).'
+              : 'A feed is a CSV/XML file the supplier publishes with its references, prices and stock: it refreshes the catalogue in one click (“Sync feed”). Without a feed, leave this empty and import products one by one from their link with “Import a product”. CJ Dropshipping works that way (API, no feed).'}</span>
           </div>
           <div className="adm-form-grid">
             <div className="field">

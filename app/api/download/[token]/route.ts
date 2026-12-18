@@ -100,7 +100,20 @@ export async function GET(request: NextRequest, context: { params: Promise<{ tok
     return problemPage(locale, locale === 'fr' ? msg.fr : msg.en, locale === 'fr' ? text.fr : text.en, result.reason === 'not_found' ? 404 : 410);
   }
 
-  const { data: signed, error: signError } = await sb.storage.from(result.bucket ?? 'product-files').createSignedUrl(result.path ?? '', 60);
+  /* `download` makes storage answer with `Content-Disposition: attachment` and a real file
+     name. Without it the browser gets an inline response from another origin and Firefox
+     sometimes refuses the download outright (the buyer then loses a download for nothing). */
+  const path = result.path ?? '';
+  const extension = /\.[a-z0-9]{1,8}$/i.exec(path)?.[0] ?? '';
+  const baseName = (result.title || 'fichier')
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^A-Za-z0-9._-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 80) || 'fichier';
+  const { data: signed, error: signError } = await sb.storage
+    .from(result.bucket ?? 'product-files')
+    .createSignedUrl(path, 60, { download: `${baseName}${extension}` });
   if (signError || !signed?.signedUrl) {
     console.error('Signed URL failed', signError?.message ?? 'unknown');
     return problemPage(locale, locale === 'fr' ? 'Fichier momentanément indisponible' : 'File temporarily unavailable',

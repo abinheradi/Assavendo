@@ -1,6 +1,7 @@
 import type Stripe from 'stripe';
 import { createAdminClient } from '../supabase/admin';
 import { isDigitalType, isPhysicalType, type ProductType } from './types';
+import { ensureDownloadGrants, downloadUrl } from './downloads';
 
 export interface QuoteLine {
   key: string;
@@ -361,57 +362,25 @@ export async function markOrderPaid(orderId: string, details: PaidSessionDetails
   }>;
 
   // Digital delivery: grants for published files of digital products.
-  type DownloadLink = { token: string; title: string; expiresAt: string | null; maxDownloads: number | null };
+  type DownloadLink = { token: string; title: string; expiresAt: string | null; maxDownloads: number | null; remaining: number | null };
   const downloadLinks: DownloadLink[] = [];
+  /* Digital delivery: one grant per purchased line and file, created idempotently. The grant id
+     is the capability the buyer downloads with, and it is what the e-mail carries. */
   const digitalItems = orderItems.filter((item) => item.product_type && isDigitalType(item.product_type));
-  if (digitalItems.length) {
-    const productIds = Array.from(new Set(digitalItems.map((i) => i.product_id).filter((id): id is string => Boolean(id))));
-    const { data: files } = await sb
-      .from('product_files')
-      .select('id, product_id, variant_id, title, max_downloads, access_days, active')
-      .in('product_id', productIds)
-      .eq('active', true);
-    const fileRows = (files ?? []) as Array<{ id: string; product_id: string; variant_id: string | null; title: string; max_downloads: number | null; access_days: number | null }>;
-    const grants: Array<Record<string, unknown>> = [];
-    for (const item of digitalItems) {
-      const candidates = fileRows.filter(
-        (f) => f.product_id === item.product_id && (f.variant_id === null || f.variant_id === item.variant_id),
-      );
-      const chosen = candidates.filter((f) => f.variant_id === item.variant_id);
-      const filesForItem = chosen.length ? chosen : candidates.filter((f) => f.variant_id === null);
-      for (const file of filesForItem) {
-        grants.push({
-          order_id: orderId,
-          order_item_id: item.id,
-          user_id: order.customer_id ?? null,
-          email: order.customer_email ?? null,
-          product_id: item.product_id,
-          file_id: file.id,
-          title: file.title || item.title_snapshot,
-          expires_at: file.access_days ? new Date(Date.now() + file.access_days * 86_400_000).toISOString() : null,
-          max_downloads: file.max_downloads ?? null,
-        });
-      }
+  const delivery = digitalItems.length ? await ensureDownloadGrants(orderId) : null;
+  if (delivery) {
+    for (const grant of delivery.grants) {
+      if (grant.revokedAt) continue;
+      downloadLinks.push({
+        token: grant.id,
+        title: grant.title,
+        expiresAt: grant.expiresAt,
+        maxDownloads: grant.maxDownloads,
+        remaining: grant.maxDownloads === null ? null : Math.max(0, grant.maxDownloads - grant.downloadCount),
+      });
     }
-    if (grants.length) {
-      /* One grant per purchased line and file (unique index), so a duplicated webhook can
-         never hand out a second link. The grant id *is* the capability: it goes straight into
-         the confirmation e-mail, so the buyer downloads without an account and without a
-         second e-mail. */
-      const { error: grantError } = await sb
-        .from('download_grants')
-        .upsert(grants, { onConflict: 'order_item_id,file_id', ignoreDuplicates: true });
-      if (grantError) console.error('Download grant creation failed', grantError.message);
-      const { data: created } = await sb
-        .from('download_grants')
-        .select('id, title, expires_at, max_downloads, revoked_at')
-        .eq('order_id', orderId)
-        .order('created_at');
-      for (const grant of (created ?? []) as Array<{ id: string; title: string; expires_at: string | null; max_downloads: number | null; revoked_at: string | null }>) {
-        if (grant.revoked_at) continue;
-        downloadLinks.push({ token: grant.id, title: grant.title, expiresAt: grant.expires_at, maxDownloads: grant.max_downloads });
-      }
-      events.push({ type: 'digital_delivered', message: `Digital access prepared for ${grants.length} file(s).` });
+    if (delivery.grants.length) {
+      events.push({ type: 'digital_delivered', message: `Digital access prepared for ${delivery.grants.length} file(s).` });
     } else {
       events.push({ type: 'digital_pending', message: 'Digital files are not attached yet; deliver manually.' });
     }
@@ -536,7 +505,7 @@ export async function markOrderPaid(orderId: string, details: PaidSessionDetails
       locale: order.locale === 'en' ? 'en' : 'fr',
       hasDownloads: orderItems.some((item) => item.product_type && isDigitalType(item.product_type)),
       downloads: downloadLinks.map((link) => ({
-        url: `${(process.env.APP_URL ?? '').replace(/\/$/, '')}/api/download/${link.token}?locale=${order.locale === 'en' ? 'en' : 'fr'}`,
+        url: downloadUrl(link.token, String(order.locale ?? 'fr')),
         title: link.title,
         expiresAt: link.expiresAt,
         maxDownloads: link.maxDownloads,
@@ -551,6 +520,36 @@ export async function markOrderPaid(orderId: string, details: PaidSessionDetails
           ? 'Confirmation e-mail not sent: no e-mail provider is configured (RESEND_API_KEY / EMAIL_FROM).'
           : `Confirmation e-mail failed: ${mail.detail ?? 'unknown error'}.`,
       metadata: { reason: mail.reason },
+    });
+  }
+
+  /* The files, in their own message. A receipt is easy to skim past; a buyer who paid for a
+     download should receive one e-mail whose only job is the button. Resent alone from the
+     order screen when a link is lost or a file is attached after the sale. */
+  if (order.customer_email && downloadLinks.length) {
+    const { sendDownloadEmail } = await import('../notify/email');
+    const mail = await sendDownloadEmail({
+      to: order.customer_email,
+      orderNumber: order.order_number,
+      locale: order.locale === 'en' ? 'en' : 'fr',
+      orderUrl: `${(process.env.APP_URL ?? '').replace(/\/$/, '')}/${String(order.locale ?? 'fr')}/order/${order.order_number}${details.sessionId ? `?session_id=${encodeURIComponent(details.sessionId)}` : ''}`,
+      downloads: downloadLinks.map((link) => ({
+        url: downloadUrl(link.token, String(order.locale ?? 'fr')),
+        title: link.title,
+        expiresAt: link.expiresAt,
+        maxDownloads: link.maxDownloads,
+        remaining: link.remaining,
+      })),
+    });
+    await sb.from('order_events').insert({
+      order_id: orderId,
+      type: mail.sent ? 'email_download_sent' : 'email_download_skipped',
+      message: mail.sent
+        ? `Delivery e-mail sent to ${order.customer_email} with ${downloadLinks.length} link(s).`
+        : mail.reason === 'not_configured'
+          ? 'Delivery e-mail not sent: no e-mail provider is configured (RESEND_API_KEY / EMAIL_FROM).'
+          : `Delivery e-mail failed: ${mail.detail ?? 'unknown error'}.`,
+      metadata: { reason: mail.reason, links: downloadLinks.length },
     });
   }
 
