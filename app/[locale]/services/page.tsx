@@ -12,7 +12,7 @@ export async function generateMetadata({ params }: { params: Promise<{ locale: s
   const { locale } = await params;
   const fr = locale === 'fr';
   return {
-    title: fr ? 'Diagnostic & services — trouvez votre problème, testez-le gratuitement' : 'Diagnostics & services — find your issue, test it for free',
+    title: fr ? 'Diagnostic gratuit de site, e-mail et domaine' : 'Free site, e-mail and domain checks',
     description: fr
       ? 'Identifiez votre problème (site lent, sécurité, référencement, e-mails, vente en ligne…) et lancez un test gratuit directement depuis le navigateur, puis découvrez la prestation qui le résout.'
       : 'Identify your issue (slow site, security, SEO, email, online sales…) and run a free test right in your browser, then discover the service that resolves it.',

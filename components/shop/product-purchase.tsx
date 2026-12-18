@@ -9,7 +9,7 @@ import type { CatalogCard } from './shell';
 
 /** Pure client-side preview of tier pricing. The authoritative amount is always recomputed server-side. */
 function previewTier(base: number, tiers: CatalogCard['tiers'], qty: number, mode: string) {
-  if (!tiers.length || qty <= 0) return { unit: base, total: base * qty };
+  if (!Array.isArray(tiers) || !tiers.length || qty <= 0) return { unit: base, total: base * qty };
   if (mode === 'progressive') {
     let amount = 0; let cursor = 0; let price = base;
     for (const tier of tiers) {
@@ -33,7 +33,7 @@ function previewTier(base: number, tiers: CatalogCard['tiers'], qty: number, mod
     applied = tier;
   }
   if (!applied) {
-    const reached = tiers.filter((t) => t.min <= qty);
+    const reached = (Array.isArray(tiers) ? tiers : []).filter((t) => t.min <= qty);
     applied = reached.length ? reached[reached.length - 1] : null;
   }
   const unit = applied ? applied.unitPriceMinor : base;
@@ -61,7 +61,7 @@ export function ProductPurchase({ product, locale }: { product: CatalogCard; loc
 
   const preview = useMemo(() => previewTier(baseUnit, product.tiers, quantity, product.tierMode), [baseUnit, product.tiers, quantity, product.tierMode]);
   const saved = Math.max(0, baseUnit * quantity - preview.total);
-  const nextTier = product.tiers.find((tier) => tier.min > quantity) ?? null;
+  const nextTier = (Array.isArray(product.tiers) ? product.tiers : []).find((tier) => tier.min > quantity) ?? null;
 
   const normalize = (value: number) => {
     let q = Number.isFinite(value) ? Math.max(min, value) : min;
@@ -138,12 +138,12 @@ export function ProductPurchase({ product, locale }: { product: CatalogCard; loc
         {saved > 0 && <span className="saving-pill">{t('tierSave')} {store.formatPrice(saved, product.baseCurrency)}</span>}
       </div>
 
-      {product.variants.length > 1 && (
+      {(Array.isArray(product.variants) ? product.variants : []).length > 1 && (
         <div className="field">
           <label htmlFor="variant-select">{t('variant')}</label>
           <select id="variant-select" className="select" value={variantId} onChange={(e) => { setVariantId(e.target.value); setAdded(false); }}>
             <option value="">{t('chooseVariant')}</option>
-            {product.variants.map((v) => (
+            {(Array.isArray(product.variants) ? product.variants : []).map((v) => (
               <option key={v.id} value={v.id}>
                 {v.name} {v.priceMinor !== null ? `— ${store.formatPrice(v.priceMinor, v.currency)}` : ''}
               </option>
@@ -152,7 +152,7 @@ export function ProductPurchase({ product, locale }: { product: CatalogCard; loc
         </div>
       )}
 
-      {product.tiers.length > 0 && (
+      {(Array.isArray(product.tiers) ? product.tiers : []).length > 0 && (
         <div className="detail-block">
           <h2>{t('quantityTiers')}</h2>
           <table className="tier-table">
@@ -164,7 +164,7 @@ export function ProductPurchase({ product, locale }: { product: CatalogCard; loc
               </tr>
             </thead>
             <tbody>
-              {product.tiers.map((tier) => {
+              {(Array.isArray(product.tiers) ? product.tiers : []).map((tier) => {
                 const active = tier.min <= quantity && (tier.max === null || quantity <= tier.max);
                 const savingPct = baseUnit > 0 ? Math.round(((baseUnit - tier.unitPriceMinor) / baseUnit) * 100) : 0;
                 return (

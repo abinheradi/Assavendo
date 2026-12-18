@@ -6,7 +6,7 @@ import { formatMoney, majorToMinor, minorToMajor } from '../../lib/money';
 import {
   ArrowLeft, ArrowRight, Check, ChevronRight, ClipboardList, Globe2, Inbox, LayoutDashboard, LockKeyhole, LogOut, Mail,
   Menu, Package, PackageCheck, Plus, RefreshCw, Save, Search, Settings, ShieldAlert, ShieldCheck, Ticket, TrendingUp, Truck,
-  Users, X, Languages, BrainCircuit,
+  Users, X, Languages, BrainCircuit, ImageDown,
 } from 'lucide-react';
 import {
   DEFAULT_SETTINGS, FULFILLMENT_STATUSES, MESSAGE_STATUSES, ORDER_STATUSES,
@@ -229,6 +229,7 @@ export default function AdminConsole() {
   const [couponOpen, setCouponOpen] = useState<CouponForm | null>(null);
   const [supplierOpen, setSupplierOpen] = useState<SupplierForm | null>(null);
   const [syncingSupplier, setSyncingSupplier] = useState<string | null>(null);
+  const [copyingImages, setCopyingImages] = useState(false);
   const [zoneOpen, setZoneOpen] = useState<ZoneForm | null>(null);
   const [fulfillmentEdit, setFulfillmentEdit] = useState<FulfillmentForm | null>(null);
   const [categoryOpen, setCategoryOpen] = useState(false);
@@ -840,6 +841,24 @@ export default function AdminConsole() {
   }
 
   /** Runs the feed synchronisation for one supplier and reports what changed. */
+  /** Copies the supplier photos of every product into our own storage (bundled catalogue). */
+  async function copyCatalogImages() {
+    if (copyingImages) return;
+    setCopyingImages(true);
+    try {
+      const res = await api('/api/admin/products/ingest-images', 'POST', { all: true, limit: 12 });
+      const result = res as { products?: number; moved?: number; skipped?: number };
+      toast('success', lang === 'fr'
+        ? `${result.moved ?? 0} image(s) copiée(s) sur ${result.products ?? 0} produit(s)${result.skipped ? ` · ${result.skipped} ignorée(s)` : ''}. Relancez pour le reste du catalogue.`
+        : `${result.moved ?? 0} image(s) copied across ${result.products ?? 0} product(s)${result.skipped ? ` · ${result.skipped} skipped` : ''}. Run again for the rest of the catalogue.`);
+      void load();
+    } catch (error) {
+      toast('error', error instanceof Error ? error.message : String(error));
+    } finally {
+      setCopyingImages(false);
+    }
+  }
+
   async function syncSupplierNow(row: { id: string; name: string; feed_url?: string | null }) {
     if (!row.feed_url) {
       toast('error', lang === 'fr' ? 'Renseignez d’abord l’URL du flux produit de ce fournisseur.' : 'Set this supplier’s product feed URL first.');
@@ -1266,6 +1285,7 @@ export default function AdminConsole() {
                       <p>{meta.lede}</p>
                     </div>
                     <div className="adm-head-actions">
+                      <Btn variant="secondary" icon={<ImageDown size={15} aria-hidden="true" />} loading={copyingImages} onClick={() => void copyCatalogImages()}>{lang === 'fr' ? 'Copier les images' : 'Copy images'}</Btn>
                       <Btn variant="secondary" icon={<Settings size={15} aria-hidden="true" />} onClick={() => setCategoryOpen(true)}>{lang === 'fr' ? 'Catégories' : 'Categories'}</Btn>
                       <Btn variant="accent" icon={<Plus size={16} aria-hidden="true" />} onClick={() => setProduct(blankProduct(settings.base_currency))}>{lang === 'fr' ? 'Ajouter un produit' : 'Add product'}</Btn>
                     </div>

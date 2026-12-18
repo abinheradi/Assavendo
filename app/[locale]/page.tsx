@@ -51,7 +51,7 @@ export default async function HomePage({ params }: { params: Promise<{ locale: s
       href: `/${locale}/services`,
       icon: <Activity size={21} />,
       title: t('navDiagnostics'),
-      text: locale === 'fr' ? 'Un problème sur votre site ou vos e-mails ? Lancez un diagnostic gratuit en quelques secondes, puis voyez la prestation et la preuve.' : 'An issue with your site or email? Run a free diagnosis in seconds, then see the service and the proof.',
+      text: locale === 'fr' ? 'Disponibilité, HTTPS, vitesse, référencement, e-mails. Trois tests gratuits qui montrent ce qui bloque, puis la correction chiffrée.' : 'Availability, HTTPS, speed, SEO, e-mail. Three free checks that show what blocks you, then the fix with its price.',
     },
   ];
 
