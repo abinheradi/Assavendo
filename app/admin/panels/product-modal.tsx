@@ -1,7 +1,7 @@
 'use client';
 
 import { Fragment, useEffect, useMemo, useState } from 'react';
-import { Image as ImageIcon, Save, Trash2, Upload, Video } from 'lucide-react';
+import { Download, Image as ImageIcon, Save, Trash2, Upload, Video } from 'lucide-react';
 import { formatMoney, majorToMinor, minorToMajor } from '../../../lib/money';
 import type { AdminLang } from '../i18n';
 import { statusLabel } from '../labels';
@@ -426,6 +426,43 @@ export function ProductModal({
       toast('error', error instanceof Error ? error.message : (fr ? 'Impossible de modifier ce fichier.' : 'Could not update this file.'));
     } finally {
       setFileBusy(false);
+    }
+  }
+
+  /**
+   * A supplier listing shows 19 photos and 3 videos; the research tools often saw four and never a
+   * video. The supplier API knows the whole record, so it can refill the media fields on demand.
+   */
+  async function pullSupplierMedia() {
+    const url = form.supplier_url.trim();
+    if (!url) {
+      toast('info', fr ? 'Renseignez d’abord la page source du fournisseur.' : 'Fill in the supplier source page first.');
+      return;
+    }
+    setMediaBusy(true);
+    try {
+      const res = await api('/api/admin/suppliers/import', 'POST', { url });
+      const record = (res.product ?? {}) as { images?: unknown; videos?: unknown };
+      const images = Array.isArray(record.images) ? (record.images as string[]).filter((u) => typeof u === 'string') : [];
+      const videos = Array.isArray(record.videos) ? (record.videos as string[]).filter((u) => typeof u === 'string') : [];
+      if (!images.length && !videos.length) {
+        toast('error', fr ? 'Aucun média renvoyé par la fiche fournisseur.' : 'The supplier record returned no media.');
+        return;
+      }
+      const main = form.image_url.trim() || images[0] || '';
+      const gallery = Array.from(new Set([...(images[0] === main ? images.slice(1) : images)]));
+      set({
+        image_url: main,
+        gallery: gallery.slice(0, 20).join('\n'),
+        video_urls: videos.slice(0, 6).join('\n'),
+      });
+      toast('success', fr
+        ? `${images.length} photo(s) et ${videos.length} vidéo(s) récupérées : enregistrez pour appliquer.`
+        : `${images.length} photo(s) and ${videos.length} video(s) fetched: save to apply.`);
+    } catch (error) {
+      toast('error', error instanceof Error ? error.message : (fr ? 'Récupération impossible.' : 'Could not fetch media.'));
+    } finally {
+      setMediaBusy(false);
     }
   }
 
@@ -980,6 +1017,10 @@ export function ProductModal({
                 <label htmlFor="pm-gallery">{fr ? 'URLs des médias de galerie (images ou vidéos, une par ligne)' : 'Gallery media URLs (images or videos, one per line)'}</label>
                 <textarea id="pm-gallery" className="textarea" rows={3} placeholder={'https://…\nhttps://…'} value={form.gallery} onChange={(e) => set({ gallery: e.target.value })} />
                 <span className="hint">{fr ? 'Jusqu’à 20 médias (images et vidéos MP4/WebM). Affichés dans la galerie du produit ; le premier est la photo principale.' : 'Up to 20 items (images and MP4/WebM videos). Shown in the product gallery; the first one is the main photo.'}</span>
+                <Btn variant="secondary" size="sm" loading={mediaBusy} disabled={!form.supplier_url.trim()} onClick={() => void pullSupplierMedia()} icon={<Download size={14} aria-hidden="true" />}>
+                  {fr ? 'Récupérer les photos et vidéos du fournisseur' : 'Fetch the supplier photos and videos'}
+                </Btn>
+                <span className="hint">{fr ? 'Lit la fiche fournisseur (AliExpress/CJ) et remplit la galerie : utile quand l’import n’a ramené que quelques images.' : 'Reads the supplier record (AliExpress/CJ) and fills the gallery: handy when the import brought only a few images.'}</span>
               </div>
               <div className="field span-2">
                 <label htmlFor="pm-videos">{fr ? 'Vidéos produit (une URL MP4/WebM par ligne)' : 'Product videos (one MP4/WebM URL per line)'}</label>
