@@ -998,7 +998,11 @@ export default function AdminConsole() {
     }
   }
 
-  async function saveCategory(payload: { slug: string; name_en: string; name_fr: string; sort_order: number; active: boolean; parent_id: string | null }, id?: string) {
+  async function saveCategory(payload: {
+    slug: string; name_en: string; name_fr: string; sort_order: number; active: boolean; parent_id: string | null;
+    product_type: string | null; unit_label: string | null;
+    attribute_schema: Array<{ key: string; fr: string; en: string; type: 'text' | 'number' | 'select'; options?: string[]; required?: boolean }>;
+  }, id?: string) {
     try {
       if (id) await api('/api/admin/categories', 'PATCH', { id, changes: payload });
       else await api('/api/admin/categories', 'POST', payload);

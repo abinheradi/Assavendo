@@ -28,6 +28,9 @@ export interface CategoryOption {
   slug: string;
   name_en: string;
   name_fr: string;
+  /** Role of the category: it decides what a listing in it actually is. */
+  product_type?: string | null;
+  unit_label?: string | null;
 }
 
 export interface ResearchPromptInput {

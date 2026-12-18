@@ -3,8 +3,9 @@
 import { useState } from 'react';
 import { FolderTree, Save, Trash2 } from 'lucide-react';
 import type { AdminLang } from '../i18n';
-import type { Row } from '../types';
+import { PRODUCT_TYPES, type Row } from '../types';
 import { Btn, Chip, Empty, Modal } from '../ui';
+import { normalizeAttributes, type CategoryAttribute } from '../../../lib/commerce/category-roles';
 
 interface CategoryDraft {
   id: string;
@@ -14,9 +15,40 @@ interface CategoryDraft {
   sort_order: string;
   active: boolean;
   parent_id: string | null;
+  product_type: string;
+  unit_label: string;
+  /** One attribute per line: key | Libellé FR | Libellé EN | type | options */
+  attributes: string;
 }
 
-const BLANK: CategoryDraft = { id: '', slug: '', name_en: '', name_fr: '', sort_order: '0', active: true, parent_id: null };
+const BLANK: CategoryDraft = {
+  id: '', slug: '', name_en: '', name_fr: '', sort_order: '0', active: true, parent_id: null,
+  product_type: '', unit_label: '', attributes: '',
+};
+
+/** Attribute sheet ↔ the one-line-per-attribute text the admin actually edits. */
+export function attributesToText(value: unknown): string {
+  return normalizeAttributes(value)
+    .map((a) => [a.key, a.fr, a.en, a.type, (a.options ?? []).join(',')].join(' | ').replace(/\s*\|\s*$/, ''))
+    .join('\n');
+}
+
+export function textToAttributes(raw: string): CategoryAttribute[] {
+  const out: unknown[] = [];
+  for (const line of raw.split(/\r?\n/)) {
+    const parts = line.split('|').map((p) => p.trim());
+    if (!parts[0]) continue;
+    const [key, fr, en, type, options] = parts;
+    out.push({
+      key,
+      fr: fr || key,
+      en: en || fr || key,
+      type: (type === 'number' || type === 'select' ? type : 'text'),
+      options: options ? options.split(',').map((o) => o.trim()).filter(Boolean) : undefined,
+    });
+  }
+  return normalizeAttributes(out);
+}
 
 function byOrder(a: Row, b: Row) {
   return (Number(a.sort_order) || 0) - (Number(b.sort_order) || 0) || String(a.name_en || a.slug).localeCompare(String(b.name_en || b.slug));
@@ -32,7 +64,10 @@ export function CategoriesPanel({
   lang: AdminLang;
   categories: Row[];
   onClose: () => void;
-  onSave: (payload: { slug: string; name_en: string; name_fr: string; sort_order: number; active: boolean; parent_id: string | null }, id?: string) => Promise<void>;
+  onSave: (payload: {
+    slug: string; name_en: string; name_fr: string; sort_order: number; active: boolean; parent_id: string | null;
+    product_type: string | null; unit_label: string | null; attribute_schema: CategoryAttribute[];
+  }, id?: string) => Promise<void>;
   onDelete: (row: { id: string; name_en: string }) => Promise<void>;
 }) {
   const fr = lang === 'fr';
@@ -86,6 +121,9 @@ export function CategoriesPanel({
         sort_order: Number(draft.sort_order) || 0,
         active: draft.active,
         parent_id: draft.parent_id || null,
+        product_type: draft.product_type || null,
+        unit_label: draft.unit_label.trim() || null,
+        attribute_schema: textToAttributes(draft.attributes),
       }, draft.id || undefined);
       setDraft(BLANK);
     } catch { /* toast handled by caller */ } finally {
@@ -120,7 +158,7 @@ export function CategoriesPanel({
       {rows.length ? (
         <div className="adm-table-wrap" style={{ boxShadow: 'none' }}>
           <table className="adm-table adm-table-compact" style={{ minWidth: 460 }}>
-            <thead><tr><th>Slug</th><th>English</th><th>Français</th><th>{fr ? 'Ordre' : 'Order'}</th><th>{fr ? 'Statut' : 'Status'}</th><th><span className="sr-only">{fr ? 'Actions' : 'Actions'}</span></th></tr></thead>
+            <thead><tr><th>Slug</th><th>English</th><th>Français</th><th>{fr ? 'Rôle' : 'Role'}</th><th>{fr ? 'Ordre' : 'Order'}</th><th>{fr ? 'Statut' : 'Status'}</th><th><span className="sr-only">{fr ? 'Actions' : 'Actions'}</span></th></tr></thead>
             <tbody>
               {rows.map(({ c, depth }) => (
                 <tr key={c.id}>
@@ -132,6 +170,11 @@ export function CategoriesPanel({
                   </td>
                   <td><span className="cell-main">{c.name_en}</span></td>
                   <td>{c.name_fr}</td>
+                  <td>
+                    {c.product_type
+                      ? <Chip tone="info">{String(c.product_type).replace(/_/g, ' ')}</Chip>
+                      : <span className="hint">{fr ? 'hérité' : 'inherited'}</span>}
+                  </td>
                   <td>{c.sort_order}</td>
                   <td>
                     <span style={{ display: 'inline-flex', gap: 4, flexWrap: 'wrap' }}>
@@ -144,7 +187,18 @@ export function CategoriesPanel({
                       {depth < 2 && (
                         <button type="button" className="adm-link-btn" onClick={() => setDraft({ ...BLANK, parent_id: c.id, sort_order: String(childrenOf(String(c.id)).length) })}>+ {depth === 0 ? (fr ? 'Catégorie' : 'Category') : (fr ? 'Sous-catégorie' : 'Subcategory')}</button>
                       )}
-                      <button type="button" className="adm-link-btn" onClick={() => setDraft({ id: c.id, slug: c.slug || '', name_en: c.name_en || '', name_fr: c.name_fr || '', sort_order: String(c.sort_order ?? 0), active: c.active !== false, parent_id: c.parent_id ?? null })}>{fr ? 'Modifier' : 'Edit'}</button>
+                      <button type="button" className="adm-link-btn" onClick={() => setDraft({
+                        id: c.id,
+                        slug: c.slug || '',
+                        name_en: c.name_en || '',
+                        name_fr: c.name_fr || '',
+                        sort_order: String(c.sort_order ?? 0),
+                        active: c.active !== false,
+                        parent_id: c.parent_id ?? null,
+                        product_type: String(c.product_type ?? ''),
+                        unit_label: String(c.unit_label ?? ''),
+                        attributes: attributesToText(c.attribute_schema),
+                      })}>{fr ? 'Modifier' : 'Edit'}</button>
                       <button type="button" className="adm-link-btn danger" onClick={() => void onDelete({ id: c.id, name_en: c.name_en || c.slug })} aria-label={`${fr ? 'Supprimer' : 'Delete'} ${c.name_en}`}><Trash2 size={14} aria-hidden="true" /></button>
                     </div>
                   </td>
@@ -189,6 +243,39 @@ export function CategoriesPanel({
             <label htmlFor="cat-fr">Nom — Français</label>
             <input id="cat-fr" className="input" required maxLength={120} value={draft.name_fr} onChange={(e) => set({ name_fr: e.target.value })} />
           </div>
+        </div>
+
+        <div className="adm-section-title"><h3>{fr ? 'Rôle de la catégorie' : 'Category role'}</h3></div>
+        <div className="adm-form-grid">
+          <div className="field">
+            <label htmlFor="cat-type">{fr ? 'Type de produit de cette catégorie' : 'Product type of this category'}</label>
+            <select id="cat-type" className="select" value={draft.product_type} onChange={(e) => set({ product_type: e.target.value })}>
+              <option value="">{fr ? 'Hérité de la catégorie parente' : 'Inherited from the parent'}</option>
+              {PRODUCT_TYPES.map(([value, label]) => <option key={value} value={value}>{fr ? label : label}</option>)}
+            </select>
+            <span className="hint">{fr
+              ? 'Un produit créé dans cette catégorie reçoit ce type : un téléchargement ne demandera ni fournisseur ni poids, une prestation ne demandera pas d’expédition.'
+              : 'A product created in this category gets this type: a download asks for no supplier or weight, a service asks for no shipping.'}</span>
+          </div>
+          <div className="field">
+            <label htmlFor="cat-unit">{fr ? 'Unité de vente' : 'Selling unit'}</label>
+            <input id="cat-unit" className="input" maxLength={40} placeholder={fr ? 'unité, licence, heure…' : 'unit, licence, hour…'} value={draft.unit_label} onChange={(e) => set({ unit_label: e.target.value })} />
+            <span className="hint">{fr ? 'Reprise dans le formulaire produit quand elle n’est pas déjà remplie.' : 'Applied to the product form when it is not filled in yet.'}</span>
+          </div>
+        </div>
+        <div className="field">
+          <label htmlFor="cat-attributes">{fr ? 'Caractéristiques propres à cette catégorie' : 'Characteristics specific to this category'}</label>
+          <textarea
+            id="cat-attributes"
+            className="textarea"
+            rows={5}
+            placeholder={'format | Format | Format | select | PDF,EPUB\npages | Nombre de pages | Pages | number'}
+            value={draft.attributes}
+            onChange={(e) => set({ attributes: e.target.value })}
+          />
+          <span className="hint">{fr
+            ? 'Une ligne par caractéristique : clé | libellé français | libellé anglais | texte, nombre ou select | options séparées par des virgules. Les sous-catégories héritent de celles de la catégorie parente.'
+            : 'One line per characteristic: key | French label | English label | text, number or select | comma-separated options. Subcategories inherit from their parent.'}</span>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 12, flexWrap: 'wrap' }}>
           <label className="adm-check" style={{ alignItems: 'center' }}>

@@ -1,6 +1,6 @@
 'use client';
 
-import { Fragment, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import { Image as ImageIcon, Save, Trash2, Upload, Video } from 'lucide-react';
 import { formatMoney, majorToMinor, minorToMajor } from '../../../lib/money';
 import type { AdminLang } from '../i18n';
@@ -12,6 +12,9 @@ import { Alert, Btn, fmtDate, Modal, Switch, toLocalInput } from '../ui';
 import { useAdmin } from '../context';
 import { productQualityIssues } from '../../../lib/commerce/product-quality';
 import { extractSpecs } from '../../../lib/ai/specs';
+import {
+  buildCategoryTree, categoryPath, categoryRole, type CategoryAttribute, type CategoryNode,
+} from '../../../lib/commerce/category-roles';
 
 export interface ProductForm {
   id: string;
@@ -195,7 +198,7 @@ export function ProductModal({
   onOpenCatalog: () => void;
 }) {
   const fr = lang === 'fr';
-  const { uploadMedia, toast } = useAdmin();
+  const { api, uploadFile, uploadMedia, toast } = useAdmin();
   const [tab, setTab] = useState<TabKey>('basics');
   const [mediaBusy, setMediaBusy] = useState(false);
   const set = (patch: Partial<ProductForm>) => setForm({ ...form, ...patch });
@@ -274,6 +277,26 @@ export function ProductModal({
     return reasons;
   }, [form.status, form.visible, form.b2b_only, form.publish_at, form.unpublish_at, fr, lang]);
 
+  /* Digital delivery files, read from the private bucket rows. */
+  const [files, setFiles] = useState<Row[]>([]);
+  const [fileBusy, setFileBusy] = useState(false);
+  const [fileLimit, setFileLimit] = useState('5');
+  const [fileTitle, setFileTitle] = useState('');
+  const [fileDays, setFileDays] = useState('365');
+  const activeFiles = files.filter((f) => f.active !== false);
+
+  useEffect(() => {
+    if (!form.id) {
+      setFiles([]);
+      return;
+    }
+    let alive = true;
+    api(`/api/admin/catalog?productId=${form.id}`, 'GET')
+      .then((body) => { if (alive) setFiles(Array.isArray(body?.files) ? body.files : []); })
+      .catch(() => { if (alive) setFiles([]); });
+    return () => { alive = false; };
+  }, [api, form.id]);
+
   /* Completeness checklist shared with the server-side publication gate. */
   const qualityIssues = useMemo(() => productQualityIssues({
     product_type: form.product_type,
@@ -288,32 +311,136 @@ export function ProductModal({
     width_mm: form.width_mm === '' ? null : Number(form.width_mm),
     height_mm: form.height_mm === '' ? null : Number(form.height_mm),
     min_order_quantity: form.min_order_quantity === '' ? null : Number(form.min_order_quantity),
-  }), [form.product_type, form.title_en, form.title_fr, form.description_en, form.description_fr, form.image_url, form.gallery, form.weight_grams, form.length_mm, form.width_mm, form.height_mm, form.min_order_quantity]);
+    file_count: activeFiles.length,
+  }), [form.product_type, form.title_en, form.title_fr, form.description_en, form.description_fr, form.image_url, form.gallery, form.weight_grams, form.length_mm, form.width_mm, form.height_mm, form.min_order_quantity, activeFiles.length]);
   const blockingIssues = qualityIssues.filter((i) => i.blocking);
   const advisoryIssues = qualityIssues.filter((i) => !i.blocking);
 
-  /* Categories listed as a tree (family → category → subcategory) so the
-     select shows where each one sits before it is picked. */
-  const categoryOptions = useMemo(() => {
-    const out: Array<{ row: Row; depth: number }> = [];
-    const byId = new Map(categories.map((c) => [String(c.id), c]));
-    const kidsOf = (id: string) => categories.filter((c) => String(c.parent_id ?? '') === id);
-    const walk = (row: Row, depth: number) => {
-      out.push({ row, depth });
-      if (depth < 2) kidsOf(String(row.id)).forEach((kid) => walk(kid, depth + 1));
-    };
-    categories.filter((c) => !c.parent_id || !byId.has(String(c.parent_id))).forEach((root) => walk(root, 0));
-    const listed = new Set(out.map((o) => String(o.row.id)));
-    for (const c of categories) if (!listed.has(String(c.id))) out.push({ row: c, depth: 0 });
-    return out;
-  }, [categories]);
+  /* The taxonomy is a three-level tree (family → category → subcategory). Each level is a
+     separate select, and each select only lists the children of the level above: picking
+     "Livres numériques" shows PDF, EPUB, Guides… and nothing from another family. */
+  const tree = useMemo(() => buildCategoryTree(categories as unknown as CategoryNode[]), [categories]);
+  const path = useMemo(() => categoryPath(categories as unknown as CategoryNode[], form.category_id), [categories, form.category_id]);
+  const familyNode = useMemo(() => tree.find((n) => String(n.id) === String(path[0]?.id ?? '')) ?? null, [tree, path]);
+  const categoryNode = useMemo(
+    () => familyNode?.children.find((n) => String(n.id) === String(path[1]?.id ?? '')) ?? null,
+    [familyNode, path],
+  );
+  const subcategoryNode = useMemo(
+    () => categoryNode?.children.find((n) => String(n.id) === String(path[2]?.id ?? '')) ?? null,
+    [categoryNode, path],
+  );
+  const role = useMemo(() => categoryRole(categories as unknown as CategoryNode[], form.category_id), [categories, form.category_id]);
+
+  /* Category characteristics are stored in products.specs, next to the supplier parameters,
+     so the product page can show a technical sheet instead of a paragraph of prose. */
+  const specsBag = useMemo(() => parseSpecLines(form.specs), [form.specs]);
+  const setAttribute = (key: string, value: string) => {
+    const next: Record<string, string> = { ...specsBag };
+    const trimmed = value.trim();
+    if (trimmed) next[key] = trimmed;
+    else delete next[key];
+    set({ specs: Object.entries(next).map(([k, v]) => `${k}: ${v}`).join('\n') });
+  };
+
+  const kindFor = (type: string) => (type.startsWith('digital') || type === 'bundle' ? 'digital' : type === 'web_service' ? 'service' : 'physical');
+
+  /* Picking a category applies its role: the product type, the selling unit and the
+     attribute sheet. Nothing is forced once the admin has typed something else. */
+  const selectCategory = (id: string) => {
+    const next = categoryRole(categories as unknown as CategoryNode[], id);
+    const patch: Partial<ProductForm> = { category_id: id };
+    if (next.product_type) {
+      patch.product_type = next.product_type;
+      patch.kind = kindFor(next.product_type);
+      if (next.product_type !== 'physical_dropship') patch.supplier_id = '';
+    }
+    if (next.unit_label) patch.unit_label = next.unit_label;
+    set(patch);
+  };
 
   const tabs: Array<[TabKey, string]> = [
     ['basics', fr ? 'Essentiel' : 'Basics'],
     ['pricing', fr ? 'Tarification' : 'Pricing'],
-    ['logistics', isPhysical ? (fr ? 'Expédition & stock' : 'Shipping & stock') : (fr ? 'Quantité & stock' : 'Quantity & stock')],
+    ['logistics', isPhysical
+      ? (fr ? 'Expédition & stock' : 'Shipping & stock')
+      : isDigital
+        ? (fr ? 'Livraison numérique' : 'Digital delivery')
+        : (fr ? 'Prestation' : 'Service')],
     ['advanced', fr ? 'Médias & SEO' : 'Media & SEO'],
   ];
+
+  async function reloadFiles() {
+    if (!form.id) return;
+    try {
+      const body = await api(`/api/admin/catalog?productId=${form.id}`, 'GET');
+      setFiles(Array.isArray(body?.files) ? body.files : []);
+    } catch {
+      setFiles([]);
+    }
+  }
+
+  /* The deliverable itself: private bucket, then a product_files row. The buyer never sees
+     the storage path, only a signed grant created when the payment clears. */
+  async function uploadDeliveryFile(file: File | null) {
+    if (!file || !form.id) return;
+    setFileBusy(true);
+    try {
+      const stored = await uploadFile(file, form.id);
+      /* The buyer sees this name in the e-mail and on the order page, so the admin can set it;
+         the file name is only the fallback. */
+      const title = fileTitle.trim().slice(0, 160)
+        || file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim().slice(0, 160)
+        || 'fichier';
+      await api('/api/admin/catalog', 'POST', {
+        entity: 'file',
+        product_id: form.id,
+        data: {
+          title,
+          storage_path: stored.path,
+          storage_bucket: stored.bucket,
+          mime_type: stored.mime,
+          size_bytes: stored.size,
+          max_downloads: Number(fileLimit) > 0 ? Number(fileLimit) : null,
+          access_days: Number(fileDays) > 0 ? Number(fileDays) : null,
+        },
+      });
+      await reloadFiles();
+      setFileTitle('');
+      toast('success', fr
+        ? 'Fichier attaché : il sera livré automatiquement après le paiement.'
+        : 'File attached: it will be delivered automatically after payment.');
+    } catch (error) {
+      toast('error', error instanceof Error ? error.message : (fr ? 'Échec de l’envoi du fichier.' : 'File upload failed.'));
+    } finally {
+      setFileBusy(false);
+    }
+  }
+
+  async function toggleDeliveryFile(file: Row) {
+    setFileBusy(true);
+    try {
+      await api('/api/admin/catalog', 'PATCH', { entity: 'file', id: file.id, changes: { active: file.active === false } });
+      await reloadFiles();
+    } catch (error) {
+      toast('error', error instanceof Error ? error.message : (fr ? 'Impossible de modifier ce fichier.' : 'Could not update this file.'));
+    } finally {
+      setFileBusy(false);
+    }
+  }
+
+  async function removeDeliveryFile(file: Row) {
+    setFileBusy(true);
+    try {
+      await api('/api/admin/catalog', 'DELETE', { entity: 'file', id: file.id });
+      await reloadFiles();
+      toast('success', fr ? 'Fichier retiré de la fiche.' : 'File removed from the listing.');
+    } catch (error) {
+      toast('error', error instanceof Error ? error.message : (fr ? 'Impossible de retirer ce fichier.' : 'Could not remove this file.'));
+    } finally {
+      setFileBusy(false);
+    }
+  }
 
   async function uploadProductMedia(files: FileList | null) {
     if (!files?.length) return;
@@ -409,23 +536,97 @@ export function ProductModal({
                   {PRODUCT_STATUSES.map(([v, l]) => <option key={v} value={v}>{fr ? statusLabel(v, lang) : l}</option>)}
                 </select>
               </div>
-              <div className="field">
-                <label htmlFor="pm-category">{fr ? 'Catégorie' : 'Category'}</label>
-                <select id="pm-category" className="select" value={form.category_id} onChange={(e) => set({ category_id: e.target.value })}>
-                  <option value="">{fr ? 'Sans catégorie' : 'Uncategorised'}</option>
-                  {categoryOptions.map(({ row: c, depth }) => (
-                    <option key={c.id} value={c.id}>{`${depth === 0 ? '' : (depth === 1 ? '\u00a0\u00a0└ ' : '\u00a0\u00a0\u00a0\u00a0└ ')}${fr ? c.name_fr || c.name_en : c.name_en}`}</option>
-                  ))}
-                </select>
+              <div className="field span-2">
+                <label>{fr ? 'Rattachement au catalogue' : 'Catalogue placement'}</label>
+                <div className="adm-form-grid-3" style={{ marginTop: 6 }}>
+                  <div className="field">
+                    <label htmlFor="pm-family">{fr ? 'Famille' : 'Family'}</label>
+                    <select id="pm-family" className="select" value={familyNode ? String(familyNode.id) : ''} onChange={(e) => selectCategory(e.target.value)}>
+                      <option value="">{fr ? 'Choisir une famille' : 'Choose a family'}</option>
+                      {tree.map((node) => <option key={node.id} value={node.id}>{fr ? node.name_fr || node.name_en : node.name_en || node.name_fr}</option>)}
+                    </select>
+                  </div>
+                  <div className="field">
+                    <label htmlFor="pm-category">{fr ? 'Catégorie' : 'Category'}</label>
+                    <select
+                      id="pm-category"
+                      className="select"
+                      value={categoryNode ? String(categoryNode.id) : ''}
+                      disabled={!familyNode || !familyNode.children.length}
+                      onChange={(e) => selectCategory(e.target.value || String(familyNode?.id ?? ''))}
+                    >
+                      <option value="">{familyNode ? (fr ? 'Toute la famille' : 'Whole family') : (fr ? 'Choisissez une famille' : 'Choose a family first')}</option>
+                      {(familyNode?.children ?? []).map((node) => <option key={node.id} value={node.id}>{fr ? node.name_fr || node.name_en : node.name_en || node.name_fr}</option>)}
+                    </select>
+                  </div>
+                  <div className="field">
+                    <label htmlFor="pm-subcategory">{fr ? 'Sous-catégorie' : 'Subcategory'}</label>
+                    <select
+                      id="pm-subcategory"
+                      className="select"
+                      value={subcategoryNode ? String(subcategoryNode.id) : ''}
+                      disabled={!categoryNode || !categoryNode.children.length}
+                      onChange={(e) => selectCategory(e.target.value || String(categoryNode?.id ?? ''))}
+                    >
+                      <option value="">{categoryNode?.children.length ? (fr ? 'Toute la catégorie' : 'Whole category') : (fr ? 'Aucune sous-catégorie' : 'No subcategory')}</option>
+                      {(categoryNode?.children ?? []).map((node) => <option key={node.id} value={node.id}>{fr ? node.name_fr || node.name_en : node.name_en || node.name_fr}</option>)}
+                    </select>
+                  </div>
+                </div>
+                <span className="hint">
+                  {role.product_type
+                    ? (fr
+                      ? `Rôle de la catégorie : ${statusLabel(role.product_type, lang)}. Il fixe le formulaire et le mode de livraison.`
+                      : `Category role: ${statusLabel(role.product_type, lang)}. It decides the form and the delivery mode.`)
+                    : (fr
+                      ? 'Cette catégorie ne définit pas encore de rôle : choisissez le type de produit ci-dessus.'
+                      : 'This category has no role yet: pick the product type above.')}
+                </span>
               </div>
-              <div className="field">
-                <label htmlFor="pm-supplier">{fr ? 'Fournisseur d’expédition' : 'Fulfilment supplier'}</label>
-                <select id="pm-supplier" className="select" value={form.supplier_id} onChange={(e) => applySupplierDefaults(e.target.value)}>
-                  <option value="">{fr ? 'Aucun fournisseur' : 'No supplier'}</option>
-                  {activeSuppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-                </select>
-                {isPhysical && !form.supplier_id && <span className="hint">{fr ? 'Requis avant de pouvoir publier un produit physique.' : 'Required before a physical product can be published.'}</span>}
-              </div>
+              {isPhysical && (
+                <div className="field">
+                  <label htmlFor="pm-supplier">{fr ? 'Fournisseur d’expédition' : 'Fulfilment supplier'}</label>
+                  <select id="pm-supplier" className="select" value={form.supplier_id} onChange={(e) => applySupplierDefaults(e.target.value)}>
+                    <option value="">{fr ? 'Aucun fournisseur' : 'No supplier'}</option>
+                    {activeSuppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                  </select>
+                  {!form.supplier_id && <span className="hint">{fr ? 'Requis avant de pouvoir publier un produit physique.' : 'Required before a physical product can be published.'}</span>}
+                </div>
+              )}
+              {role.attributes.length > 0 && (
+                <div className="field span-2">
+                  <div className="adm-section-title"><h3>{fr ? 'Caractéristiques de la catégorie' : 'Category characteristics'}</h3></div>
+                  <div className="adm-form-grid">
+                    {role.attributes.map((attr: CategoryAttribute) => (
+                      <div className="field" key={attr.key}>
+                        <label htmlFor={`pm-attr-${attr.key}`}>{fr ? attr.fr : attr.en}{attr.required ? ' *' : ''}</label>
+                        {attr.type === 'select' && attr.options?.length ? (
+                          <select
+                            id={`pm-attr-${attr.key}`}
+                            className="select"
+                            value={specsBag[attr.key] ?? ''}
+                            onChange={(e) => setAttribute(attr.key, e.target.value)}
+                          >
+                            <option value="">{fr ? 'Non précisé' : 'Not specified'}</option>
+                            {attr.options.map((option) => <option key={option} value={option}>{option}</option>)}
+                          </select>
+                        ) : (
+                          <input
+                            id={`pm-attr-${attr.key}`}
+                            className="input"
+                            type={attr.type === 'number' ? 'number' : 'text'}
+                            value={specsBag[attr.key] ?? ''}
+                            onChange={(e) => setAttribute(attr.key, e.target.value)}
+                          />
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                  <span className="hint">{fr
+                    ? 'Ces valeurs alimentent la fiche technique affichée sur la page produit. Elles sont propres à la sous-catégorie sélectionnée.'
+                    : 'These values feed the technical sheet shown on the product page. They belong to the selected subcategory.'}</span>
+                </div>
+              )}
               {qualityIssues.length > 0 && (
                 <div className="field span-2">
                   <Alert kind={blockingIssues.length ? 'warn' : 'info'}>
@@ -558,6 +759,76 @@ export function ProductModal({
 
         {tab === 'logistics' && (
           <>
+            {isDigital && (
+              <>
+                <div className="adm-section-title"><h3>{fr ? 'Fichier livré au client' : 'File delivered to the customer'}</h3></div>
+                <p className="modal-note">{fr
+                  ? 'Le fichier reste dans le bac privé product-files : il n’est jamais public. Chaque acheteur reçoit un lien signé, limité en nombre de téléchargements et dans le temps.'
+                  : 'The file stays in the private product-files bucket: it is never public. Each buyer receives a signed link, limited in number of downloads and in time.'}</p>
+                {!form.id ? (
+                  <Alert kind="info">{fr
+                    ? 'Enregistrez la fiche une première fois, puis revenez ici pour envoyer le fichier et publier.'
+                    : 'Save the listing once, then come back here to upload the file and publish.'}</Alert>
+                ) : (
+                  <>
+                    <div className="adm-form-grid" style={{ marginBottom: 14 }}>
+                      <div className="field">
+                        <label htmlFor="pm-file-title">{fr ? 'Nom affiché au client (facultatif)' : 'Name shown to the buyer (optional)'}</label>
+                        <input id="pm-file-title" className="input" value={fileTitle} maxLength={160} onChange={(e) => setFileTitle(e.target.value)} placeholder={fr ? 'Ex. Guide complet — édition 2026' : 'e.g. Complete guide — 2026 edition'} />
+                      </div>
+                      <div className="field">
+                        <label htmlFor="pm-file-limit">{fr ? 'Téléchargements autorisés par acheteur' : 'Downloads allowed per buyer'}</label>
+                        <input id="pm-file-limit" className="input" type="number" min="1" step="1" value={fileLimit} onChange={(e) => setFileLimit(e.target.value)} />
+                      </div>
+                      <div className="field">
+                        <label htmlFor="pm-file-days">{fr ? 'Validité du lien (jours)' : 'Link validity (days)'}</label>
+                        <input id="pm-file-days" className="input" type="number" min="1" step="1" value={fileDays} onChange={(e) => setFileDays(e.target.value)} />
+                      </div>
+                    </div>
+                    {files.length === 0 ? (
+                      <Alert kind="warn">{fr
+                        ? 'Aucun fichier pour l’instant : un produit numérique sans fichier ne peut pas être publié.'
+                        : 'No file yet: a digital product without a file cannot be published.'}</Alert>
+                    ) : (
+                      <div style={{ marginBottom: 14 }}>
+                        {files.map((file) => (
+                          <div key={String(file.id)} style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'flex-start', padding: '9px 0', borderBottom: '1px solid var(--adm-line)' }}>
+                            <div>
+                              <strong>{String(file.title ?? '—')}</strong>
+                              <span className="hint" style={{ display: 'block' }}>
+                                {String(file.version ?? 'v1')}
+                                {' · '}
+                                {file.max_downloads ? `${file.max_downloads} ${fr ? 'téléchargements' : 'downloads'}` : (fr ? 'téléchargements illimités' : 'unlimited downloads')}
+                                {' · '}
+                                {file.access_days ? `${file.access_days} ${fr ? 'jours' : 'days'}` : (fr ? 'sans expiration' : 'no expiry')}
+                                {file.active === false ? ` · ${fr ? 'inactif' : 'inactive'}` : ''}
+                              </span>
+                            </div>
+                            <div style={{ display: 'flex', gap: 8, flex: 'none' }}>
+                              <Btn variant="secondary" size="sm" disabled={fileBusy} onClick={() => void toggleDeliveryFile(file)}>
+                                {file.active === false ? (fr ? 'Activer' : 'Enable') : (fr ? 'Désactiver' : 'Disable')}
+                              </Btn>
+                              <Btn variant="ghost" size="sm" disabled={fileBusy} icon={<Trash2 size={14} aria-hidden="true" />} onClick={() => void removeDeliveryFile(file)}>
+                                {fr ? 'Retirer' : 'Remove'}
+                              </Btn>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    <label className={`btn btn-secondary${fileBusy ? ' disabled' : ''}`} style={{ cursor: fileBusy ? 'not-allowed' : 'pointer' }}>
+                      <Upload size={14} aria-hidden="true" /> {fileBusy ? (fr ? 'Envoi…' : 'Uploading…') : (fr ? 'Envoyer le fichier' : 'Upload the file')}
+                      <input type="file" hidden disabled={fileBusy} onChange={(e) => { void uploadDeliveryFile(e.target.files?.[0] ?? null); e.currentTarget.value = ''; }} />
+                    </label>
+                    <span className="hint" style={{ display: 'block', marginTop: 6 }}>{fr
+                      ? 'PDF, EPUB, ZIP, images, vidéo, audio… 200 Mo maximum. La quantité de vente est fixée à 1 : ce fichier s’achète à l’unité.'
+                      : 'PDF, EPUB, ZIP, images, video, audio… 200 MB maximum. The selling quantity is fixed at 1: this file is bought per unit.'}</span>
+                  </>
+                )}
+              </>
+            )}
+            {!isDigital && (
+            <>
             <div className="adm-form-grid">
               <div className="field">
                 <label htmlFor="pm-min">{fr ? 'Quantité minimale de commande' : 'Minimum order quantity'}</label>
@@ -654,9 +925,11 @@ export function ProductModal({
                 label={<span>{fr ? 'Autoriser les quantités fractionnaires' : 'Allow fractional quantities'}<span style={{ display: 'block', fontSize: 12, color: 'var(--adm-ink-3)', fontWeight: 400 }}>{fr ? 'Pour les services vendus à l’heure, au jour ou par unités partielles.' : 'For services sold by hours, days or partial units.'}</span></span>}
               />
             </div>
+            </>
+            )}
             {isDigital && <p className="modal-note">{fr
-              ? 'Les biens numériques ne nécessitent pas de zones de livraison. Joignez leurs fichiers de téléchargement depuis « Variantes, paliers & fichiers ».'
-              : 'Digital goods do not require shipping zones. Attach their download files from “Variants, tiers & files”.'}</p>}
+              ? 'Les biens numériques ne passent par aucune zone de livraison et ne demandent ni fournisseur ni poids : la livraison est le lien de téléchargement.'
+              : 'Digital goods go through no shipping zone and need neither a supplier nor a weight: the delivery is the download link.'}</p>}
             {isPhysical && !form.supplier_id && (
               <div style={{ marginTop: 12 }}><Alert kind="warn">{fr
                 ? 'Assignez un fournisseur d’expédition actif dans l’onglet Essentiel avant de publier ce produit physique.'

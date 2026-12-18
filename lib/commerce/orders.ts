@@ -361,6 +361,8 @@ export async function markOrderPaid(orderId: string, details: PaidSessionDetails
   }>;
 
   // Digital delivery: grants for published files of digital products.
+  type DownloadLink = { token: string; title: string; expiresAt: string | null; maxDownloads: number | null };
+  const downloadLinks: DownloadLink[] = [];
   const digitalItems = orderItems.filter((item) => item.product_type && isDigitalType(item.product_type));
   if (digitalItems.length) {
     const productIds = Array.from(new Set(digitalItems.map((i) => i.product_id).filter((id): id is string => Boolean(id))));
@@ -392,8 +394,23 @@ export async function markOrderPaid(orderId: string, details: PaidSessionDetails
       }
     }
     if (grants.length) {
-      const { error: grantError } = await sb.from('download_grants').insert(grants);
+      /* One grant per purchased line and file (unique index), so a duplicated webhook can
+         never hand out a second link. The grant id *is* the capability: it goes straight into
+         the confirmation e-mail, so the buyer downloads without an account and without a
+         second e-mail. */
+      const { error: grantError } = await sb
+        .from('download_grants')
+        .upsert(grants, { onConflict: 'order_item_id,file_id', ignoreDuplicates: true });
       if (grantError) console.error('Download grant creation failed', grantError.message);
+      const { data: created } = await sb
+        .from('download_grants')
+        .select('id, title, expires_at, max_downloads, revoked_at')
+        .eq('order_id', orderId)
+        .order('created_at');
+      for (const grant of (created ?? []) as Array<{ id: string; title: string; expires_at: string | null; max_downloads: number | null; revoked_at: string | null }>) {
+        if (grant.revoked_at) continue;
+        downloadLinks.push({ token: grant.id, title: grant.title, expiresAt: grant.expires_at, maxDownloads: grant.max_downloads });
+      }
       events.push({ type: 'digital_delivered', message: `Digital access prepared for ${grants.length} file(s).` });
     } else {
       events.push({ type: 'digital_pending', message: 'Digital files are not attached yet; deliver manually.' });
@@ -513,9 +530,17 @@ export async function markOrderPaid(orderId: string, details: PaidSessionDetails
         quantity: Number(item.quantity),
         totalLabel: formatMinor(Number(item.line_total_minor ?? item.unit_price_minor ?? 0), currency, 'fr'),
       })),
-      orderUrl: `${process.env.APP_URL ?? ''}/${String(order.locale ?? 'fr')}/order/${order.order_number}`,
+      /* The public order page is opened with the Stripe session as its capability; without
+         it the button in the e-mail would land on an empty page. */
+      orderUrl: `${(process.env.APP_URL ?? '').replace(/\/$/, '')}/${String(order.locale ?? 'fr')}/order/${order.order_number}${details.sessionId ? `?session_id=${encodeURIComponent(details.sessionId)}` : ''}`,
       locale: order.locale === 'en' ? 'en' : 'fr',
       hasDownloads: orderItems.some((item) => item.product_type && isDigitalType(item.product_type)),
+      downloads: downloadLinks.map((link) => ({
+        url: `${(process.env.APP_URL ?? '').replace(/\/$/, '')}/api/download/${link.token}?locale=${order.locale === 'en' ? 'en' : 'fr'}`,
+        title: link.title,
+        expiresAt: link.expiresAt,
+        maxDownloads: link.maxDownloads,
+      })),
     });
     await sb.from('order_events').insert({
       order_id: orderId,

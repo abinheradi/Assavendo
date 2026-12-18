@@ -454,12 +454,14 @@ async function loadOtherSuppliers(supabase: SupabaseClient, excludeId: string | 
 }
 
 async function loadCategories(supabase: SupabaseClient): Promise<CategoryOption[]> {
-  const { data } = await supabase.from('categories').select('id,slug,name_en,name_fr').eq('active', true).order('sort_order').limit(100);
+  const { data } = await supabase.from('categories').select('id,slug,name_en,name_fr,product_type,unit_label').eq('active', true).order('sort_order').limit(300);
   return ((data ?? []) as Array<Record<string, unknown>>).map((c) => ({
     id: String(c.id),
     slug: String(c.slug),
     name_en: String(c.name_en),
     name_fr: String(c.name_fr),
+    product_type: c.product_type ? String(c.product_type) : null,
+    unit_label: c.unit_label ? String(c.unit_label) : null,
   }));
 }
 
@@ -1016,6 +1018,16 @@ async function draftAndCreateProducts(
       video_urls: (candidate.video_urls ?? []).filter((u) => typeof u === 'string' && /^https?:\/\/\S+$/i.test(u)),
       suggested_price: draft.suggested_price,
     };
+    /* The category knows what it sells: a PDF is a download even when the run was started
+       with the generic physical default. The category role therefore wins. */
+    const draftCategory = content.category_id
+      ? inputs.categories.find((c) => c.id === content.category_id) ?? null
+      : null;
+    const draftProductType = draftCategory?.product_type || options.productType;
+    if (!content.unit_label || content.unit_label === 'unit') {
+      if (draftCategory?.unit_label) content.unit_label = draftCategory.unit_label;
+    }
+
     let row = assembleDraftRow(
       content,
       {
@@ -1024,7 +1036,7 @@ async function draftAndCreateProducts(
         supplierSku: candidate.supplier_sku ?? null,
         costMinor,
         currency: inputs.currency,
-        productType: options.productType,
+        productType: draftProductType,
         marginPercent: effectiveMargin,
         categoryMap,
         defaultCategoryId,

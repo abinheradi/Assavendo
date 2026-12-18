@@ -1,7 +1,8 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ChevronRight, Package } from 'lucide-react';
-import { getPublishedCatalog, publicProduct } from '../../../../lib/commerce/store';
+import { getPublishedCatalog, getStoreCategories, publicProduct } from '../../../../lib/commerce/store';
+import { attributeRows, categoryRole, type CategoryNode } from '../../../../lib/commerce/category-roles';
 import { createTranslator, isLocale, PRODUCT_TYPE_LABELS } from '../../../../lib/i18n';
 import { ProductPurchase } from '../../../../components/shop/product-purchase';
 import { ProductCard } from '../../../../components/shop/product-card';
@@ -41,6 +42,10 @@ export default async function ProductPage({ params }: { params: Promise<{ locale
   if (!data) notFound();
   const { product, related } = data;
   const label = PRODUCT_TYPE_LABELS[product.type]?.[locale] ?? product.type;
+  /* The category decides what a listing must document; the values live in products.specs. */
+  const categories = await getStoreCategories();
+  const role = categoryRole(categories as unknown as CategoryNode[], product.categoryId ?? null);
+  const specRows = attributeRows(product.specs, role.attributes, locale);
 
   const jsonLd = {
     '@context': 'https://schema.org',
@@ -93,6 +98,24 @@ export default async function ProductPage({ params }: { params: Promise<{ locale
           <ProductPurchase product={product} locale={locale} />
         </div>
       </div>
+
+      {specRows.length > 0 && (
+        <section className="section" style={{ paddingTop: 0 }}>
+          <div className="container">
+            <h2 className="display" style={{ fontSize: '1.5rem', marginBottom: 14 }}>
+              {locale === 'fr' ? 'Fiche technique' : 'Specifications'}
+            </h2>
+            <dl className="spec-sheet">
+              {specRows.map((row) => (
+                <div key={row.key} className="spec-row">
+                  <dt>{row.label}</dt>
+                  <dd>{row.value}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+        </section>
+      )}
 
       {related.length > 0 && (
         <section className="section" style={{ paddingTop: 0 }}>

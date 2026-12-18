@@ -72,6 +72,8 @@ export interface ProductRow {
   tax_class: string;
   publish_at: string | null;
   unpublish_at: string | null;
+  /** Category attributes and supplier parameters, key → value. */
+  specs?: Record<string, unknown> | null;
   metadata: Record<string, unknown>;
   created_at: string;
   updated_at: string;

@@ -184,6 +184,30 @@ function applyAdvanced(target: Record<string, unknown>, source: Record<string, u
   return null;
 }
 
+/** Active files a digital product can actually deliver. */
+async function activeFileCount(ctx: Awaited<ReturnType<typeof getAdminContext>>, productId: string): Promise<number> {
+  const { count } = await ctx.supabase
+    .from('product_files')
+    .select('id', { count: 'exact', head: true })
+    .eq('product_id', productId)
+    .eq('active', true);
+  return count ?? 0;
+}
+
+/**
+ * A downloadable product keeps none of the shipping fields: no supplier, no weight, no
+ * customs code. Leaving them behind is how a digital listing ended up asking for a
+ * fulfilment supplier in the first place.
+ */
+function dropShippingFieldsFor(target: Record<string, unknown>, productType: string): void {
+  if (productType === 'physical_dropship') return;
+  for (const key of ['supplier_id', 'weight_grams', 'length_mm', 'width_mm', 'height_mm', 'hs_code', 'origin_country', 'warranty_months', 'processing_days']) {
+    target[key] = null;
+  }
+  target.track_inventory = false;
+  target.backorder_allowed = false;
+}
+
 export async function POST(request: NextRequest) {
   const { ctx, response } = await authorize();
   if (response) return response;
@@ -249,6 +273,12 @@ export async function POST(request: NextRequest) {
     if (advancedError) return NextResponse.json({ error: advancedError }, { status: 400 });
     if (row.pricing_mode === 'cost_plus_margin' && (row.cost_price_minor === null || row.cost_price_minor === undefined)) {
       return NextResponse.json({ error: 'Cost-plus pricing requires a cost price.' }, { status: 400 });
+    }
+    dropShippingFieldsFor(row, productType);
+    if (productType.startsWith('digital') && status === 'published') {
+      return NextResponse.json({
+        error: 'A digital product needs its delivery file before publication. Save it as a draft, upload the file, then publish.',
+      }, { status: 400 });
     }
     /* A listing with an empty description, no image or no physical parameter must not go live. */
     if (row.status === 'published') {
@@ -337,12 +367,14 @@ export async function PATCH(request: NextRequest) {
     if (nextPricingMode === 'cost_plus_margin' && (nextCost === null || nextCost === undefined)) {
       return NextResponse.json({ error: 'Cost-plus pricing requires a cost price.' }, { status: 400 });
     }
+    dropShippingFieldsFor(changes, nextType);
     /* Publishing (or editing a published listing) must leave a complete, sellable sheet. */
     if (nextStatus === 'published') {
       const merged: Record<string, unknown> = { ...(current as Record<string, unknown>), ...changes };
       merged.product_type = nextType;
       merged.status = nextStatus;
-      merged.supplier_id = nextSupplier;
+      merged.supplier_id = nextType === 'physical_dropship' ? nextSupplier : null;
+      merged.file_count = nextType.startsWith('digital') ? await activeFileCount(ctx, id) : null;
       const issues = blockingQualityIssues(merged as unknown as ProductQualityInput);
       if (issues.length) {
         return NextResponse.json({ error: qualityRefusalMessage(issues), issues }, { status: 400 });

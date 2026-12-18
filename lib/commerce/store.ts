@@ -59,7 +59,7 @@ export interface CatalogProduct extends ProductRow {
 }
 
 const PUBLISHED_SELECT =
-  'id,slug,sku,title_en,title_fr,description_en,description_fr,short_description_en,short_description_fr,product_type,kind,status,active,visible,b2b_only,category_id,base_price_minor,compare_at_price_minor,base_currency,unit_label,allow_fractional,min_order_quantity,order_multiple,max_order_quantity,pack_size,tier_mode,track_inventory,backorder_allowed,inventory_count,supplier_id,weight_grams,cost_price_minor,image_url,gallery,video_urls,tags,tax_class,publish_at,unpublish_at,metadata,created_at,updated_at,categories(slug,name_en,name_fr)';
+  'id,slug,sku,title_en,title_fr,description_en,description_fr,short_description_en,short_description_fr,product_type,kind,status,active,visible,b2b_only,category_id,base_price_minor,compare_at_price_minor,base_currency,unit_label,allow_fractional,min_order_quantity,order_multiple,max_order_quantity,pack_size,tier_mode,track_inventory,backorder_allowed,inventory_count,supplier_id,weight_grams,cost_price_minor,image_url,gallery,video_urls,tags,tax_class,publish_at,unpublish_at,specs,metadata,created_at,updated_at,categories(slug,name_en,name_fr)';
 
 /** Loads published products with active variants, quantity tiers and live availability. */
 async function loadPublishedCatalog(): Promise<CatalogProduct[]> {
@@ -121,6 +121,10 @@ export interface StoreCategory {
   parent_id: string | null;
   active: boolean;
   sort_order: number;
+  /** Category role: what a listing in it is, and which characteristics it documents. */
+  product_type?: string | null;
+  unit_label?: string | null;
+  attribute_schema?: unknown;
 }
 
 /** All active categories — roots and subcategories — for the storefront filters. */
@@ -139,7 +143,7 @@ async function loadStoreCategories(): Promise<StoreCategory[]> {
   const sb = createPublicClient();
   const { data, error } = await sb
     .from('categories')
-    .select('id,slug,name_en,name_fr,parent_id,active,sort_order')
+    .select('id,slug,name_en,name_fr,parent_id,active,sort_order,product_type,unit_label,attribute_schema')
     .eq('active', true)
     .order('sort_order');
   if (error || !data) return [];
@@ -184,6 +188,8 @@ export function publicProduct(p: CatalogProduct, locale: string) {
     id: p.id,
     slug: p.slug,
     sku: p.sku,
+    categoryId: p.category_id,
+    specs: p.specs && typeof p.specs === 'object' && !Array.isArray(p.specs) ? (p.specs as Record<string, string>) : {},
     type: p.product_type,
     title: localizedTitle(p, locale),
     shortDescription: locale === 'fr' ? p.short_description_fr || p.description_fr : p.short_description_en || p.description_en,
