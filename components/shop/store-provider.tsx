@@ -87,6 +87,8 @@ interface StoreContextValue {
   theme: 'light' | 'dark';
   pricing: CartPricingClient | null;
   cartBusy: boolean;
+  /** True while the delivery country is being saved and re-priced. */
+  countryBusy: boolean;
   cartOpen: boolean;
   searchOpen: boolean;
   setCartOpen: (open: boolean) => void;
@@ -148,6 +150,7 @@ export function StoreProvider({
   const [fxAvailable, setFxAvailable] = useState(true);
   const [theme, setThemeState] = useState<'light' | 'dark'>('light');
   const [pricing, setPricing] = useState<CartPricingClient | null>(null);
+  const [countryBusy, setCountryBusy] = useState(false);
   const [cartBusy, setCartBusy] = useState(false);
   const [cartOpen, setCartOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -255,15 +258,21 @@ export function StoreProvider({
   }, [cartAction, country, loadConfig, pricing]);
 
   const setCountry = useCallback(async (next: string | null) => {
+    /* The select and the shipping total update immediately: waiting for the
+       round-trip made the chosen country look unselected for a few seconds. */
+    const previous = country;
     setCountryState(next);
+    setCountryBusy(true);
     try {
       if (next) window.localStorage.setItem(COUNTRY_LOCALE_KEY, next);
       else window.localStorage.removeItem(COUNTRY_LOCALE_KEY);
     } catch {
       // ignore
     }
-    await cartAction({ action: 'country', country: next });
-  }, [cartAction]);
+    const result = await cartAction({ action: 'country', country: next });
+    if (!result.ok) setCountryState(previous);
+    setCountryBusy(false);
+  }, [cartAction, country]);
 
   const addToCart = useCallback(async (productId: string, quantity: number, variantId: string | null = null) => {
     const result = await cartAction({ action: 'add', productId, variantId, quantity });
@@ -284,6 +293,7 @@ export function StoreProvider({
     theme,
     pricing,
     cartBusy,
+    countryBusy,
     cartOpen,
     searchOpen,
     setCartOpen,
