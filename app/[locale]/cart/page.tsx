@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { ArrowRight, Download, Loader2, Minus, Package, Plus, ShoppingBag, Trash2, Truck, Wrench } from 'lucide-react';
 import { useStore } from '../../../components/shop/store-provider';
-import { countLabel, createTranslator, issueMessage, PRODUCT_TYPE_LABELS } from '../../../lib/i18n';
+import { countLabel, createTranslator, issueMessage, PRODUCT_TYPE_LABELS, unitLabel } from '../../../lib/i18n';
 import { formatMinor, formatQuantity } from '../../../lib/format';
 import { useDestinationCountries } from '../../../components/shop/use-destinations';
 import { CountryPicker } from '../../../components/shop/country-picker';
@@ -80,7 +80,10 @@ export default function CartPage({ params }: { params: Promise<{ locale: string 
                     {line.sku ? ` · ${line.sku}` : ''}
                   </span>
                   <span className="cart-line-meta">
-                    {formatMinor(line.effectiveUnitPriceMinor, line.currency, locale)} / {line.unitLabel}
+                    {formatMinor(line.effectiveUnitPriceMinor, line.currency, locale)}
+                    {line.type === 'digital_download' || line.type === 'digital_license' || line.type === 'digital_subscription'
+                      ? ''
+                      : ` / ${unitLabel(locale, line.unitLabel)}`}
                     {line.savedMinor > 0 && (
                       <span className="saving-pill" style={{ marginLeft: 8 }}>
                         {t('tierSave')} {formatMinor(line.savedMinor, line.currency, locale)}

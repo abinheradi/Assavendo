@@ -864,6 +864,47 @@ const dict = {
   },
 } as const;
 
+/**
+ * Feeds and the import form write the selling unit in their own words ("unit", "pcs",
+ * "lot"). Shown raw, a French page reads "par unit" and a product page looks unfinished,
+ * so the units that actually appear in the catalogue are translated. An unknown unit is
+ * kept as written rather than guessed.
+ */
+export const UNIT_LABELS: Record<string, { fr: string; en: string }> = {
+  unit: { fr: 'unité', en: 'unit' },
+  units: { fr: 'unité', en: 'unit' },
+  pc: { fr: 'pièce', en: 'piece' },
+  pcs: { fr: 'pièce', en: 'piece' },
+  piece: { fr: 'pièce', en: 'piece' },
+  pieces: { fr: 'pièce', en: 'piece' },
+  pack: { fr: 'lot', en: 'pack' },
+  lot: { fr: 'lot', en: 'lot' },
+  set: { fr: 'ensemble', en: 'set' },
+  pair: { fr: 'paire', en: 'pair' },
+  box: { fr: 'boîte', en: 'box' },
+  roll: { fr: 'rouleau', en: 'roll' },
+  hour: { fr: 'heure', en: 'hour' },
+  hours: { fr: 'heure', en: 'hour' },
+  day: { fr: 'jour', en: 'day' },
+  days: { fr: 'jour', en: 'day' },
+  month: { fr: 'mois', en: 'month' },
+  licence: { fr: 'licence', en: 'licence' },
+  license: { fr: 'licence', en: 'licence' },
+  download: { fr: 'téléchargement', en: 'download' },
+};
+
+/** The neutral unit carries no meaning on a download: the page then shows no "per" suffix. */
+export function unitLabel(locale: Locale, raw: string | null | undefined): string {
+  const key = (raw ?? '').trim().toLowerCase();
+  if (!key) return locale === 'fr' ? 'unité' : 'unit';
+  return UNIT_LABELS[key]?.[locale] ?? raw!.trim();
+}
+
+export function isNeutralUnit(raw: string | null | undefined): boolean {
+  const key = (raw ?? '').trim().toLowerCase();
+  return key === '' || key === 'unit' || key === 'units';
+}
+
 export type TranslationKey = keyof typeof dict.fr;
 
 export function translate(locale: Locale, key: TranslationKey, params?: Record<string, string | number>): string {

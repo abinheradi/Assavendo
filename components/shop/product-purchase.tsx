@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react';
 import { Check, Download, Minus, Plus, ShieldCheck, Truck, Wrench } from 'lucide-react';
 import { useStore } from './store-provider';
-import { PRODUCT_TYPE_LABELS, createTranslator, issueMessage } from '../../lib/i18n';
+import { PRODUCT_TYPE_LABELS, createTranslator, isNeutralUnit, issueMessage, unitLabel } from '../../lib/i18n';
 import { formatMinor, formatQuantity } from '../../lib/format';
 import type { CatalogCard } from './shell';
 
@@ -58,6 +58,12 @@ export function ProductPurchase({ product, locale }: { product: CatalogCard; loc
   const effectiveMax = product.availableQuantity !== null && !product.backorderAllowed
     ? Math.min(max ?? Number.MAX_SAFE_INTEGER, product.availableQuantity)
     : max;
+
+  /* "par unité" adds nothing to a download, where the price is simply the price. It stays
+     for physical and service listings, and for any unit that carries meaning (lot, heure). */
+  const unit = unitLabel(locale, product.unitLabel);
+  const digital = product.type === 'digital_download' || product.type === 'digital_license' || product.type === 'digital_subscription';
+  const showUnit = !(digital && isNeutralUnit(product.unitLabel));
 
   const preview = useMemo(() => previewTier(baseUnit, product.tiers, quantity, product.tierMode), [baseUnit, product.tiers, quantity, product.tierMode]);
   const saved = Math.max(0, baseUnit * quantity - preview.total);
@@ -131,10 +137,12 @@ export function ProductPurchase({ product, locale }: { product: CatalogCard; loc
         {product.compareAtPriceMinor && product.compareAtPriceMinor > baseUnit && (
           <span className="price-compare">{store.formatPrice(product.compareAtPriceMinor, product.baseCurrency)}</span>
         )}
-        <span className="muted" style={{ fontSize: '0.86rem' }}>
-          {locale === 'fr' ? 'par' : 'per'} {product.unitLabel}
-          {product.tierMode === 'progressive' ? (locale === 'fr' ? ' · tarif par tranches' : ' · progressive tiers') : ''}
-        </span>
+        {showUnit && (
+          <span className="muted" style={{ fontSize: '0.86rem' }}>
+            {locale === 'fr' ? 'par' : 'per'} {unit}
+            {product.tierMode === 'progressive' ? (locale === 'fr' ? ' · tarif par tranches' : ' · progressive tiers') : ''}
+          </span>
+        )}
         {saved > 0 && <span className="saving-pill">{t('tierSave')} {store.formatPrice(saved, product.baseCurrency)}</span>}
       </div>
 
@@ -169,7 +177,7 @@ export function ProductPurchase({ product, locale }: { product: CatalogCard; loc
                 const savingPct = baseUnit > 0 ? Math.round(((baseUnit - tier.unitPriceMinor) / baseUnit) * 100) : 0;
                 return (
                   <tr key={tier.min} className={active ? 'tier-active' : undefined}>
-                    <td>{tier.max === null ? `${tier.min}+` : `${tier.min}–${tier.max}`} {product.unitLabel}</td>
+                    <td>{tier.max === null ? `${tier.min}+` : `${tier.min}–${tier.max}`} {unit}</td>
                     <td className="num">{formatMinor(tier.unitPriceMinor, product.baseCurrency, locale)}</td>
                     <td className="num">{savingPct > 0 ? `−${savingPct}%` : '—'}</td>
                   </tr>
@@ -179,16 +187,16 @@ export function ProductPurchase({ product, locale }: { product: CatalogCard; loc
           </table>
           {nextTier && (
             <p className="field-hint">
-              {t('nextTier', { qty: formatQuantity(nextTier.min, locale), unit: product.unitLabel })} → {formatMinor(nextTier.unitPriceMinor, product.baseCurrency, locale)}
+              {t('nextTier', { qty: formatQuantity(nextTier.min, locale), unit })} → {formatMinor(nextTier.unitPriceMinor, product.baseCurrency, locale)}
             </p>
           )}
         </div>
       )}
 
       <div className="rule-chips">
-        {min > 1 && <span className="rule-chip">{t('minOrder', { qty: formatQuantity(min, locale), unit: product.unitLabel })}</span>}
+        {min > 1 && <span className="rule-chip">{t('minOrder', { qty: formatQuantity(min, locale), unit })}</span>}
         {multiple > 1 && <span className="rule-chip">{t('orderMultiple', { qty: formatQuantity(multiple, locale) })}</span>}
-        {max !== null && <span className="rule-chip">{t('maxOrder', { qty: formatQuantity(max, locale), unit: product.unitLabel })}</span>}
+        {max !== null && <span className="rule-chip">{t('maxOrder', { qty: formatQuantity(max, locale), unit })}</span>}
         {product.allowFractional && <span className="rule-chip">{t('fractionalAllowed')}</span>}
       </div>
 
