@@ -98,7 +98,8 @@ const dict = {
     sortPriceAsc: 'Prix croissant',
     sortPriceDesc: 'Prix décroissant',
     sortName: 'Nom (A–Z)',
-    results: 'résultat(s)',
+    resultOne: '1 résultat',
+    results: '{count} résultats',
     clearFilters: 'Effacer les filtres',
     shopEmpty: 'Aucun produit ne correspond à votre recherche.',
     shopEmptyCta: 'Effacer les filtres',
@@ -132,7 +133,8 @@ const dict = {
     related: 'À découvrir aussi',
     backToShop: 'Retour à la boutique',
     cartTitle: 'Panier',
-    cartItems: 'articles',
+    cartItemOne: '1 article',
+    cartItems: '{count} articles',
     shippingGroups: 'Regroupement par livraison',
     groupDigital: 'Téléchargements numériques',
     groupService: 'Prestations',
@@ -147,7 +149,7 @@ const dict = {
     issue_not_multiple: 'Quantité par multiples de {multiple} {unit}.',
     issue_not_fractional: 'Quantité entière requise.',
     issue_quantity_invalid: 'Quantité invalide.',
-    issue_insufficient_stock: 'Il reste {available} unité(s) de cet article. Ajustez la quantité pour continuer.',
+    issue_insufficient_stock: 'Stock insuffisant : la quantité maximale disponible est {available}. Ajustez la quantité pour continuer.',
     issue_out_of_stock: 'Rupture de stock.',
     issue_shipping_country_required: 'Choisissez un pays de livraison pour les articles expédiés.',
     issue_shipping_unavailable: 'Nous ne livrons pas encore vers ce pays avec ce fournisseur. Choisissez un autre pays ou écrivez-nous pour un devis d’expédition.',
@@ -328,7 +330,8 @@ const dict = {
     svcDomCreated: 'Créé le',
     svcDomExpires: 'Expire le',
     svcDomNs: 'Serveurs de noms',
-    svcBrokenSuffix: 'lien(s) en erreur',
+    svcBrokenOne: 'lien en erreur',
+    svcBroken: 'liens en erreur',
     svcInternal: 'interne',
     svcPwdStrength: 'Force du mot de passe',
     svcPwdLeaks: 'Présent dans des fuites',
@@ -406,8 +409,10 @@ const dict = {
     svcArchiveOpen: 'Ouvrir la capture',
     svcSchemaDetails: 'Détail des données structurées',
     svcSchemaTypes: 'Types schema.org',
-    svcSchemaInvalid: 'illisible(s)',
-    svcImagesFound: 'image(s)',
+    svcSchemaInvalidOne: 'illisible',
+    svcSchemaInvalid: 'illisibles',
+    svcImageOne: 'image',
+    svcImages: 'images',
     svcImagesList: 'Images analysées',
     svcAssetsTotal: 'Poids des ressources',
     svcAssetsRequests: 'Ressources mesurées',
@@ -513,7 +518,8 @@ const dict = {
     sortPriceAsc: 'Price low to high',
     sortPriceDesc: 'Price high to low',
     sortName: 'Name (A–Z)',
-    results: 'result(s)',
+    resultOne: '1 result',
+    results: '{count} results',
     clearFilters: 'Clear filters',
     shopEmpty: 'No product matches your search.',
     shopEmptyCta: 'Clear filters',
@@ -547,7 +553,8 @@ const dict = {
     related: 'You may also like',
     backToShop: 'Back to shop',
     cartTitle: 'Cart',
-    cartItems: 'items',
+    cartItemOne: '1 item',
+    cartItems: '{count} items',
     shippingGroups: 'Grouped by delivery',
     groupDigital: 'Digital downloads',
     groupService: 'Services',
@@ -562,7 +569,7 @@ const dict = {
     issue_not_multiple: 'Quantity in multiples of {multiple} {unit}.',
     issue_not_fractional: 'Whole quantity required.',
     issue_quantity_invalid: 'Invalid quantity.',
-    issue_insufficient_stock: 'Only {available} unit(s) left of this item. Adjust the quantity to continue.',
+    issue_insufficient_stock: 'Not enough stock: the most you can order right now is {available}. Adjust the quantity to continue.',
     issue_out_of_stock: 'Out of stock.',
     issue_shipping_country_required: 'Choose a delivery country for shipped items.',
     issue_shipping_unavailable: 'We do not ship to that country with this supplier yet. Choose another country or write to us for a shipping quote.',
@@ -743,7 +750,8 @@ const dict = {
     svcDomCreated: 'Created on',
     svcDomExpires: 'Expires on',
     svcDomNs: 'Name servers',
-    svcBrokenSuffix: 'broken link(s)',
+    svcBrokenOne: 'broken link',
+    svcBroken: 'broken links',
     svcInternal: 'internal',
     svcPwdStrength: 'Password strength',
     svcPwdLeaks: 'Found in breaches',
@@ -821,8 +829,10 @@ const dict = {
     svcArchiveOpen: 'Open capture',
     svcSchemaDetails: 'Structured data details',
     svcSchemaTypes: 'schema.org types',
+    svcSchemaInvalidOne: 'unreadable',
     svcSchemaInvalid: 'unreadable',
-    svcImagesFound: 'image(s)',
+    svcImageOne: 'image',
+    svcImages: 'images',
     svcImagesList: 'Analysed images',
     svcAssetsTotal: 'Resource weight',
     svcAssetsRequests: 'Measured resources',
@@ -866,6 +876,23 @@ export function translate(locale: Locale, key: TranslationKey, params?: Record<s
 
 export function createTranslator(locale: Locale) {
   return (key: TranslationKey, params?: Record<string, string | number>) => translate(locale, key, params);
+}
+
+export type Translate = ReturnType<typeof createTranslator>;
+
+/**
+ * Agreement cannot be carried by one string: "1 résultat" and "3 résultats" share no form,
+ * and "résultat(s)" reads like a form letter. Counts that appear in the interface therefore
+ * have a singular and a plural key, and this picks the right one while handing the number
+ * to the interpolation.
+ */
+export function countLabel(
+  t: (key: TranslationKey, params?: Record<string, string | number>) => string,
+  count: number,
+  singular: TranslationKey,
+  plural: TranslationKey,
+): string {
+  return t(count === 1 ? singular : plural, { count });
 }
 
 export function issueMessage(locale: Locale, code: string, params?: Record<string, string | number>): string {

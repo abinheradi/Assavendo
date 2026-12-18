@@ -2,6 +2,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { createAdminClient } from '../../../../lib/supabase/admin';
 import { syncSupplier, type SyncResult } from '../../../../lib/sourcing/sync';
+import { ingestPendingProductImages } from '../../../../lib/media/ingest';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -9,6 +10,8 @@ export const maxDuration = 60;
 /** Hard ceilings: the function must answer before the platform timeout. */
 const MAX_PER_RUN = 8;
 const TIME_BUDGET_MS = 40_000;
+/** Absolute stop, below `maxDuration`, so the response always leaves the function. */
+const DEADLINE_MS = 52_000;
 
 function authorized(request: NextRequest): boolean {
   const secret = process.env.CRON_SECRET;
@@ -63,11 +66,19 @@ export async function GET(request: NextRequest) {
       results.push(await syncSupplier(supabase, supplier.id));
     }
 
+    /* Whatever time is left goes to listings whose photo is still borrowed from a supplier
+       CDN. Same run, so a live product never waits for someone to press a button. */
+    const remaining = DEADLINE_MS - (Date.now() - started);
+    const images = remaining > 5_000
+      ? await ingestPendingProductImages(supabase, { limit: 4, timeBudgetMs: Math.min(remaining - 3_000, 20_000) })
+      : { checked: 0, moved: 0, failures: [] };
+
     return NextResponse.json({
       ok: true,
       processed: results.length,
       pending: Math.max(0, ((suppliers ?? []) as unknown[]).length - results.length),
       results,
+      images,
       at: new Date().toISOString(),
     });
   } catch (error) {

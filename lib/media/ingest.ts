@@ -181,3 +181,41 @@ export async function ingestProductImages(
 
   return { moved: result.stored.length, total: sources.length, skipped: result.skipped, errors: result.errors };
 }
+
+/**
+ * Sweep for listings that still point at a supplier CDN. An import can fail to copy its
+ * photos (CDN refusing the request, timeout, quota), and a product that is already live
+ * would then keep a borrowed image until someone notices. The scheduled run calls this so
+ * the repair happens on its own, a few products per day, within the function's time budget.
+ */
+export async function ingestPendingProductImages(
+  supabase: SupabaseClient,
+  options: { limit?: number; timeBudgetMs?: number } = {},
+): Promise<{ checked: number; moved: number; failures: string[] }> {
+  const limit = Math.min(Math.max(Math.trunc(options.limit ?? 4), 1), 10);
+  const budget = Math.max(options.timeBudgetMs ?? 15_000, 3_000);
+  const base = (process.env.NEXT_PUBLIC_SUPABASE_URL ?? '').replace(/\/$/, '');
+  if (!base) return { checked: 0, moved: 0, failures: [] };
+
+  const { data, error } = await supabase
+    .from('products')
+    .select('id,image_url')
+    .not('image_url', 'is', null)
+    .not('image_url', 'like', `${base}/storage/v1/object/public/${BUCKET}/%`)
+    .order('updated_at', { ascending: false })
+    .limit(limit);
+  if (error) return { checked: 0, moved: 0, failures: [error.message] };
+
+  const started = Date.now();
+  let moved = 0;
+  const failures: string[] = [];
+  for (const row of (data ?? []) as Array<{ id: string; image_url: string | null }>) {
+    if (Date.now() - started > budget) break;
+    if (!row.image_url || isManaged(row.image_url)) continue;
+    const result = await ingestProductImages(supabase, row.id);
+    moved += result.moved;
+    if (result.errors.length) failures.push(`${row.id}: ${result.errors[0]}`);
+  }
+
+  return { checked: (data ?? []).length, moved, failures };
+}

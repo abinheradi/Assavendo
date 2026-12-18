@@ -207,6 +207,28 @@ européenne.
 - **Textes client** : 90 chaînes FR/EN réécrites (accueil, boutique, panier, paiement, commande,
   suivi, compte, services, contact, pied de page), messages d'erreur du paiement, e-mail de
   confirmation réécrit (étapes suivantes, version texte, réponse au support).
+- **Accords et titres** : les compteurs affichés (« 1 résultat » / « 3 résultats », panier,
+  liens morts, images, blocs JSON-LD) passent par `countLabel()`, qui choisit la forme
+  singulière ou plurielle au lieu d'afficher « (s) ». Les pages panier et paiement ont leur
+  propre titre et sont marquées `noindex`.
+- **Copie des images en tâche de fond** : le cron quotidien des fournisseurs termine par
+  `ingestPendingProductImages()` — les fiches dont la photo pointe encore sur un CDN
+  fournisseur sont rapatriées automatiquement, quelques-unes par jour, dans la limite du temps
+  d'exécution. Le bouton admin reste là pour un rapatriement immédiat.
+
+### Vérifications faites sur le build de production
+
+- **404 dans une locale** : `next build` puis `next start`, requêtes réelles.
+  `/fr/xyz123` → **HTTP 404** avec la page de marque complète (12 116 octets, « Cette page n'existe
+  plus à cette adresse », liens catalogue et accueil) ; `/en/xyz123` → 404 avec la version
+  anglaise ; `/xyz123` → 307 vers `/fr/xyz123`. Le catch-all `app/[locale]/[...rest]` fonctionne :
+  le « Failed to fetch page » observé sur `assavendo.store` était une limite de l'outil de
+  lecture, pas un défaut du site.
+- **Titres** : `/fr/cart` → « Panier · Assavendo », `/fr/checkout` → « Finaliser la commande ·
+  Assavendo », versions anglaises correctes, `noindex` présent.
+- **404 produit** : `/fr/product/produit-inexistant` répond **200** avec le contenu 404 (rendu en
+  flux, l'en-tête part avant l'appel à `notFound()`). Le contenu est correct, le code HTTP l'est
+  moins : à corriger sur la fiche produit lors du prochain passage.
 
 ## 10. Réponse directe
 

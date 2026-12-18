@@ -14,6 +14,7 @@ import type {
   ImagesReport, InternalToolId, LinksReport, PagespeedReport, PasswordReport, ProblemEntry, SchemaReport,
   SiteReport, ToolReport,
 } from '../../lib/services/types';
+import { countLabel } from '../../lib/i18n';
 import type { Locale } from '../../lib/i18n';
 import { ContactSection } from './contact-section';
 
@@ -293,7 +294,7 @@ function LinksReportView({ report, t }: { report: LinksReport; t: Translate }) {
   return (
     <div className="svc-report">
       <div className="svc-report-head">
-        <div><span className="svc-report-url">{report.finalUrl}</span><span className={`svc-pill ${report.broken === 0 ? 'svc-pill-ok' : 'svc-pill-warn'}`}>{report.broken} / {report.checked} {t('svcBrokenSuffix')}</span></div>
+        <div><span className="svc-report-url">{report.finalUrl}</span><span className={`svc-pill ${report.broken === 0 ? 'svc-pill-ok' : 'svc-pill-warn'}`}>{report.broken} / {report.checked} {countLabel(t, report.broken, 'svcBrokenOne', 'svcBroken')}</span></div>
       </div>
       <ul className="svc-checks">
         {report.links.map((l) => (
@@ -436,7 +437,7 @@ function SchemaReportView({ report, t }: { report: SchemaReport; t: Translate })
         <h4>{t('svcSchemaDetails')}</h4>
         <dl className="svc-kv">
           <dt>{t('svcSchemaTypes')}</dt><dd>{report.types.length ? report.types.join(', ') : '—'}</dd>
-          <dt>JSON-LD</dt><dd>{report.jsonLdBlocks} {report.invalidBlocks ? `(${report.invalidBlocks} ${t('svcSchemaInvalid')})` : ''}</dd>
+          <dt>JSON-LD</dt><dd>{report.jsonLdBlocks} {report.invalidBlocks ? `(${report.invalidBlocks} ${countLabel(t, report.invalidBlocks, 'svcSchemaInvalidOne', 'svcSchemaInvalid')})` : ''}</dd>
           <dt>Microdata</dt><dd>{report.microdata}</dd>
           <dt>og:title</dt><dd>{report.openGraph.title || '—'}</dd>
           <dt>og:image</dt><dd>{report.openGraph.image || '—'}</dd>
@@ -453,7 +454,7 @@ function ImagesReportView({ report, t }: { report: ImagesReport; t: Translate })
   return (
     <div className="svc-report">
       <div className="svc-report-head">
-        <div><span className="svc-report-url">{report.finalUrl}</span><span className="svc-pill">{report.total} {t('svcImagesFound')}</span></div>
+        <div><span className="svc-report-url">{report.finalUrl}</span><span className="svc-pill">{report.total} {countLabel(t, report.total, 'svcImageOne', 'svcImages')}</span></div>
       </div>
       <CheckList checks={report.checks} />
       {report.items.length > 0 && (
