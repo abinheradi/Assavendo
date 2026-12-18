@@ -3,6 +3,7 @@
 import { useMemo, useState } from 'react';
 import { Check, Download, Minus, Plus, ShieldCheck, Truck, Wrench } from 'lucide-react';
 import { useStore } from './store-provider';
+import { collapseRepeatedParagraphs } from '../../lib/text';
 import { PRODUCT_TYPE_LABELS, createTranslator, isNeutralUnit, issueMessage, unitLabel } from '../../lib/i18n';
 import { formatMinor, formatQuantity } from '../../lib/format';
 import type { CatalogCard } from './shell';
@@ -245,7 +246,7 @@ export function ProductPurchase({ product, locale }: { product: CatalogCard; loc
       <div className="detail-block">
         <h2>{t('productDetails')}</h2>
         <p style={{ whiteSpace: 'pre-line', color: 'var(--text-muted)', fontSize: '0.92rem' }}>
-          {product.description || product.shortDescription}
+          {collapseRepeatedParagraphs(product.description || product.shortDescription)}
         </p>
       </div>
 

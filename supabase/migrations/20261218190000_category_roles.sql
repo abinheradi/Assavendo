@@ -83,7 +83,7 @@ where slug in ('formations', 'formations-cours', 'formations-masterclass', 'form
 update public.categories set attribute_schema = '[
   {"key":"formats","fr":"Formats livrés","en":"Delivered formats","type":"text"},
   {"key":"software","fr":"Logiciels compatibles","en":"Compatible software","type":"text"},
-  {"key":"licence","fr":"Licence d utilisation","en":"Usage licence","type":"text"},
+  {"key":"licence","fr":"Licence d’utilisation","en":"Usage licence","type":"text"},
   {"key":"files","fr":"Nombre de fichiers","en":"Number of files","type":"number"}
 ]'::jsonb, updated_at = now()
 where slug in ('design');
