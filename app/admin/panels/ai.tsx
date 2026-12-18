@@ -274,7 +274,13 @@ function safeHref(raw: string | null | undefined): string | null {
   }
 }
 
-export function AiPanel({ lang, onOpenProducts }: { lang: AdminLang; onOpenProducts: () => void }) {
+export function AiPanel({ lang, onOpenProducts, openSupplierImport, onSupplierImportOpened }: {
+  lang: AdminLang;
+  onOpenProducts: () => void;
+  /** Opened from the suppliers screen, where the import belongs to the supplier workflow. */
+  openSupplierImport?: boolean;
+  onSupplierImportOpened?: () => void;
+}) {
   const fr = lang === 'fr';
   const s = AI_TEXT[lang];
   const { api, toast, confirm } = useAdmin();
@@ -286,7 +292,13 @@ export function AiPanel({ lang, onOpenProducts }: { lang: AdminLang; onOpenProdu
   const [savingProvider, setSavingProvider] = useState(false);
   const [testingId, setTestingId] = useState('');
   const [detailRun, setDetailRun] = useState<Run | null>(null);
-  const [supplierImportOpen, setSupplierImportOpen] = useState(false);
+  const [supplierImportOpen, setSupplierImportOpen] = useState(Boolean(openSupplierImport));
+
+  useEffect(() => {
+    if (!openSupplierImport) return;
+    setSupplierImportOpen(true);
+    onSupplierImportOpened?.();
+  }, [openSupplierImport, onSupplierImportOpened]);
   const [detailLoading, setDetailLoading] = useState(false);
   const [starting, setStarting] = useState(false);
   const [pollingRunId, setPollingRunId] = useState('');
@@ -686,7 +698,7 @@ export function AiPanel({ lang, onOpenProducts }: { lang: AdminLang; onOpenProdu
             {uiText('refresh')}
           </Btn>
           <Btn variant="secondary" icon={<PackageCheck size={15} aria-hidden="true" />} onClick={() => setSupplierImportOpen(true)}>
-            {fr ? 'Importer fournisseur' : 'Supplier import'}
+            {fr ? 'Importer AliExpress / CJ' : 'Import AliExpress / CJ'}
           </Btn>
           <Btn variant="accent" icon={<Plus size={16} aria-hidden="true" />} onClick={openAddProvider}>
             {uiText('addProvider')}

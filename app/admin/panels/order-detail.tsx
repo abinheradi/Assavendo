@@ -15,6 +15,7 @@ interface Detail {
   events: Row[];
   payments: Row[];
   jobs: Row[];
+  downloads: Row[];
 }
 
 function money(value: unknown, currency: string) {
@@ -42,6 +43,7 @@ export function OrderDetailModal({
   const [fulfillmentStatus, setFulfillmentStatus] = useState(order.fulfillment_status);
   const [paymentStatus, setPaymentStatus] = useState(order.payment_status);
   const [notes, setNotes] = useState('');
+  const [sendingLinks, setSendingLinks] = useState(false);
   const [notesLoaded, setNotesLoaded] = useState(false);
 
   const load = useCallback(async () => {
@@ -93,6 +95,23 @@ export function OrderDetailModal({
     });
     if (!ok) return;
     await apply({ paymentStatus: 'paid' }, fr ? 'Statut de paiement mis à jour.' : 'Payment status updated.');
+  }
+
+  /** Resends the delivery e-mail; missing grants (file added after the sale) are created first. */
+  async function sendDownloadLinks() {
+    setSendingLinks(true);
+    try {
+      const res = await api('/api/admin/orders/downloads', 'POST', { id: order.id });
+      toast('success', fr
+        ? `Liens envoyés à ${res.to} (${res.links} fichier(s)).`
+        : `Links sent to ${res.to} (${res.links} file(s)).`);
+      await load();
+      onUpdated();
+    } catch (e) {
+      toast('error', e instanceof Error ? e.message : (fr ? 'Envoi impossible.' : 'Could not send.'));
+    } finally {
+      setSendingLinks(false);
+    }
   }
 
   const dirty = detail
@@ -185,6 +204,44 @@ export function OrderDetailModal({
             </div>
           ) : (
             <Empty icon={<RefreshCw size={18} />} title={fr ? 'Aucun article enregistré' : 'No line items recorded'} />
+          )}
+
+          {detail.order.payment_status === 'paid' && detail.items.some((it) => String(it.product_type ?? '').startsWith('digital')) && (
+            <>
+              <div className="adm-section-title"><h3>{fr ? 'Téléchargements numériques' : 'Digital downloads'}</h3></div>
+              {detail.downloads.length > 0 ? (
+                <div className="adm-table-wrap" style={{ boxShadow: 'none', marginBottom: 10 }}>
+                  <table className="adm-table adm-table-compact" style={{ minWidth: 520 }}>
+                    <thead><tr><th>{fr ? 'Fichier' : 'File'}</th><th>{fr ? 'Utilisés' : 'Used'}</th><th>{fr ? 'Expire' : 'Expires'}</th><th>{fr ? 'État' : 'State'}</th></tr></thead>
+                    <tbody>
+                      {detail.downloads.map((d) => {
+                        const revoked = Boolean(d.revoked_at);
+                        const expired = d.expires_at && new Date(String(d.expires_at)).getTime() <= Date.now();
+                        const exhausted = d.max_downloads != null && Number(d.download_count ?? 0) >= Number(d.max_downloads);
+                        const state = revoked ? (fr ? 'révoqué' : 'revoked') : expired ? (fr ? 'expiré' : 'expired') : exhausted ? (fr ? 'quota atteint' : 'quota reached') : (fr ? 'actif' : 'active');
+                        return (
+                          <tr key={String(d.id)}>
+                            <td>{String(d.title ?? '—')}</td>
+                            <td>{Number(d.download_count ?? 0)}{d.max_downloads != null ? ` / ${Number(d.max_downloads)}` : ` ${fr ? '(illimité)' : '(unlimited)'}`}</td>
+                            <td>{d.expires_at ? fmtDate(String(d.expires_at), lang) : (fr ? 'sans limite' : 'no expiry')}</td>
+                            <td><Chip tone={state === 'active' ? 'ok' : state === 'quota atteint' || state === 'quota reached' ? 'warn' : 'muted'}>{state}</Chip></td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <p className="modal-note" style={{ marginTop: 0 }}>{fr
+                  ? 'Aucun lien pour l’instant : aucun fichier actif n’était attaché au moment du paiement. Ajoutez le fichier dans la fiche produit, puis envoyez les liens.'
+                  : 'No link yet: no active file was attached when the payment landed. Attach the file on the product page, then send the links.'}</p>
+              )}
+              <div style={{ marginBottom: 12 }}>
+                <Btn variant="secondary" size="sm" loading={sendingLinks} disabled={!detail.order.customer_email} onClick={() => void sendDownloadLinks()}>
+                  {detail.downloads.length ? (fr ? 'Renvoyer les liens par e-mail' : 'Resend the links by e-mail') : (fr ? 'Créer les liens et les envoyer' : 'Create the links and send them')}
+                </Btn>
+              </div>
+            </>
           )}
 
           <div className="adm-section-title"><h3>{fr ? 'Statuts & notes' : 'Statuses & notes'}</h3></div>

@@ -160,3 +160,101 @@ export async function sendOrderPaidEmail(input: OrderEmailInput): Promise<EmailR
     return { sent: false, reason: 'failed', detail: error instanceof Error ? error.message : 'unknown' };
   }
 }
+
+export interface DownloadEmailInput {
+  to: string;
+  orderNumber: string;
+  locale: 'fr' | 'en';
+  orderUrl: string;
+  downloads: Array<{ url: string; title: string; expiresAt: string | null; maxDownloads: number | null; remaining?: number | null }>;
+}
+
+/**
+ * The delivery e-mail: nothing but the files.
+ *
+ * The receipt already links the order page, but a buyer who has just paid expects a message
+ * that *is* the download — one button per file, its limits written next to it. Kept separate so
+ * it can be resent alone from the order screen when a link is lost or a file is added later.
+ */
+export async function sendDownloadEmail(input: DownloadEmailInput): Promise<EmailResult> {
+  if (!emailConfigured()) return { sent: false, reason: 'not_configured' };
+  const fr = input.locale === 'fr';
+  const subject = fr
+    ? `Vos fichiers — commande ${input.orderNumber}`
+    : `Your files — order ${input.orderNumber}`;
+
+  const buttons = input.downloads
+    .map((link) => {
+      const limits = [
+        link.remaining && link.remaining > 1
+          ? (fr ? `${link.remaining} téléchargements restants` : `${link.remaining} downloads left`)
+          : link.maxDownloads
+            ? (fr ? `${link.maxDownloads} téléchargement(s) au total` : `${link.maxDownloads} download(s) in total`)
+            : (fr ? 'téléchargements illimités' : 'unlimited downloads'),
+        link.expiresAt
+          ? `${fr ? 'valable jusqu’au' : 'valid until'} ${new Date(link.expiresAt).toLocaleDateString(fr ? 'fr-FR' : 'en-GB')}`
+          : (fr ? 'sans date d’expiration' : 'no expiry'),
+      ].join(' · ');
+      return `<div style="margin:0 0 14px">
+        <a href="${escapeHtml(link.url)}" style="display:inline-block;background:#1d1b18;color:#fff;text-decoration:none;padding:11px 16px;border-radius:6px;font-size:14px;font-weight:600">${fr ? 'Télécharger' : 'Download'} — ${escapeHtml(link.title)}</a>
+        <div style="margin-top:5px;font-size:12px;color:#6b665e">${escapeHtml(limits)}</div>
+      </div>`;
+    })
+    .join('');
+
+  const html = `<!doctype html><html lang="${fr ? 'fr' : 'en'}"><body style="margin:0;padding:24px;background:#f7f5f1;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#1d1b18;line-height:1.55">
+  <div style="max-width:560px;margin:0 auto;background:#fff;border-radius:10px;padding:28px">
+    <p style="margin:0 0 6px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#8a857c">Assavendo</p>
+    <h1 style="margin:0 0 6px;font-size:21px">${fr ? 'Vos fichiers sont prêts' : 'Your files are ready'}</h1>
+    <p style="margin:0 0 20px;color:#555">${fr ? 'Commande' : 'Order'} <strong>${escapeHtml(input.orderNumber)}</strong></p>
+    <div style="padding:16px;border:1px solid #e7e2d8;border-radius:8px;background:#fbf9f5">${buttons}</div>
+    <p style="margin:18px 0 8px;font-size:13px;color:#555">${fr
+      ? 'Ces liens vous sont personnels : ne les transférez pas. Si un téléchargement échoue, réessayez dans une minute — l’essai raté ne consomme pas un droit.'
+      : 'These links are personal to you: do not forward them. If a download fails, try again in a minute — a failed attempt does not use up a download.'}</p>
+    <p style="margin:0 0 22px"><a href="${escapeHtml(input.orderUrl)}" style="display:inline-block;border:1px solid #d8d1c4;color:#1d1b18;text-decoration:none;padding:10px 16px;border-radius:6px;font-size:14px">${fr ? 'Voir ma commande' : 'View my order'}</a></p>
+    <p style="margin:0 0 6px;font-size:13px;color:#555">${fr
+      ? 'Un souci avec un fichier ? Répondez à cet e-mail : la réponse arrive dans notre boîte support et nous répondons sous un jour ouvré.'
+      : 'A problem with a file? Reply to this e-mail: it reaches our support inbox and we answer within one business day.'}</p>
+    <p style="margin:18px 0 0;font-size:12px;color:#8a857c;border-top:1px solid #eee;padding-top:12px">${fr
+      ? 'Assavendo — boutique en ligne éditée au Royaume-Uni. Ce message concerne votre commande ; il n’est pas une newsletter.'
+      : 'Assavendo — online store registered in the United Kingdom. This message concerns your order; it is not a newsletter.'}</p>
+  </div>
+</body></html>`;
+
+  const text = [
+    fr ? 'Vos fichiers sont prêts' : 'Your files are ready',
+    `${fr ? 'Commande' : 'Order'} ${input.orderNumber}`,
+    '',
+    ...input.downloads.map((link) => `- ${link.title} : ${link.url}`),
+    '',
+    `${fr ? 'Votre commande' : 'Your order'} : ${input.orderUrl}`,
+    '',
+    'Assavendo',
+  ].join('\n');
+
+  try {
+    const res = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        from: process.env.EMAIL_FROM,
+        to: [input.to],
+        subject,
+        html,
+        text,
+        ...(process.env.EMAIL_REPLY_TO ? { reply_to: process.env.EMAIL_REPLY_TO } : {}),
+      }),
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!res.ok) {
+      const detail = (await res.text()).slice(0, 300);
+      return { sent: false, reason: 'failed', detail: `${res.status} ${detail}` };
+    }
+    return { sent: true, reason: 'sent' };
+  } catch (error) {
+    return { sent: false, reason: 'failed', detail: error instanceof Error ? error.message : 'unknown' };
+  }
+}
