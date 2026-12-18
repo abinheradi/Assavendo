@@ -779,7 +779,9 @@ async function draftAndCreateProducts(
           addLog(ctx, 'info', ctx.copy.deadlineDeferred);
           return;
         }
-        const budget = Math.min(3200, Math.max(900, 300 * candidates.length + 500));
+        /* Reasoning models spend part of the budget thinking: a 900-token ceiling made
+           the JSON reply truncate and be rejected as invalid on every provider. */
+        const budget = Math.min(5000, Math.max(1800, 900 * candidates.length + 800));
         const result = await runChatAcrossProviders(
           supabase,
           'drafting',
@@ -861,7 +863,7 @@ async function draftAndCreateProducts(
           {
             stage: 'drafting',
             jsonMode: true,
-            maxTokens: Math.min(3600, Math.max(1000, 260 * candidates.length + 600)),
+            maxTokens: Math.min(5000, Math.max(1800, 600 * candidates.length + 900)),
             temperature: 0.1,
             trail,
             exclude: Array.from(new Set([...(state0.providerId ? [state0.providerId] : []), ...Array.from(attempted)])),
