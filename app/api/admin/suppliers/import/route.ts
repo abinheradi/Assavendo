@@ -9,6 +9,7 @@ import {
   type ImportedProduct,
 } from '../../../../../lib/suppliers';
 import { enrichSupplierMedia } from '../../../../../lib/suppliers/media';
+import { ensureCategory } from '../../../../../lib/commerce/category-tree';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -22,6 +23,20 @@ function slugify(value: string): string {
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 70);
+}
+
+/**
+ * The supplier that will actually ship: the one picked in the form, otherwise the first active
+ * supplier matching the provider, otherwise the first active supplier. Without it a physical
+ * product cannot be published, which is exactly how imports used to get stuck.
+ */
+async function resolveSupplier(sb: ReturnType<typeof createAdminClient>, provider: string, requested: string | null): Promise<string | null> {
+  if (requested) return requested;
+  const { data } = await sb.from('suppliers').select('id,name,status').order('name').limit(50);
+  const active = ((data ?? []) as Array<{ id: string; name: string; status: string }>).filter((row) => row.status === 'active');
+  if (!active.length) return null;
+  const wanted = provider === 'cj' ? /c\s*j|dropship/i : /ali/i;
+  return (active.find((row) => wanted.test(row.name)) ?? active[0]).id;
 }
 
 /** Supplier record plus whatever media the listing page shows beyond it. */
@@ -75,9 +90,14 @@ export async function POST(req: NextRequest) {
   /* One draft per supplier reference: re-importing refreshes the same product. */
   const { data: existing } = await sb
     .from('products')
-    .select('id, slug')
+    .select('id, slug, category_id, supplier_id')
     .eq('metadata->>supplier_product_id', product.externalId)
     .maybeSingle();
+
+  /* The supplier names its own category; the shop maps it, and creates the missing subcategory so
+     the listing never lands uncategorised. */
+  const category = await ensureCategory(sb, product.categoryHints, 'physical_dropship');
+  const resolvedSupplierId = await resolveSupplier(sb, product.provider, supplierId);
 
   /* Refreshed on every import: the supplier is authoritative on its own content, price and MOQ.
      Lifecycle (status, visibility, type, category, supplier link) is only set when the draft is
@@ -97,6 +117,9 @@ export async function POST(req: NextRequest) {
     image_url: product.images[0] ?? null,
     gallery: product.images.slice(1, 20),
     video_urls: product.videos.slice(0, 6),
+    category_id: category.categoryId,
+    /* The supplier price is the cost; the selling price stays editable above it. */
+    cost_price_minor: product.priceMinor ?? null,
     min_order_quantity: product.moq ?? 1,
     metadata: {
       source: 'supplier_api',
@@ -109,16 +132,19 @@ export async function POST(req: NextRequest) {
       supplier_stock: product.stock,
       supplier_imported_at: product.fetchedAt,
       supplier_media: { images: product.images.length, videos: product.videos.length },
+      supplier_category: { hints: product.categoryHints, matched: category.categoryId, created: category.created },
     },
     updated_at: new Date().toISOString(),
   };
 
   if (existing?.id) {
     const changes: Record<string, unknown> = { ...content };
-    if (supplierId) changes.supplier_id = supplierId;
+    changes.supplier_id = resolvedSupplierId ?? existing.supplier_id ?? null;
+    /* An admin's own category choice wins; the mapping only fills a hole. */
+    changes.category_id = existing.category_id ?? category.categoryId;
     const { data, error } = await sb.from('products').update(changes).eq('id', existing.id).select('id, slug').single();
     if (error) return NextResponse.json({ error: 'Could not update the draft product.', code: 'draft_update_failed' }, { status: 500 });
-    return NextResponse.json({ product: data, imported: product, created: false });
+    return NextResponse.json({ product: data, imported: product, category, created: false });
   }
 
   const row: Record<string, unknown> = {
@@ -128,7 +154,7 @@ export async function POST(req: NextRequest) {
     status: 'draft',
     visible: false,
     b2b_only: false,
-    supplier_id: supplierId,
+    supplier_id: resolvedSupplierId,
     track_inventory: false,
   };
   const { data, error } = await sb.from('products').insert(row).select('id, slug').single();
@@ -139,5 +165,5 @@ export async function POST(req: NextRequest) {
       { status: 400 },
     );
   }
-  return NextResponse.json({ product: data, imported: product, created: true }, { status: 201 });
+  return NextResponse.json({ product: data, imported: product, category, created: true }, { status: 201 });
 }

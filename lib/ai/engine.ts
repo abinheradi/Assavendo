@@ -24,6 +24,7 @@ import {
 } from './drafts';
 import { enrichCandidateMedia } from './medias';
 import { importSupplierProduct } from '../suppliers';
+import { ensureCategory } from '../commerce/category-tree';
 import { extractPriceTiers } from './specs';
 import {
   buildAuditMessages,
@@ -398,6 +399,12 @@ async function recordAttempt(ctx: RunContext, attempt: RouterAttempt, entry: Tra
 /* Lookups                                                                    */
 /* -------------------------------------------------------------------------- */
 
+async function firstActiveSupplierId(supabase: SupabaseClient): Promise<string | null> {
+  const { data } = await supabase.from('suppliers').select('id').eq('status', 'active').order('name').limit(1);
+  const row = (data ?? [])[0] as { id?: string } | undefined;
+  return row?.id ?? null;
+}
+
 async function loadSupplierProfile(supabase: SupabaseClient, supplierId: string | null): Promise<SupplierProfile | null> {
   if (!supplierId) return null;
   const { data } = await supabase
@@ -527,7 +534,19 @@ async function enrichCandidatesMedia(ctx: RunContext, candidates: ResearchCandid
       const record = await importSupplierProduct(source);
       const images = Array.from(new Set([...(c.image_urls ?? []), ...record.images])).slice(0, 20);
       const videos = Array.from(new Set([...(c.video_urls ?? []), ...record.videos])).slice(0, 6);
-      return { ...c, image_url: c.image_url ?? record.images[0] ?? null, image_urls: images, video_urls: videos };
+      /* Whatever the research missed — price, currency, supplier SKU, category — comes from the
+         supplier record itself, so the draft is complete instead of half-filled. */
+      const supplierPrice = record.priceMinor !== null ? record.priceMinor / 100 : null;
+      return {
+        ...c,
+        image_url: c.image_url ?? record.images[0] ?? null,
+        image_urls: images,
+        video_urls: videos,
+        cost_price: c.cost_price ?? supplierPrice,
+        currency: c.currency ?? record.currency,
+        supplier_sku: c.supplier_sku ?? record.variants[0]?.sku ?? record.externalId,
+        supplier_categories: Array.from(new Set([...(c.supplier_categories ?? []), ...record.categoryHints])).slice(0, 6),
+      };
     } catch {
       return c;
     }
@@ -1016,6 +1035,20 @@ async function draftAndCreateProducts(
     const effectiveMargin = options.marginPercent > 0 ? options.marginPercent : defaultMargin;
     const basePriceMinor = computeDraftPrice(costMinor, draft.suggested_price, inputs.currency, options.marginPercent, defaultMargin);
 
+    /* The run's own category choice wins; otherwise the supplier's category is mapped onto the
+       shop's tree (and created when it is genuinely missing). */
+    const categoryHints = [
+      candidate.category_slug ?? '',
+      ...(candidate.supplier_categories ?? []),
+      draft.category_slug ?? '',
+    ].filter((hint) => hint && hint.length > 1);
+    let resolvedCategoryId = draft.category_slug ? categoryMap.get(draft.category_slug) ?? null : null;
+    if (!resolvedCategoryId && categoryHints.length) {
+      const decision = await ensureCategory(supabase, categoryHints, options.productType);
+      resolvedCategoryId = decision.categoryId;
+      if (decision.created) addLog(ctx, 'info', `Catégorie créée : ${decision.name} (sous ${decision.parentName}).`);
+    }
+
     let slug = await uniqueSlug(supabase, draft.title_en || candidate.title);
     let sku = await uniqueSku(supabase, draft.sku ?? candidate.supplier_sku, 'AI');
     const content = {
@@ -1028,7 +1061,7 @@ async function draftAndCreateProducts(
       tags: draft.tags,
       sku,
       unit_label: draft.unit_label || 'unit',
-      category_id: draft.category_slug ? categoryMap.get(draft.category_slug) ?? null : null,
+      category_id: resolvedCategoryId,
       image_url: draft.image_url ?? candidate.image_url ?? null,
       /* Every image the source page displayed (main image excluded — it is image_url). */
       gallery: (candidate.image_urls ?? []).filter((u) => typeof u === 'string' && /^https?:\/\/\S+$/i.test(u)),
@@ -1300,7 +1333,10 @@ async function driveClaimed(ctx: RunContext, deadlineAt?: number): Promise<Drive
   const finish = (done: boolean): DriveResult => ({ done, ok: ctx.run.status === 'succeeded', run: ctx.run, status: ctx.run.status });
   const outOfTime = () => Boolean(deadlineAt && Date.now() >= deadlineAt);
   try {
-    const supplier = await loadSupplierProfile(supabase, ctx.options.supplierId);
+    /* A physical product cannot be published without a supplier, so a run started without one
+       falls back to the first active supplier instead of producing unpublishable drafts. */
+    const supplier = await loadSupplierProfile(supabase, ctx.options.supplierId)
+      ?? await loadSupplierProfile(supabase, await firstActiveSupplierId(supabase));
     const others = await loadOtherSuppliers(supabase, ctx.options.supplierId);
     const categories = await loadCategories(supabase);
     const store = await loadStoreConfig(supabase);

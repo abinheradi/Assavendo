@@ -146,6 +146,8 @@ export interface ResearchCandidate {
   /** Parameters exactly as displayed on the source page (one "name: value" per line). */
   specs: string;
   category_slug: string | null;
+  /** Category labels as the supplier names them, most specific first. */
+  supplier_categories?: string[];
   /** Volume price ladder shown by the supplier ("from 40 units: 11.11"). */
   price_tiers?: Array<{ min_quantity: number; max_quantity: number | null; unit_price: number }>;
   /** Colour/size/… options offered by the supplier. */

@@ -568,6 +568,27 @@ export default function AdminConsole() {
   /* Actions                                                            */
   /* ------------------------------------------------------------------ */
 
+  /** The server refuses a few combinations on purpose; say where to fix them, in the admin's language. */
+  function explainProductSaveError(error: unknown): string {
+    const message = error instanceof Error ? error.message : '';
+    if (/active fulfilment supplier/i.test(message)) {
+      return lang === 'fr'
+        ? 'Produit physique sans fournisseur d’expédition : ouvrez l’onglet « Expédition & stock », choisissez un fournisseur actif, puis enregistrez à nouveau.'
+        : 'Physical product without a fulfilment supplier: open the “Shipping & stock” tab, pick an active supplier, then save again.';
+    }
+    if (/Choose an active supplier/i.test(message)) {
+      return lang === 'fr'
+        ? 'Le fournisseur choisi n’est pas actif : activez-le dans Fournisseurs, ou choisissez-en un autre.'
+        : 'The chosen supplier is not active: activate it under Suppliers, or choose another one.';
+    }
+    if (/required fields, product type, status and price/i.test(message)) {
+      return lang === 'fr'
+        ? 'Vérifiez le nom, le slug (minuscules et tirets), le prix et le statut.'
+        : 'Check the name, the slug (lower case and dashes), the price and the status.';
+    }
+    return message || (lang === 'fr' ? 'Enregistrement impossible.' : 'Could not save product.');
+  }
+
   async function saveProduct(form: ProductForm) {
     const currency = form.base_currency.trim().toUpperCase();
     const payload: Record<string, unknown> = {
@@ -636,7 +657,7 @@ export default function AdminConsole() {
         if (res.product) setProduct(productToForm(res.product));
       }
     } catch (e) {
-      toast('error', e instanceof Error ? e.message : 'Could not save product.');
+      toast('error', explainProductSaveError(e));
     } finally {
       setBusy(false);
     }

@@ -573,6 +573,15 @@ export function ProductModal({
                   {PRODUCT_STATUSES.map(([v, l]) => <option key={v} value={v}>{fr ? statusLabel(v, lang) : l}</option>)}
                 </select>
               </div>
+              {form.product_type === 'physical_dropship' && form.status === 'published' && !form.supplier_id && (
+                <div className="span-2">
+                  <Alert kind="warn">
+                    {fr
+                      ? 'Produit physique publié : il doit indiquer le fournisseur qui expédie, sinon l’enregistrement sera refusé. Choisissez-le dans l’onglet « Expédition & stock ».'
+                      : 'Published physical product: it must name the supplier that ships it, otherwise saving is refused. Pick it in the “Shipping & stock” tab.'}
+                  </Alert>
+                </div>
+              )}
               <div className="field span-2">
                 <label>{fr ? 'Rattachement au catalogue' : 'Catalogue placement'}</label>
                 <div className="adm-form-grid-3" style={{ marginTop: 6 }}>

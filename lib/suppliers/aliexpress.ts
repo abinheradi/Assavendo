@@ -1,5 +1,5 @@
 import { createHash } from 'crypto';
-import { cleanImage, dedupeImages, extractVideos, SupplierImportError, toMinor, type ImportedProduct, type ImportedVariant } from './types';
+import { cleanImage, dedupeImages, dedupeLabels, extractVideos, SupplierImportError, toMinor, type ImportedProduct, type ImportedVariant } from './types';
 
 /**
  * AliExpress Open Platform (TOP) adapter.
@@ -155,6 +155,11 @@ export async function importFromAliexpress(url: string, timeoutMs = 20_000): Pro
   const images = dedupeImages(imageField.split(';').map((part) => cleanImage(part)));
   /* Videos never appear in `image_urls`: they sit in `ae_video_dtos` or in the description payload. */
   const videos = extractVideos(payload, 6);
+  /* TOP exposes the category as an id and, on some methods, as a readable path. */
+  const categoryHints = dedupeLabels([
+    pickString(baseInfo, ['category_name', 'categoryName', 'category_path', 'category']),
+    pickString(properties, ['category_name', 'categoryName']),
+  ]);
 
   const specs: Array<{ label: string; value: string }> = [];
   for (const raw of asArray(properties.ae_item_property)) {
@@ -197,6 +202,7 @@ export async function importFromAliexpress(url: string, timeoutMs = 20_000): Pro
     description: pickString(baseInfo, ['detail', 'description']) || specs.map((s) => `${s.label}: ${s.value}`).join('\n'),
     images,
     videos,
+    categoryHints,
     priceMinor: priceMinor ?? null,
     currency: 'USD',
     moq: Number(pickString(baseInfo, ['moq', 'min_order_quantity'])) || 1,

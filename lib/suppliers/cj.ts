@@ -1,4 +1,4 @@
-import { cleanImage, dedupeImages, extractVideos, SupplierImportError, toMinor, type ImportedProduct, type ImportedVariant } from './types';
+import { cleanImage, dedupeImages, dedupeLabels, extractVideos, SupplierImportError, toMinor, type ImportedProduct, type ImportedVariant } from './types';
 
 /**
  * CJ Dropshipping API v2 adapter.
@@ -150,7 +150,7 @@ export async function importFromCj(url: string, timeoutMs = 20_000): Promise<Imp
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
-      const res = await fetch(`${BASE}/product/query?pid=${encodeURIComponent(pid)}&features=enable_video`, {
+      const res = await fetch(`${BASE}/product/query?pid=${encodeURIComponent(pid)}&features=enable_combine,enable_video`, {
         headers: { 'CJ-Access-Token': token, Accept: 'application/json' },
         signal: controller.signal,
         cache: 'no-store',
@@ -193,6 +193,15 @@ export async function importFromCj(url: string, timeoutMs = 20_000): Promise<Imp
   if (!title) throw new SupplierImportError('CJ n’a renvoyé aucun titre exploitable.', 'cj_no_title', 502);
 
   const videos = extractVideos(json, 6);
+  /* CJ names the last level of its own tree; the parents are only present on some endpoints. */
+  const categoryHints = dedupeLabels([
+    str(data, 'categoryName'),
+    str(data, 'threeCategoryName'),
+    str(data, 'categorySecondName'),
+    str(data, 'twoCategoryName'),
+    str(data, 'categoryFirstName'),
+    str(data, 'oneCategoryName'),
+  ]);
 
   const images = dedupeImages([
     cleanImage(str(data, 'bigImage')),
@@ -238,6 +247,7 @@ export async function importFromCj(url: string, timeoutMs = 20_000): Promise<Imp
     description: specText.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(),
     images,
     videos,
+    categoryHints,
     priceMinor: prices.length ? Math.min(...prices) : toMinor(str(data, 'sellPrice')),
     currency: 'USD',
     moq: 1,
