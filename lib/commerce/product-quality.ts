@@ -20,6 +20,8 @@ export interface ProductQualityInput {
   width_mm?: number | null;
   height_mm?: number | null;
   min_order_quantity?: number | null;
+  /** Active delivery files. A digital product without one has nothing to deliver. */
+  file_count?: number | null;
 }
 
 export interface ProductQualityIssue {
@@ -45,6 +47,7 @@ function images(p: ProductQualityInput): number {
 export function productQualityIssues(p: ProductQualityInput): ProductQualityIssue[] {
   const issues: ProductQualityIssue[] = [];
   const physical = p.product_type === 'physical_dropship';
+  const digital = p.product_type.startsWith('digital');
 
   if (!String(p.title_fr ?? '').trim()) {
     issues.push({ field: 'title_fr', fr: 'Le titre français est vide.', en: 'The French title is empty.', blocking: true });
@@ -91,6 +94,15 @@ export function productQualityIssues(p: ProductQualityInput): ProductQualityIssu
 
   if (!images(p)) {
     issues.push({ field: 'image_url', fr: 'Aucune image produit.', en: 'No product image.', blocking: true });
+  }
+
+  if (digital && !(Number(p.file_count ?? 0) > 0)) {
+    issues.push({
+      field: 'file_count',
+      fr: 'Aucun fichier de téléchargement actif : le client paierait sans rien recevoir.',
+      en: 'No active download file: the customer would pay and receive nothing.',
+      blocking: true,
+    });
   }
 
   if (physical) {

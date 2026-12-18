@@ -27,6 +27,8 @@ interface OrderEmailInput {
   orderUrl: string;
   locale: 'fr' | 'en';
   hasDownloads: boolean;
+  /** Signed one-time-capability links created for this order. */
+  downloads?: Array<{ url: string; title: string; expiresAt: string | null; maxDownloads: number | null }>;
 }
 
 function escapeHtml(value: string): string {
@@ -62,6 +64,30 @@ export async function sendOrderPaidEmail(input: OrderEmailInput): Promise<EmailR
       ? 'Nous préparons l’expédition avec le fournisseur. Dès que le colis part, le numéro de suivi apparaît sur la page de la commande et nous vous envoyons un second e-mail.'
       : 'We are preparing the shipment with the supplier. As soon as the parcel leaves, the tracking number appears on the order page and we send you a second e-mail.');
 
+  /* The buyer must be able to download from the e-mail itself: waiting for the order page
+     is where digital orders lose buyers. The link is the capability, so it is shown once,
+     with its limits written next to it. */
+  const links = input.downloads ?? [];
+  const linkBlock = links.length
+    ? `<div style="margin:0 0 20px;padding:14px 16px;border:1px solid #e7e2d8;border-radius:8px;background:#fbf9f5">
+        <p style="margin:0 0 10px;font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:#8a857c">${fr ? 'Vos fichiers' : 'Your files'}</p>
+        ${links
+          .map((link) => {
+            const limits = [
+              link.maxDownloads ? (fr ? `${link.maxDownloads} téléchargements` : `${link.maxDownloads} downloads`) : (fr ? 'téléchargements illimités' : 'unlimited downloads'),
+              link.expiresAt
+                ? `${fr ? 'valable jusqu’au' : 'valid until'} ${new Date(link.expiresAt).toLocaleDateString(fr ? 'fr-FR' : 'en-GB')}`
+                : (fr ? 'sans date d’expiration' : 'no expiry'),
+            ].join(fr ? ' · ' : ' · ');
+            return `<p style="margin:0 0 10px"><a href="${escapeHtml(link.url)}" style="display:inline-block;background:#1d1b18;color:#fff;text-decoration:none;padding:9px 14px;border-radius:6px;font-size:14px">${fr ? 'Télécharger' : 'Download'} — ${escapeHtml(link.title)}</a><br><span style="font-size:12px;color:#6b665e">${escapeHtml(limits)}</span></p>`;
+          })
+          .join('')}
+        <p style="margin:6px 0 0;font-size:12px;color:#6b665e">${fr
+          ? 'Ce lien vous est personnel. Il reste accessible depuis votre commande et votre compte.'
+          : 'This link is personal to you. It stays available from your order and your account.'}</p>
+      </div>`
+    : '';
+
   const html = `<!doctype html><html lang="${fr ? 'fr' : 'en'}"><body style="margin:0;padding:24px;background:#f7f5f1;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#1d1b18;line-height:1.55">
   <div style="max-width:560px;margin:0 auto;background:#fff;border-radius:10px;padding:28px">
     <p style="margin:0 0 6px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#8a857c">Assavendo</p>
@@ -76,6 +102,7 @@ export async function sendOrderPaidEmail(input: OrderEmailInput): Promise<EmailR
       <tbody>${rows}</tbody>
     </table>
     <p style="margin:0 0 20px;font-size:16px">${fr ? 'Total débité' : 'Total charged'} : <strong>${escapeHtml(input.totalLabel)}</strong></p>
+    ${linkBlock}
     <h2 style="margin:0 0 6px;font-size:15px">${fr ? 'Et maintenant ?' : 'What happens next'}</h2>
     <p style="margin:0 0 20px;font-size:14px;color:#333">${nextSteps}</p>
     <p style="margin:0 0 24px"><a href="${escapeHtml(input.orderUrl)}" style="display:inline-block;background:#b4442a;color:#fff;text-decoration:none;padding:11px 18px;border-radius:6px;font-size:14px">${fr ? 'Ouvrir ma commande' : 'Open my order'}</a></p>
@@ -98,6 +125,9 @@ export async function sendOrderPaidEmail(input: OrderEmailInput): Promise<EmailR
     '',
     nextSteps,
     '',
+    ...(links.length
+      ? [fr ? 'Vos fichiers :' : 'Your files:', ...links.map((link) => `- ${link.title} : ${link.url}`), '']
+      : []),
     `${fr ? 'Votre commande' : 'Your order'} : ${input.orderUrl}`,
     '',
     fr ? 'Une question ? Répondez à cet e-mail, nous répondons sous un jour ouvré.' : 'A question? Reply to this e-mail, we answer within one business day.',

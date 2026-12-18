@@ -1,11 +1,15 @@
 import { revalidateTag } from 'next/cache';
 import { NextRequest, NextResponse } from 'next/server';
 import { getAdminContext } from '../../../../lib/admin';
+import { normalizeAttributes } from '../../../../lib/commerce/category-roles';
 
 export const dynamic = 'force-dynamic';
 
 const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const UUID_RE = /^[0-9a-f-]{36}$/i;
+const PRODUCT_TYPES = new Set([
+  'digital_download', 'digital_license', 'digital_subscription', 'web_service', 'physical_dropship', 'bundle',
+]);
 
 async function guard() {
   const c = await getAdminContext();
@@ -26,7 +30,17 @@ function cleanCategory(b: Record<string, unknown>) {
   const rawParent = b.parent_id;
   const parentId = rawParent === null || rawParent === undefined || rawParent === '' ? null : String(rawParent);
   if (parentId !== null && !UUID_RE.test(parentId)) return null;
-  return { slug, name_en: nameEn, name_fr: nameFr, sort_order: sortOrder, active: b.active !== false, parent_id: parentId, updated_at: new Date().toISOString() };
+  const rawType = b.product_type === null || b.product_type === undefined || b.product_type === '' ? null : String(b.product_type);
+  if (rawType !== null && !PRODUCT_TYPES.has(rawType)) return null;
+  const unitLabel = b.unit_label === null || b.unit_label === undefined || String(b.unit_label).trim() === ''
+    ? null
+    : String(b.unit_label).trim().slice(0, 40);
+  return {
+    slug, name_en: nameEn, name_fr: nameFr, sort_order: sortOrder, active: b.active !== false, parent_id: parentId,
+    product_type: rawType, unit_label: unitLabel,
+    attribute_schema: normalizeAttributes(b.attribute_schema),
+    updated_at: new Date().toISOString(),
+  };
 }
 
 /** Nesting depth: 0 = family/root, 1 = category, 2 = subcategory. Walks up to 3 levels. */
