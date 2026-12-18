@@ -4,6 +4,7 @@ import { Save } from 'lucide-react';
 import type { AdminLang } from '../i18n';
 import type { Row } from '../types';
 import { Alert, Btn, Modal, Switch } from '../ui';
+import { WORLDWIDE_TOKEN, isWorldwideWord } from '../../../lib/commerce/regions';
 
 export interface ZoneForm {
   id: string;
@@ -46,8 +47,10 @@ export function ZoneModal({
   const fr = lang === 'fr';
   const set = (patch: Partial<ZoneForm>) => setForm({ ...form, ...patch });
   const activeSuppliers = suppliers.filter((s) => s.status === 'active');
-  const countries = form.country_codes.split(/[\s,]+/).map((c) => c.trim().toUpperCase()).filter(Boolean);
-  const badCountries = countries.filter((c) => !/^[A-Z]{2}$/.test(c));
+  const countries = form.country_codes.split(/[\s,;|/]+/).map((c) => c.trim().toUpperCase()).filter(Boolean);
+  const worldwide = countries.some((c) => isWorldwideWord(c));
+  const badCountries = worldwide ? [] : countries.filter((c) => !/^[A-Z]{2}$/.test(c));
+  const setWorldwide = () => set({ country_codes: WORLDWIDE_TOKEN, name: form.name.trim() || (fr ? 'Monde entier' : 'Worldwide') });
   const minDays = Number(form.min_delivery_days);
   const maxDays = Number(form.max_delivery_days);
   const rangeInvalid = Number.isFinite(minDays) && Number.isFinite(maxDays) && maxDays < minDays;
@@ -85,10 +88,20 @@ export function ZoneModal({
             {activeSuppliers.length === 0 && <span className="hint">{fr ? 'Ajoutez et activez d’abord un fournisseur.' : 'Add and activate a supplier first.'}</span>}
           </div>
           <div className="field">
-            <label htmlFor="zm-countries">{fr ? 'Codes pays ISO de destination' : 'Destination ISO country codes'}</label>
-            <input id="zm-countries" className="input" required placeholder="FR, BE, DE" value={form.country_codes} onChange={(e) => set({ country_codes: e.target.value.toUpperCase() })} />
-            <span className="hint">{fr ? 'Séparés par des virgules ; une règle ne doit couvrir que des pays ayant le même tarif et le même délai.' : 'Comma-separated; one rule should cover only countries with the same charge and delivery time.'}</span>
+            <label htmlFor="zm-countries">{fr ? 'Pays de destination (codes ISO 2 lettres)' : 'Destination countries (2-letter ISO codes)'}</label>
+            <input id="zm-countries" className="input" required placeholder="FR, BE, DE — ou ALL" value={form.country_codes} onChange={(e) => set({ country_codes: e.target.value.toUpperCase() })} />
+            <span className="hint">{fr
+              ? 'Séparés par des virgules. Écrivez ALL (ou MONDE) pour couvrir tous les pays : la règle s’applique alors à chaque destination, y compris celles ajoutées plus tard.'
+              : 'Comma-separated. Type ALL (or WORLD) to cover every country: the rule then applies to any destination, including ones added later.'}</span>
             {badCountries.length > 0 && <span className="err">{fr ? 'Codes invalides : ' : 'Invalid codes: '}{badCountries.join(', ')}</span>}
+            {worldwide && (
+              <span className="hint" style={{ color: 'var(--adm-ok, #15803d)', fontWeight: 600 }}>
+                {fr ? 'Tous les pays sont sélectionnés.' : 'All countries are selected.'}
+              </span>
+            )}
+            <div style={{ marginTop: 8 }}>
+              <Btn variant="secondary" size="sm" onClick={setWorldwide} type="button">{fr ? 'Tous les pays' : 'All countries'}</Btn>
+            </div>
           </div>
           <div className="adm-form-grid">
             <div className="field">

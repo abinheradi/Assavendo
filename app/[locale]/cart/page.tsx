@@ -6,7 +6,7 @@ import { ArrowRight, Download, Loader2, Minus, Package, Plus, ShoppingBag, Trash
 import { useStore } from '../../../components/shop/store-provider';
 import { createTranslator, issueMessage, PRODUCT_TYPE_LABELS } from '../../../lib/i18n';
 import { formatMinor, formatQuantity, countryName } from '../../../lib/format';
-import { SHOP_COUNTRIES } from '../../../lib/commerce/options';
+import { useDestinationCountries } from '../../../components/shop/use-destinations';
 
 export default function CartPage({ params }: { params: Promise<{ locale: string }> }) {
   const [locale, setLocale] = useState<'fr' | 'en'>('fr');
@@ -15,6 +15,7 @@ export default function CartPage({ params }: { params: Promise<{ locale: string 
   }, [params]);
   const t = createTranslator(locale);
   const store = useStore();
+  const destinations = useDestinationCountries(locale);
   const pricing = store.pricing;
   const [coupon, setCoupon] = useState('');
   const [loaded, setLoaded] = useState(false);
@@ -157,7 +158,7 @@ export default function CartPage({ params }: { params: Promise<{ locale: string 
                 onChange={(e) => void store.setCountry(e.target.value || null)}
               >
                 <option value="">{t('countryChoose')}</option>
-                {SHOP_COUNTRIES.map((code) => (
+                {destinations.map((code) => (
                   <option key={code} value={code}>{countryName(code, locale)}</option>
                 ))}
               </select>
@@ -247,4 +248,3 @@ export default function CartPage({ params }: { params: Promise<{ locale: string 
   );
 }
 
-const ALL_COUNTRIES = [...SHOP_COUNTRIES];

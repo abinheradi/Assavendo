@@ -152,3 +152,22 @@ MOQ et conditionnement — sans jamais écraser une valeur déjà saisie.
 
 C'est ce même extracteur qui alimente l'import IA (`assembleDraftRow`), donc un produit importé
 arrive avec ses paramètres déjà répartis entre les champs canoniques **et** le texte d'origine.
+
+## 10. « Tous les pays » — le mot ALL
+
+Dans **Zone de livraison → Pays de destination** (et dans **Fournisseur → Régions desservies**), écrire
+`ALL` — ou `MONDE`, `WORLD`, `GLOBAL`, `*` — sélectionne **tous les pays**. Un bouton
+**Tous les pays** fait la même chose en un clic.
+
+Ce qui change :
+
+- le jeton `ALL` est stocké tel quel (1 valeur, pas 249 codes) : les pays ajoutés à l'ISO plus tard
+  sont couverts automatiquement ;
+- si `ALL` figure dans une liste (`FR, ALL`), c'est `ALL` qui gagne ;
+- `lib/commerce/regions.ts` expose `normalizeCountryCodes`, `isWorldwide`, `zoneCoversCountry`,
+  `expandCountryCodes`, `describeCountries` — utilisés par l'API admin, le calcul de livraison
+  (`lib/commerce/store.ts`) et les écrans (`Tous les pays` au lieu de la liste) ;
+- le tunnel de commande accepte alors **toute** destination : `/api/shipping/countries` renvoie la
+  table ISO complète (249 codes) et les sélecteurs du panier / du paiement s'élargissent en
+  conséquence — jamais plus étroits qu'avant, donc aucune régression pour les boutiques à zones
+  limitées ni pour les produits numériques.

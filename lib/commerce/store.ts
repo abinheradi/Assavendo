@@ -2,6 +2,7 @@ import { unstable_cache } from 'next/cache';
 import { createPublicClient, isSupabaseConfigured } from '../supabase/admin';
 import { createClient as createCookieClient } from '../supabase/server';
 import { getFxRate } from '../rates';
+import { zoneCoversCountry } from './regions';
 import { currencyExponent } from '../money';
 import {
   DEFAULT_PUBLIC_SETTINGS,
@@ -492,7 +493,7 @@ export async function priceCart(input: PricedCartInput): Promise<CartPricing> {
         const matches = ((zones ?? []) as Array<{
           id: string; supplier_id: string; name: string; country_codes: string[]; amount_minor: number | string;
           base_currency: string; min_delivery_days: number; max_delivery_days: number; free_shipping_threshold_minor: number | string | null;
-        }>).filter((z) => z.supplier_id === supplierId && Array.isArray(z.country_codes) && z.country_codes.includes(countryCode));
+        }>).filter((z) => z.supplier_id === supplierId && zoneCoversCountry(z.country_codes, countryCode));
         if (matches.length !== 1) {
           issues.push({
             code: matches.length ? 'shipping_zone_ambiguous' : 'shipping_unavailable',

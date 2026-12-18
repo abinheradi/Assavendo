@@ -20,6 +20,7 @@ import { AdminContext } from './context';
 import { Alert, Btn, CheckDot, Chip, ConfirmDialog, Empty, Modal, Switch, Toasts, fmtDate, fromLocalInput, toLocalInput, type ToastItem } from './ui';
 import { AuditPanel } from './panels/audit';
 import { ProductModal, type ProductForm, blankProduct, parseSpecLines, productToForm } from './panels/product-modal';
+import { describeCountries, normalizeCountryCodes } from '../../lib/commerce/regions';
 import { OrderDetailModal } from './panels/order-detail';
 import { CatalogPanel } from './panels/catalog';
 import { CategoriesPanel } from './panels/categories';
@@ -791,7 +792,7 @@ export default function AdminConsole() {
   }
 
   async function saveSupplier(form: SupplierForm) {
-    const regions = form.shipping_regions.split(/[\s,]+/).map((x) => x.trim().toUpperCase()).filter(Boolean);
+    const regions = normalizeCountryCodes(form.shipping_regions);
     const numberOrNull = (value: string) => (value.trim() === '' ? null : Number(value));
     const payload = {
       name: form.name.trim(),
@@ -888,7 +889,7 @@ export default function AdminConsole() {
     const payload = {
       supplier_id: form.supplier_id,
       name: form.name.trim(),
-      country_codes: form.country_codes.split(/[\s,]+/).map((x) => x.trim().toUpperCase()).filter(Boolean),
+      country_codes: normalizeCountryCodes(form.country_codes),
       amount_minor: majorToMinor(form.amount === '' ? 0 : form.amount, baseCurrency),
       base_currency: baseCurrency,
       free_shipping_threshold_minor: form.free_shipping_threshold === '' ? null : majorToMinor(form.free_shipping_threshold, baseCurrency),
@@ -1418,7 +1419,7 @@ export default function AdminConsole() {
                               <span className="cell-sub">{[s.currency && `${lang === 'fr' ? 'devise' : 'currency'} ${s.currency}`, s.default_margin_percent != null && `${lang === 'fr' ? 'marge' : 'margin'} ${s.default_margin_percent}%`, s.default_moq != null && `MOQ ${s.default_moq}`, s.handling_days != null && (lang === 'fr' ? `prépa ${s.handling_days} j` : `handling ${s.handling_days} d`), s.sync_enabled && (lang === 'fr' ? 'synchro active' : 'sync on')].filter(Boolean).join(' · ') || '—'}</span>
                               {s.last_sync_at && <span className="cell-sub">{lang === 'fr' ? 'Synchro : ' : 'Synced: '}{fmtDate(s.last_sync_at, lang)}</span>}
                             </td>
-                            <td>{(Array.isArray(s.shipping_regions) ? s.shipping_regions : []).join(', ') || '—'}</td>
+                            <td title={(Array.isArray(s.shipping_regions) ? s.shipping_regions : []).join(', ')}>{Array.isArray(s.shipping_regions) && s.shipping_regions.length ? describeCountries(s.shipping_regions, lang) : '—'}</td>
                             <td>{s.sla_days != null ? (lang === 'fr' ? `${s.sla_days} jours` : `${s.sla_days} days`) : '—'}</td>
                             <td><Chip tone={statusChipClass(s.status) as any}>{statusLabel(s.status, lang)}</Chip></td>
                             <td>
@@ -1503,7 +1504,7 @@ export default function AdminConsole() {
                           <tr key={z.id}>
                             <td><span className="cell-main">{z.name}</span></td>
                             <td>{data.suppliers.find((s: any) => s.id === z.supplier_id)?.name || (lang === 'fr' ? 'Fournisseur inconnu' : 'Unknown supplier')}</td>
-                            <td>{(z.country_codes || []).join(', ')}</td>
+                            <td title={(z.country_codes || []).join(', ')}>{describeCountries(z.country_codes, lang)}</td>
                             <td className="cell-num">
                               {formatMoney(z.amount_minor, z.base_currency)}
                               {z.free_shipping_threshold_minor ? <span className="cell-sub">{lang === 'fr' ? `Gratuit dès ${formatMoney(z.free_shipping_threshold_minor, z.base_currency)}` : `Free from ${formatMoney(z.free_shipping_threshold_minor, z.base_currency)}`}</span> : null}
