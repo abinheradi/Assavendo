@@ -47,23 +47,23 @@ export function extractMediaFromHtml(html: string, pageUrl: string): { images: s
 
   /* Open Graph / Twitter cards first: they are the product's own hero image. */
   for (const match of Array.from(source.matchAll(/<meta[^>]+(?:property|name)=["'](?:og:image|twitter:image)(?::secure_url)?["'][^>]+content=["']([^"']+)["']/gi))) {
-    pushUnique(images, absolutize(match[1], pageUrl), 8);
+    pushUnique(images, absolutize(match[1], pageUrl), 20);
   }
   for (const match of Array.from(source.matchAll(/<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["'](?:og:image|twitter:image)["']/gi))) {
-    pushUnique(images, absolutize(match[1], pageUrl), 8);
+    pushUnique(images, absolutize(match[1], pageUrl), 20);
   }
 
   /* <img src|data-src|data-lazy-src> and <source srcset> */
   for (const match of Array.from(source.matchAll(/<img[^>]+(?:data-src|data-lazy-src|data-original|src)=["']([^"']+)["']/gi))) {
     const url = absolutize(match[1], pageUrl);
     if (!url || !IMAGE_EXT.test(url) || NOISE.test(url)) continue;
-    pushUnique(images, url, 8);
+    pushUnique(images, url, 20);
   }
   for (const match of Array.from(source.matchAll(/(?:srcset|data-srcset)=["']([^"']+)["']/gi))) {
     for (const part of match[1].split(',')) {
       const url = absolutize(part.trim().split(/\s+/)[0] ?? '', pageUrl);
       if (!url || !IMAGE_EXT.test(url) || NOISE.test(url)) continue;
-      pushUnique(images, url, 8);
+      pushUnique(images, url, 20);
     }
   }
 
@@ -71,17 +71,17 @@ export function extractMediaFromHtml(html: string, pageUrl: string): { images: s
   for (const match of Array.from(source.matchAll(/"(https?:\/\/[^"'\s]+?\.(?:jpe?g|png|webp)(?:\?[^"'\s]*)?)"/gi))) {
     const url = absolutize(match[1], pageUrl);
     if (!url || NOISE.test(url)) continue;
-    pushUnique(images, url, 8);
+    pushUnique(images, url, 20);
   }
 
   /* Videos: <video src>, <source src>, and any absolute MP4/WebM reference. */
   for (const match of Array.from(source.matchAll(/<(?:video|source)[^>]+src=["']([^"']+)["']/gi))) {
     const url = absolutize(match[1], pageUrl);
     if (!url || !VIDEO_EXT.test(url)) continue;
-    pushUnique(videos, url, 4);
+    pushUnique(videos, url, 6);
   }
   for (const match of Array.from(source.matchAll(/"(https?:\/\/[^"'\s]+?\.(?:mp4|webm|mov)(?:\?[^"'\s]*)?)"/gi))) {
-    pushUnique(videos, absolutize(match[1], pageUrl), 4);
+    pushUnique(videos, absolutize(match[1], pageUrl), 6);
   }
 
   return { images, videos };
@@ -114,12 +114,12 @@ export async function enrichCandidateMedia<T extends { source_url: string | null
     const found = extractMediaFromHtml(html, candidate.source_url as string);
     const images = [...(candidate.image_urls ?? [])];
     if (!images.length && isHttpUrl(candidate.image_url)) images.push(candidate.image_url as string);
-    for (const url of found.images) pushUnique(images, url, 8);
+    for (const url of found.images) pushUnique(images, url, 20);
     const videos = [...(candidate.video_urls ?? [])];
-    for (const url of found.videos) pushUnique(videos, url, 4);
+    for (const url of found.videos) pushUnique(videos, url, 6);
     const main = isHttpUrl(candidate.image_url) ? (candidate.image_url as string) : images[0] ?? null;
     /* Keep the main image first so the gallery order matches the source page. */
-    const ordered = main ? [main, ...images.filter((u) => u !== main)].slice(0, 8) : images.slice(0, 8);
+    const ordered = main ? [main, ...images.filter((u) => u !== main)].slice(0, 20) : images.slice(0, 20);
     return { ...candidate, image_url: main, image_urls: ordered, video_urls: videos };
   } catch {
     return candidate;

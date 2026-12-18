@@ -1,5 +1,5 @@
 import { createHash } from 'crypto';
-import { cleanImage, dedupeImages, SupplierImportError, toMinor, type ImportedProduct, type ImportedVariant } from './types';
+import { cleanImage, dedupeImages, extractVideos, SupplierImportError, toMinor, type ImportedProduct, type ImportedVariant } from './types';
 
 /**
  * AliExpress Open Platform (TOP) adapter.
@@ -150,8 +150,11 @@ export async function importFromAliexpress(url: string, timeoutMs = 20_000): Pro
   const title = pickString(baseInfo, ['subject', 'product_title', 'title']);
   if (!title) throw new SupplierImportError('AliExpress n’a renvoyé aucun titre exploitable.', 'aliexpress_no_title', 502);
 
+  /* The API returns every photo of the listing here; the old code stopped at the first eight. */
   const imageField = pickString(media, ['image_urls', 'image_url']);
   const images = dedupeImages(imageField.split(';').map((part) => cleanImage(part)));
+  /* Videos never appear in `image_urls`: they sit in `ae_video_dtos` or in the description payload. */
+  const videos = extractVideos(payload, 6);
 
   const specs: Array<{ label: string; value: string }> = [];
   for (const raw of asArray(properties.ae_item_property)) {
@@ -193,6 +196,7 @@ export async function importFromAliexpress(url: string, timeoutMs = 20_000): Pro
     title,
     description: pickString(baseInfo, ['detail', 'description']) || specs.map((s) => `${s.label}: ${s.value}`).join('\n'),
     images,
+    videos,
     priceMinor: priceMinor ?? null,
     currency: 'USD',
     moq: Number(pickString(baseInfo, ['moq', 'min_order_quantity'])) || 1,

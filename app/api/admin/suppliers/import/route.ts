@@ -8,6 +8,7 @@ import {
   SupplierImportError,
   type ImportedProduct,
 } from '../../../../../lib/suppliers';
+import { enrichSupplierMedia } from '../../../../../lib/suppliers/media';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -21,6 +22,12 @@ function slugify(value: string): string {
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 70);
+}
+
+/** Supplier record plus whatever media the listing page shows beyond it. */
+async function importSupplierMedia(url: string): Promise<ImportedProduct> {
+  const record = await importSupplierProduct(url);
+  return enrichSupplierMedia(record);
 }
 
 /**
@@ -48,7 +55,7 @@ export async function POST(req: NextRequest) {
 
   let product: ImportedProduct;
   try {
-    product = await importSupplierProduct(url);
+    product = await importSupplierMedia(url);
   } catch (error) {
     if (error instanceof SupplierImportError) {
       return NextResponse.json({ error: error.message, code: error.code, suppliers: supplierConfigs() }, { status: error.status });
@@ -88,7 +95,8 @@ export async function POST(req: NextRequest) {
     base_price_minor: product.priceMinor ?? 0,
     base_currency: product.currency,
     image_url: product.images[0] ?? null,
-    gallery: product.images.slice(1),
+    gallery: product.images.slice(1, 20),
+    video_urls: product.videos.slice(0, 6),
     min_order_quantity: product.moq ?? 1,
     metadata: {
       source: 'supplier_api',
@@ -100,6 +108,7 @@ export async function POST(req: NextRequest) {
       supplier_shipping_days: product.shippingDays,
       supplier_stock: product.stock,
       supplier_imported_at: product.fetchedAt,
+      supplier_media: { images: product.images.length, videos: product.videos.length },
     },
     updated_at: new Date().toISOString(),
   };

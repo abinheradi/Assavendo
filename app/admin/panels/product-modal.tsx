@@ -451,8 +451,8 @@ export function ProductModal({
     const picked = Array.from(files);
     let imageUrl = form.image_url;
     const gallery = form.gallery.split('\n').map((x) => x.trim()).filter(Boolean);
-    if (picked.length + gallery.length > 8 + (imageUrl ? 0 : 1)) {
-      toast('error', fr ? 'La fiche accepte une image principale et jusqu’à 8 médias de galerie.' : 'A listing accepts one main image and up to 8 gallery items.');
+    if (picked.length + gallery.length > 20 + (imageUrl ? 0 : 1)) {
+      toast('error', fr ? 'La fiche accepte une image principale et jusqu’à 20 médias de galerie.' : 'A listing accepts one main image and up to 20 gallery items.');
       return;
     }
     setMediaBusy(true);
@@ -462,7 +462,7 @@ export function ProductModal({
         if (uploaded.contentType.startsWith('image/') && !imageUrl) imageUrl = uploaded.url;
         else if (!gallery.includes(uploaded.url)) gallery.push(uploaded.url);
       }
-      set({ image_url: imageUrl, gallery: gallery.slice(0, 8).join('\n') });
+      set({ image_url: imageUrl, gallery: gallery.slice(0, 20).join('\n') });
       toast('success', fr ? 'Médias envoyés et ajoutés à la fiche. Enregistrez pour appliquer.' : 'Media uploaded and added to the listing. Save to apply.');
     } catch (error) {
       toast('error', error instanceof Error ? error.message : (fr ? 'Échec de l’envoi du média.' : 'Media upload failed.'));
@@ -979,7 +979,7 @@ export function ProductModal({
               <div className="field span-2">
                 <label htmlFor="pm-gallery">{fr ? 'URLs des médias de galerie (images ou vidéos, une par ligne)' : 'Gallery media URLs (images or videos, one per line)'}</label>
                 <textarea id="pm-gallery" className="textarea" rows={3} placeholder={'https://…\nhttps://…'} value={form.gallery} onChange={(e) => set({ gallery: e.target.value })} />
-                <span className="hint">{fr ? 'Jusqu’à 8 médias (images et vidéos MP4/WebM). Affichés dans la galerie du produit.' : 'Up to 8 items (images and MP4/WebM videos). Shown in the product gallery.'}</span>
+                <span className="hint">{fr ? 'Jusqu’à 20 médias (images et vidéos MP4/WebM). Affichés dans la galerie du produit ; le premier est la photo principale.' : 'Up to 20 items (images and MP4/WebM videos). Shown in the product gallery; the first one is the main photo.'}</span>
               </div>
               <div className="field span-2">
                 <label htmlFor="pm-videos">{fr ? 'Vidéos produit (une URL MP4/WebM par ligne)' : 'Product videos (one MP4/WebM URL per line)'}</label>

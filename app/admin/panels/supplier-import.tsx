@@ -22,6 +22,7 @@ interface ImportedProduct {
   title: string;
   description: string;
   images: string[];
+  videos: string[];
   priceMinor: number | null;
   currency: string;
   moq: number | null;
@@ -116,7 +117,7 @@ export function SupplierImportModal({
           <input
             id="sup-url"
             className="input"
-            placeholder="https://www.aliexpress.com/item/1005006xxxxx.html  ·  https://www.cjdropshipping.com/product/x.html?pid=CJABCDE-1234567890"
+            placeholder="https://www.aliexpress.com/item/1005006xxxxx.html  ·  https://cjdropshipping.com/product/nom-du-produit-p-2611171026511612600.html"
             value={url}
             onChange={(e) => { setUrl(e.target.value); setPreview(null); }}
             autoComplete="off"
@@ -130,21 +131,37 @@ export function SupplierImportModal({
           {fr ? 'Où trouver ce lien ?' : 'Where do I find this link?'}
         </strong>
         <div style={{ fontSize: 13, lineHeight: 1.55 }}>
-          <p style={{ margin: '0 0 8px' }}>
-            <strong>CJ Dropshipping</strong> — {fr
-              ? 'connectez-vous sur cjdropshipping.com, ouvrez le produit (catalogue « Dropshipping » ou « Mes produits ») : l’identifiant est dans l’adresse de la fiche, après « ?pid= ».'
-              : 'sign in on cjdropshipping.com, open the product (Dropshipping catalogue or “My products”): the id is in the page address, after “?pid=”.'}
-            <br />
-            <code style={{ fontSize: 12 }}>…product/1234567.html?pid=CJABCDE-1234567890</code>
-            {' '}{fr ? 'ou simplement' : 'or just'} <code style={{ fontSize: 12 }}>CJABCDE-1234567890</code>
+          <p style={{ margin: '0 0 10px' }}>
+            <strong>Longueur de l’adresse ? Aucune importance.</strong>{' '}
+            {fr
+              ? 'Tant que vous copiez l’adresse de la page produit, l’identifiant est retrouvé. Les trois formes ci-dessous sont acceptées.'
+              : 'As long as you copy the address of the product page, the id is found. The three forms below are accepted.'}
           </p>
-          <p style={{ margin: '0 0 8px' }}>
+          <p style={{ margin: '0 0 10px' }}>
+            <strong>CJ Dropshipping</strong> — {fr
+              ? 'ouvrez le produit sur cjdropshipping.com, puis copiez la barre d’adresse. Elle se termine par « -p-… .html » :'
+              : 'open the product on cjdropshipping.com, then copy the address bar. It ends with “-p-… .html”:'}
+            <br />
+            <code style={{ fontSize: 12, overflowWrap: 'anywhere', display: 'block', marginTop: 2 }}>
+              https://cjdropshipping.com/product/transparent-…-p-2611171026511612600.html
+            </code>
+            <span className="hint">
+              {fr
+                ? 'Les autres adresses CJ conviennent aussi : « product-detail.html?pid=CJABCDE-1234 » ou l’identifiant seul.'
+                : 'Other CJ addresses work too: “product-detail.html?pid=CJABCDE-1234”, or the bare id.'}
+            </span>
+          </p>
+          <p style={{ margin: '0 0 10px' }}>
             <strong>AliExpress</strong> — {fr
               ? 'ouvrez la page du produit et copiez l’adresse : le numéro de l’article suit « /item/ ».'
               : 'open the product page and copy the address: the item number follows “/item/”.'}
             <br />
-            <code style={{ fontSize: 12 }}>https://www.aliexpress.com/item/1005006123456789.html</code>
-            {' '}{fr ? 'ou simplement' : 'or just'} <code style={{ fontSize: 12 }}>1005006123456789</code>
+            <code style={{ fontSize: 12, overflowWrap: 'anywhere', display: 'block', marginTop: 2 }}>
+              https://www.aliexpress.com/item/1005006123456789.html
+            </code>
+            <span className="hint">
+              {fr ? 'Le numéro seul suffit aussi (1005006123456789).' : 'The bare number works too (1005006123456789).'}
+            </span>
           </p>
           <p style={{ margin: 0, color: 'var(--adm-ink-3)' }}>
             {fr
@@ -192,6 +209,7 @@ export function SupplierImportModal({
                 {preview.product.priceMinor !== null ? ` · ${(preview.product.priceMinor / 100).toFixed(2)} ${preview.product.currency}` : ''}
                 {preview.product.moq ? ` · MOQ ${preview.product.moq}` : ''}
                 {` · ${preview.product.images.length} ${fr ? 'image(s)' : 'image(s)'}`}
+                {preview.product.videos.length ? ` · ${preview.product.videos.length} ${fr ? 'vidéo(s)' : 'video(s)'}` : ''}
                 {preview.product.variants.length ? ` · ${preview.product.variants.length} ${fr ? 'variante(s)' : 'variant(s)'}` : ''}
               </span>
               <a className="hint" href={preview.product.sourceUrl} target="_blank" rel="noreferrer noopener" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>

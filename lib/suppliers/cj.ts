@@ -1,4 +1,4 @@
-import { cleanImage, dedupeImages, SupplierImportError, toMinor, type ImportedProduct, type ImportedVariant } from './types';
+import { cleanImage, dedupeImages, extractVideos, SupplierImportError, toMinor, type ImportedProduct, type ImportedVariant } from './types';
 
 /**
  * CJ Dropshipping API v2 adapter.
@@ -16,16 +16,77 @@ export function cjMissingEnv(): string[] {
   return ['CJ_API_EMAIL', 'CJ_API_KEY'].filter((key) => !process.env[key]?.trim());
 }
 
-export function cjProductId(url: string): string | null {
+const GUID = /[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}/i;
+
+/** A link can carry the API id (`?pid=…`) or only the storefront id (`…-p-2611171026511612600.html`). */
+export interface CjRef {
+  pid: string | null;
+  storefrontId: string | null;
+}
+
+export function cjProductRef(rawUrl: string): CjRef {
+  const raw = rawUrl.trim();
   try {
-    const parsed = new URL(url);
+    const parsed = new URL(raw);
     const pid = parsed.searchParams.get('pid') ?? parsed.searchParams.get('productId');
-    if (pid && /^[A-Za-z0-9_-]{6,}$/.test(pid)) return pid;
-    const pathMatch = parsed.pathname.match(/(CJ[A-Za-z0-9]+-[A-Za-z0-9]+)/i);
-    if (pathMatch) return pathMatch[1];
+    if (pid && /^[A-Za-z0-9-]{6,}$/.test(pid.trim())) return { pid: pid.trim(), storefrontId: null };
+    const guid = GUID.exec(parsed.pathname);
+    if (guid) return { pid: guid[0], storefrontId: null };
+    /* Storefront address: /product/<slug>-p-2611171026511612600.html */
+    const storefront = parsed.pathname.match(/-p-(\d{6,25})(?:\.html)?/i) ?? parsed.pathname.match(/(\d{10,25})/);
+    if (storefront) return { pid: null, storefrontId: storefront[1] };
   } catch {
-    const loose = url.match(/(CJ[A-Za-z0-9]+-[A-Za-z0-9]+)/i);
-    if (loose) return loose[1];
+    /* not a URL: fall through */
+  }
+  const guid = GUID.exec(raw);
+  if (guid) return { pid: guid[0], storefrontId: null };
+  /* Bare CJ product code, e.g. CJABCDE-1234567890 */
+  if (/^CJ[A-Za-z0-9]+-[A-Za-z0-9-]{4,}$/i.test(raw)) return { pid: raw, storefrontId: null };
+  /* Bare storefront number, e.g. 2611171026511612600 */
+  if (/^\d{8,25}$/.test(raw)) return { pid: null, storefrontId: raw };
+  return { pid: null, storefrontId: null };
+}
+
+export function cjProductId(url: string): string | null {
+  return cjProductRef(url).pid;
+}
+
+/**
+ * CJ's storefront addresses end with a numeric id that the API does not always accept. The page
+ * itself embeds the API id, so it is read from there instead of telling the operator to hunt for
+ * another link.
+ */
+async function resolvePidFromPage(link: string, storefrontId: string, timeoutMs: number): Promise<string | null> {
+  const candidates = [
+    /^https?:\/\/\S*cjdropshipping\.com/i.test(link) ? link : null,
+    `https://www.cjdropshipping.com/product/x-p-${storefrontId}.html`,
+    `https://cjdropshipping.com/product/x-p-${storefrontId}.html`,
+  ].filter((value): value is string => Boolean(value));
+
+  for (const candidate of candidates) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), Math.min(timeoutMs, 10_000));
+    try {
+      const res = await fetch(candidate, {
+        signal: controller.signal,
+        redirect: 'follow',
+        headers: {
+          'user-agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125 Safari/537.36',
+          accept: 'text/html,application/xhtml+xml',
+        },
+        cache: 'no-store',
+      });
+      if (!res.ok) continue;
+      const html = (await res.text()).slice(0, 2_000_000).replace(/&quot;/g, '"').replace(/\\\//g, '/');
+      const stored = /"pid"\s*:\s*"([0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12})"/i.exec(html);
+      if (stored) return stored[1];
+      const loose = GUID.exec(html);
+      if (loose) return loose[0];
+    } catch {
+      /* try the next candidate */
+    } finally {
+      clearTimeout(timer);
+    }
   }
   return null;
 }
@@ -73,43 +134,65 @@ export async function importFromCj(url: string, timeoutMs = 20_000): Promise<Imp
       503,
     );
   }
-  const pid = cjProductId(url);
-  if (!pid) {
+  const ref = cjProductRef(url);
+  if (!ref.pid && !ref.storefrontId) {
     throw new SupplierImportError(
-      'Identifiant produit CJ introuvable dans ce lien. Dans votre compte CJ Dropshipping, ouvrez la fiche produit : '
-      + 'l’identifiant est dans l’adresse, après « ?pid= », sous la forme CJ1234567-1234567890. '
-      + 'Collez l’adresse complète, ou seulement cet identifiant.',
+      'Aucun identifiant produit CJ dans ce lien. Sur cjdropshipping.com, ouvrez la fiche du produit puis copiez '
+      + 'l’adresse complète de la page : elle contient l’identifiant, qui est extrait automatiquement. '
+      + 'Exemple accepté : https://cjdropshipping.com/product/mon-produit-p-2611171026511612600.html',
       'cj_bad_link',
     );
   }
 
   const token = await accessToken(timeoutMs);
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  let json: Record<string, unknown> | null = null;
-  try {
-    const res = await fetch(`${BASE}/product/query?pid=${encodeURIComponent(pid)}`, {
-      headers: { 'CJ-Access-Token': token, Accept: 'application/json' },
-      signal: controller.signal,
-      cache: 'no-store',
-    });
-    json = (await res.json().catch(() => null)) as Record<string, unknown> | null;
-    if (!res.ok) throw new SupplierImportError(`CJ a répondu ${res.status}.`, 'cj_http', 502);
-  } catch (error) {
-    if (error instanceof SupplierImportError) throw error;
-    const timedOut = error instanceof Error && error.name === 'AbortError';
-    throw new SupplierImportError(timedOut ? 'CJ n’a pas répondu à temps.' : 'Connexion à CJ impossible.', 'cj_network', 502);
-  } finally {
-    clearTimeout(timer);
+
+  const query = async (pid: string) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await fetch(`${BASE}/product/query?pid=${encodeURIComponent(pid)}&features=enable_video`, {
+        headers: { 'CJ-Access-Token': token, Accept: 'application/json' },
+        signal: controller.signal,
+        cache: 'no-store',
+      });
+      const payload = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+      if (!res.ok) throw new SupplierImportError(`CJ a répondu ${res.status}.`, 'cj_http', 502);
+      return payload;
+    } catch (error) {
+      if (error instanceof SupplierImportError) throw error;
+      const timedOut = error instanceof Error && error.name === 'AbortError';
+      throw new SupplierImportError(timedOut ? 'CJ n’a pas répondu à temps.' : 'Connexion à CJ impossible.', 'cj_network', 502);
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  /* Two ids can work: the API id when the link carries it, otherwise the storefront number — tried
+     as-is first, then resolved through the product page when CJ rejects it. */
+  let pid = ref.pid ?? (ref.storefrontId as string);
+  let json = await query(pid);
+  if ((!json || json.result === false || !asRecord(json.data)) && ref.storefrontId) {
+    const fromPage = await resolvePidFromPage(url, ref.storefrontId, timeoutMs);
+    if (fromPage && fromPage !== pid) {
+      pid = fromPage;
+      json = await query(pid);
+    }
   }
 
   const data = asRecord(json?.data);
   if (!json || json.result === false || !data) {
-    throw new SupplierImportError(`CJ : ${String(json?.message ?? 'produit introuvable')}.`, 'cj_empty', 502);
+    throw new SupplierImportError(
+      `CJ : ${String(json?.message ?? 'produit introuvable')}. Vérifiez que la fiche est publique et vendable, `
+      + 'puis recollez l’adresse complète de la page produit.',
+      'cj_empty',
+      502,
+    );
   }
 
   const title = str(data, 'productNameEn') || str(data, 'productName');
   if (!title) throw new SupplierImportError('CJ n’a renvoyé aucun titre exploitable.', 'cj_no_title', 502);
+
+  const videos = extractVideos(json, 6);
 
   const images = dedupeImages([
     cleanImage(str(data, 'bigImage')),
@@ -154,6 +237,7 @@ export async function importFromCj(url: string, timeoutMs = 20_000): Promise<Imp
     title,
     description: specText.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(),
     images,
+    videos,
     priceMinor: prices.length ? Math.min(...prices) : toMinor(str(data, 'sellPrice')),
     currency: 'USD',
     moq: 1,
