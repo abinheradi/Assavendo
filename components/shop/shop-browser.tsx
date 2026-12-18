@@ -5,7 +5,7 @@ import { useSearchParams } from 'next/navigation';
 import { Filter, Package, SearchX } from 'lucide-react';
 import { useStore } from './store-provider';
 import { ProductCard } from './product-card';
-import { createTranslator, PRODUCT_TYPE_FAMILIES, PRODUCT_TYPE_LABELS } from '../../lib/i18n';
+import { countLabel, createTranslator, PRODUCT_TYPE_FAMILIES, PRODUCT_TYPE_LABELS } from '../../lib/i18n';
 import type { CatalogCard } from './shell';
 
 interface ShopCategoryNode {
@@ -152,7 +152,7 @@ export function ShopBrowser({ products, categories }: { products: CatalogCard[];
             <button className="btn btn-outline btn-sm filter-toggle" onClick={() => setFiltersOpen((v) => !v)}>
               <Filter size={15} /> {t('filters')}
             </button>
-            <span className="muted" aria-live="polite">{filtered.length} {t('results')}</span>
+            <span className="muted" aria-live="polite">{countLabel(t, filtered.length, 'resultOne', 'results')}</span>
           </div>
           <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <span className="label">{t('sortBy')}</span>

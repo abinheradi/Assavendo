@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { ArrowRight, Download, Loader2, Minus, Package, Plus, ShoppingBag, Trash2, Truck, Wrench } from 'lucide-react';
 import { useStore } from '../../../components/shop/store-provider';
-import { createTranslator, issueMessage, PRODUCT_TYPE_LABELS } from '../../../lib/i18n';
+import { countLabel, createTranslator, issueMessage, PRODUCT_TYPE_LABELS } from '../../../lib/i18n';
 import { formatMinor, formatQuantity } from '../../../lib/format';
 import { useDestinationCountries } from '../../../components/shop/use-destinations';
 import { CountryPicker } from '../../../components/shop/country-picker';
@@ -45,7 +45,7 @@ export default function CartPage({ params }: { params: Promise<{ locale: string 
       <div className="page-head">
         <p className="eyebrow">{t('cart')}</p>
         <h1 className="display">{t('cartTitle')}</h1>
-        {pricing && <p className="muted">{pricing.itemCount} {t('cartItems')}</p>}
+        {pricing && <p className="muted">{countLabel(t, pricing.itemCount, 'cartItemOne', 'cartItems')}</p>}
       </div>
 
       {!pricing && !loaded && (

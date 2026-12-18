@@ -7,7 +7,7 @@ import {
   ArrowRight, Globe2, Heart, Menu, Moon, Package, Search, ShoppingBag, Sparkles, Sun, X, Download,
 } from 'lucide-react';
 import { useStore } from './store-provider';
-import { createTranslator, issueMessage, PRODUCT_TYPE_LABELS } from '../../lib/i18n';
+import { countLabel, createTranslator, issueMessage, PRODUCT_TYPE_LABELS } from '../../lib/i18n';
 import { formatMinor, formatQuantity, countryName, currencyName } from '../../lib/format';
 import { SHOP_COUNTRIES, DISPLAY_CURRENCIES } from '../../lib/commerce/options';
 
@@ -86,7 +86,7 @@ export function Header() {
           <button className="icon-btn" aria-label={t('openCart')} onClick={() => store.setCartOpen(true)}>
             <ShoppingBag size={19} />
             {count > 0 && <span className="cart-count" aria-hidden="true">{count}</span>}
-            <span className="sr-only">{count} {t('cartItems')}</span>
+            <span className="sr-only">{countLabel(t, count, 'cartItemOne', 'cartItems')}</span>
           </button>
           <button className="icon-btn" aria-label={store.theme === 'dark' ? t('themeLight') : t('themeDark')} onClick={() => store.setTheme(store.theme === 'dark' ? 'light' : 'dark')}>
             {store.theme === 'dark' ? <Sun size={19} /> : <Moon size={19} />}
