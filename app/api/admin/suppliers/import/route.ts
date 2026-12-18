@@ -72,7 +72,11 @@ export async function POST(req: NextRequest) {
     .eq('metadata->>supplier_product_id', product.externalId)
     .maybeSingle();
 
-  const row: Record<string, unknown> = {
+  /* Refreshed on every import: the supplier is authoritative on its own content, price and MOQ.
+     Lifecycle (status, visibility, type, category, supplier link) is only set when the draft is
+     created — a re-import must not send a published product back to draft, nor undo an admin's
+     decision to sell it as something else. */
+  const content: Record<string, unknown> = {
     slug: existing?.slug ?? baseSlug,
     sku: product.variants[0]?.sku ?? `SUP-${product.externalId.slice(0, 24)}`,
     title_en: product.title,
@@ -81,17 +85,10 @@ export async function POST(req: NextRequest) {
     short_description_fr: product.title.slice(0, 160),
     description_en: `${product.description}\n\n${specsToText(product, false)}`.trim().slice(0, 20000),
     description_fr: `${product.description}\n\n${specsToText(product, true)}`.trim().slice(0, 20000),
-    product_type: 'physical_dropship',
-    kind: 'physical',
-    status: 'draft',
-    visible: false,
-    b2b_only: false,
     base_price_minor: product.priceMinor ?? 0,
     base_currency: product.currency,
     image_url: product.images[0] ?? null,
     gallery: product.images.slice(1),
-    supplier_id: supplierId,
-    track_inventory: false,
     min_order_quantity: product.moq ?? 1,
     metadata: {
       source: 'supplier_api',
@@ -108,11 +105,23 @@ export async function POST(req: NextRequest) {
   };
 
   if (existing?.id) {
-    const { data, error } = await sb.from('products').update(row).eq('id', existing.id).select('id, slug').single();
+    const changes: Record<string, unknown> = { ...content };
+    if (supplierId) changes.supplier_id = supplierId;
+    const { data, error } = await sb.from('products').update(changes).eq('id', existing.id).select('id, slug').single();
     if (error) return NextResponse.json({ error: 'Could not update the draft product.', code: 'draft_update_failed' }, { status: 500 });
     return NextResponse.json({ product: data, imported: product, created: false });
   }
 
+  const row: Record<string, unknown> = {
+    ...content,
+    product_type: 'physical_dropship',
+    kind: 'physical',
+    status: 'draft',
+    visible: false,
+    b2b_only: false,
+    supplier_id: supplierId,
+    track_inventory: false,
+  };
   const { data, error } = await sb.from('products').insert(row).select('id, slug').single();
   if (error) {
     const duplicate = error.code === '23505';
