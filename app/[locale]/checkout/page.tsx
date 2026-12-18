@@ -171,7 +171,7 @@ export default function CheckoutPage() {
       const res = await fetch('/api/quote', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ locale }),
+        body: JSON.stringify({ locale, ...(shipping.country ? { country: shipping.country } : {}) }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -349,8 +349,27 @@ export default function CheckoutPage() {
                   <input id="sh-region" className="input" autoComplete="shipping address-level1" value={shipping.region} onChange={(e) => setShipping({ ...shipping, region: e.target.value })} />
                 </div>
                 <div className="field">
-                  <label htmlFor="sh-country">{fr ? 'Pays' : 'Country'} *</label>
-                  <select id="sh-country" className="select" autoComplete="shipping country" value={shipping.country} onChange={(e) => setShipping({ ...shipping, country: e.target.value })}>
+                  <label htmlFor="sh-country">
+                    {fr ? 'Pays' : 'Country'} *
+                    {store.countryBusy && (
+                      <span className="inline-busy" role="status" aria-live="polite">…</span>
+                    )}
+                  </label>
+                  <select
+                    id="sh-country"
+                    className="select"
+                    autoComplete="shipping country"
+                    aria-busy={store.countryBusy}
+                    value={shipping.country}
+                    onChange={(e) => {
+                      /* Shipping cost and taxes depend on this country: apply it to the
+                         cart right away instead of asking the buyer to go back to the cart. */
+                      const next = e.target.value;
+                      setShipping((prev) => ({ ...prev, country: next }));
+                      setQuote(null);
+                      void store.setCountry(next || null);
+                    }}
+                  >
                     <option value="">—</option>
                     {SHOP_COUNTRIES.map((code) => <option key={code} value={code}>{countryName(code, locale)}</option>)}
                   </select>
@@ -394,7 +413,7 @@ export default function CheckoutPage() {
             <h2><span className="step-num">{hasPhysical ? '3' : '2'}</span> {fr ? 'Prix et conditions' : 'Price & terms'}</h2>
             <p className="muted" style={{ fontSize: '0.88rem' }}>{t('quoteRequired')}</p>
             {!quote && (
-              <button className="btn btn-outline" onClick={requestQuote} disabled={quoteBusy || !canQuote}>
+              <button className="btn btn-outline" onClick={requestQuote} disabled={quoteBusy || store.countryBusy || !canQuote}>
                 {quoteBusy ? <><span className="spinner" /> …</> : <><Lock size={15} /> {t('prepareQuote')}</>}
               </button>
             )}

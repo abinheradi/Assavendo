@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
-import { ArrowRight, Download, Minus, Package, Plus, ShoppingBag, Trash2, Truck, Wrench } from 'lucide-react';
+import { ArrowRight, Download, Loader2, Minus, Package, Plus, ShoppingBag, Trash2, Truck, Wrench } from 'lucide-react';
 import { useStore } from '../../../components/shop/store-provider';
 import { createTranslator, issueMessage, PRODUCT_TYPE_LABELS } from '../../../lib/i18n';
 import { formatMinor, formatQuantity, countryName } from '../../../lib/format';
@@ -141,11 +141,19 @@ export default function CartPage({ params }: { params: Promise<{ locale: string 
           <aside className="summary-card">
             <h2 style={{ fontSize: '1.05rem', fontWeight: 700 }}>{t('orderSummary')}</h2>
             <div className="field">
-              <label htmlFor="cart-country">{t('country')}</label>
+              <label htmlFor="cart-country">
+                {t('country')}
+                {store.countryBusy && (
+                  <span className="inline-busy" role="status" aria-live="polite">
+                    <Loader2 size={13} className="spin" aria-hidden="true" /> {t('updating')}
+                  </span>
+                )}
+              </label>
               <select
                 id="cart-country"
                 className="select"
-                value={pricing.countryCode ?? ''}
+                value={store.countryBusy ? (store.country ?? '') : (pricing.countryCode ?? '')}
+                aria-busy={store.countryBusy}
                 onChange={(e) => void store.setCountry(e.target.value || null)}
               >
                 <option value="">{t('countryChoose')}</option>

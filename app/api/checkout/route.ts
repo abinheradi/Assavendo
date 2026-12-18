@@ -88,6 +88,26 @@ async function handleCheckout(request: NextRequest) {
     }
   }
 
+  /* The store is reachable on several hostnames (custom domain, preview alias,
+     vercel.app). Trusting APP_URL alone rejected every payment made from the
+     custom domain with "Origin not allowed". */
+  const allowedOrigins = (() => {
+    const set = new Set<string>();
+    if (expectedOrigin) set.add(expectedOrigin);
+    for (const raw of (process.env.ALLOWED_ORIGINS ?? '').split(',')) {
+      const value = raw.trim();
+      if (!value) continue;
+      try { set.add(new URL(value).origin); } catch { /* ignore malformed entry */ }
+    }
+    const host = request.headers.get('x-forwarded-host') ?? request.headers.get('host');
+    if (host) {
+      const proto = request.headers.get('x-forwarded-proto') ?? (host.startsWith('localhost') ? 'http' : 'https');
+      set.add(`${proto}://${host}`);
+      set.add(`https://${host}`);
+    }
+    return Array.from(set);
+  })();
+
   let body: Record<string, unknown>;
   try {
     body = (await request.json()) as Record<string, unknown>;
@@ -204,10 +224,20 @@ async function handleCheckout(request: NextRequest) {
 
   try {
     const origin = request.headers.get('origin');
-    if (origin && expectedOrigin && origin !== expectedOrigin) {
+    if (origin && !allowedOrigins.includes(origin)) {
       await cancelPendingOrder(order.orderId, 'origin rejected', locale);
+      await logCheckoutEvent({
+        stage: 'origin_rejected',
+        ok: false,
+        quoteId,
+        orderId: order.orderId,
+        locale,
+        message: `origin ${origin} not in ${allowedOrigins.join(', ')}`,
+      });
       return fail({ error: 'Origin not allowed.', code: 'origin_not_allowed' }, 403);
     }
+    /* Send the buyer back to the host they actually used (custom domain included). */
+    const siteOrigin = origin && allowedOrigins.includes(origin) ? origin : (expectedOrigin ?? allowedOrigins[0]);
 
     /* The SDK waits 80 s by default: longer than the serverless budget, which used
        to kill the function mid-call and hand an HTML error page to the buyer.
@@ -332,8 +362,8 @@ async function handleCheckout(request: NextRequest) {
             }
           : {}),
         billing_address_collection: 'required',
-        success_url: `${expectedOrigin}/order/${order.orderNumber}?session_id={CHECKOUT_SESSION_ID}`,
-        cancel_url: `${expectedOrigin}/checkout?cancelled=1&order=${encodeURIComponent(order.orderNumber)}`,
+        success_url: `${siteOrigin}/order/${order.orderNumber}?session_id={CHECKOUT_SESSION_ID}`,
+        cancel_url: `${siteOrigin}/checkout?cancelled=1&order=${encodeURIComponent(order.orderNumber)}`,
         metadata: {
           order_id: order.orderId,
           order_number: order.orderNumber,
