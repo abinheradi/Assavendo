@@ -259,7 +259,7 @@ export function assembleDraftRow(
   const extracted = extractSpecs(specsText, listing?.summary ?? content.short_description_en, ctx.specMapping);
   /* Every image the source page displayed, plus whatever the copy contains. */
   const gallery = cleanMedia([...(content.gallery ?? []), ...(listing?.image_urls ?? [])], 20, imageUrl);
-  const videoUrls = cleanMedia([...(content.video_urls ?? []), ...(listing?.video_urls ?? [])], 4, null);
+  const videoUrls = cleanMedia([...(content.video_urls ?? []), ...(listing?.video_urls ?? [])], 6, null);
   const unitLabel = (content.unit_label || 'unit').trim().slice(0, 40) || 'unit';
   const defaults = ctx.supplierDefaults;
   const moq = Math.max(1, Math.round(Number(listing?.moq ?? extracted.moq ?? defaults?.moq ?? 1) || 1));

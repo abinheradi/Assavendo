@@ -18,6 +18,8 @@ export interface ImportedProduct {
   description: string;
   images: string[];
   videos: string[];
+  /** Category labels as the supplier names them, most specific first. */
+  categoryHints: string[];
   priceMinor: number | null;
   currency: string;
   moq: number | null;
@@ -60,6 +62,16 @@ export function cleanImage(url: unknown): string | null {
   if (!/^https?:\/\//i.test(trimmed)) return null;
   /* AliExpress thumbnails are 50x50 when the filename ends in _50x50.jpg. */
   return trimmed.replace(/_\d+x\d+(?=\.(?:jpg|jpeg|png|webp))/i, '');
+}
+
+export function dedupeLabels(list: Array<string | null | undefined>): string[] {
+  const out: string[] = [];
+  for (const item of list) {
+    const label = typeof item === 'string' ? item.replace(/\s+/g, ' ').trim() : '';
+    if (label.length < 2 || label.length > 80 || !/[a-z]/i.test(label)) continue;
+    if (!out.includes(label)) out.push(label);
+  }
+  return out.slice(0, 6);
 }
 
 const VIDEO_URL = /https?:\/\/[^\s"'<>\\]+\.(?:mp4|webm|mov|m4v)(?:\?[^\s"'<>\\]*)?/gi;

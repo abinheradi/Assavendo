@@ -23,6 +23,7 @@ interface ImportedProduct {
   description: string;
   images: string[];
   videos: string[];
+  categoryHints: string[];
   priceMinor: number | null;
   currency: string;
   moq: number | null;
@@ -75,13 +76,17 @@ export function SupplierImportModal({
         ...(supplierId ? { supplierId } : {}),
       });
       if (Array.isArray(res.suppliers)) setConfigs(res.suppliers as SupplierConfig[]);
-      if (!createDraft) {
-        setPreview({ product: res.product as ImportedProduct, description: String(res.description ?? '') });
+      if (createDraft) {
+        const category = res.category as { name?: string | null; parentName?: string | null; created?: boolean } | undefined;
+        const where = category?.name
+          ? ` — ${fr ? 'catégorie' : 'category'} ${category.parentName ? `${category.parentName} › ` : ''}${category.name}${category.created ? (fr ? ' (créée)' : ' (created)') : ''}`
+          : '';
+        toast('success', fr ? `Brouillon créé${where}.` : `Draft created${where}.`);
+        onCreated();
+        onClose();
         return;
       }
-      toast('success', fr ? 'Brouillon créé depuis la fiche fournisseur.' : 'Draft created from the supplier record.');
-      onCreated();
-      onClose();
+      setPreview({ product: res.product as ImportedProduct, description: String(res.description ?? '') });
     } catch (err) {
       setError(err instanceof Error ? err.message : fr ? 'Import impossible.' : 'Import failed.');
     } finally {
@@ -212,6 +217,9 @@ export function SupplierImportModal({
                 {preview.product.videos.length ? ` · ${preview.product.videos.length} ${fr ? 'vidéo(s)' : 'video(s)'}` : ''}
                 {preview.product.variants.length ? ` · ${preview.product.variants.length} ${fr ? 'variante(s)' : 'variant(s)'}` : ''}
               </span>
+              {preview.product.categoryHints?.length > 0 && (
+                <span className="hint">{fr ? 'Catégorie fournisseur' : 'Supplier category'} : {preview.product.categoryHints.join(' › ')}</span>
+              )}
               <a className="hint" href={preview.product.sourceUrl} target="_blank" rel="noreferrer noopener" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                 <Link2 size={12} aria-hidden="true" /> {fr ? 'Voir l’annonce d’origine' : 'Open the original listing'}
               </a>
