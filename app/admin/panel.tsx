@@ -26,7 +26,7 @@ import { CategoriesPanel } from './panels/categories';
 import { PaymentDiagnostics } from './panels/payment-diagnostics';
 import { CouponModal, blankCoupon, couponToForm, type CouponForm } from './panels/coupon-modal';
 import { ZoneModal, blankZone, type ZoneForm } from './panels/zone-modal';
-import { SupplierModal, blankSupplier, type SupplierForm } from './panels/supplier-modal';
+import { SupplierModal, blankSupplier, parseColumnMapping, supplierToForm, type SupplierForm } from './panels/supplier-modal';
 import { FulfillmentModal, type FulfillmentForm } from './panels/fulfillment-modal';
 import { SettingsPanel } from './panels/settings';
 import { MessagesPanel } from './panels/messages';
@@ -594,6 +594,18 @@ export default function AdminConsole() {
       backorder_allowed: form.backorder_allowed,
       allow_fractional: form.allow_fractional,
       weight_grams: form.weight_grams === '' ? null : Number(form.weight_grams),
+      length_mm: form.length_mm === '' ? null : Number(form.length_mm),
+      width_mm: form.width_mm === '' ? null : Number(form.width_mm),
+      height_mm: form.height_mm === '' ? null : Number(form.height_mm),
+      hs_code: form.hs_code.trim() || null,
+      barcode: form.barcode.trim() || null,
+      origin_country: form.origin_country.trim().toUpperCase() || null,
+      condition: form.condition || null,
+      warranty_months: form.warranty_months === '' ? null : Number(form.warranty_months),
+      processing_days: form.processing_days === '' ? null : Number(form.processing_days),
+      video_urls: form.video_urls.split('\n').map((t) => t.trim()).filter(Boolean),
+      supplier_sku: form.supplier_sku.trim() || null,
+      supplier_url: form.supplier_url.trim() || null,
       tax_class: form.tax_class.trim().toLowerCase() || 'standard',
       tags: form.tags.split(',').map((t) => t.trim()).filter(Boolean),
       gallery: form.gallery.split('\n').map((t) => t.trim()).filter(Boolean),
@@ -778,13 +790,32 @@ export default function AdminConsole() {
 
   async function saveSupplier(form: SupplierForm) {
     const regions = form.shipping_regions.split(/[\s,]+/).map((x) => x.trim().toUpperCase()).filter(Boolean);
+    const numberOrNull = (value: string) => (value.trim() === '' ? null : Number(value));
     const payload = {
       name: form.name.trim(),
       contact_email: form.contact_email.trim(),
       shipping_regions: regions,
-      sla_days: form.sla_days === '' ? null : Number(form.sla_days),
+      sla_days: numberOrNull(form.sla_days),
       api_secret_ref: form.api_secret_ref.trim(),
       status: form.status,
+      /* Per-source settings */
+      adapter: form.adapter,
+      auth_type: form.auth_type,
+      api_base_url: form.api_base_url.trim(),
+      feed_url: form.feed_url.trim(),
+      api_key_ref: form.api_key_ref.trim(),
+      currency: form.currency.trim().toUpperCase(),
+      default_margin_percent: numberOrNull(form.default_margin_percent),
+      default_moq: numberOrNull(form.default_moq),
+      default_pack_size: numberOrNull(form.default_pack_size),
+      warehouse_country: form.warehouse_country.trim().toUpperCase(),
+      handling_days: numberOrNull(form.handling_days),
+      sync_enabled: form.sync_enabled,
+      sync_interval_minutes: numberOrNull(form.sync_interval_minutes),
+      payment_terms: form.payment_terms.trim(),
+      returns_policy: form.returns_policy.trim(),
+      notes: form.notes.trim(),
+      column_mapping: parseColumnMapping(form.column_mapping),
     };
     setBusy(true);
     try {
@@ -1352,18 +1383,19 @@ export default function AdminConsole() {
                   </div>
                   <div className="adm-table-wrap">
                     <table className="adm-table">
-                      <thead><tr><th>{lang === 'fr' ? 'Fournisseur' : 'Supplier'}</th><th>Contact</th><th>{lang === 'fr' ? 'Régions' : 'Regions'}</th><th>SLA</th><th>{lang === 'fr' ? 'Statut' : 'Status'}</th><th><span className="sr-only">{lang === 'fr' ? 'Actions' : 'Actions'}</span></th></tr></thead>
+                      <thead><tr><th>{lang === 'fr' ? 'Fournisseur' : 'Supplier'}</th><th>{lang === 'fr' ? 'Source' : 'Source'}</th><th>{lang === 'fr' ? 'Réglages' : 'Settings'}</th><th>{lang === 'fr' ? 'Régions' : 'Regions'}</th><th>SLA</th><th>{lang === 'fr' ? 'Statut' : 'Status'}</th><th><span className="sr-only">{lang === 'fr' ? 'Actions' : 'Actions'}</span></th></tr></thead>
                       <tbody>
                         {data.suppliers.map((s: any) => (
                           <tr key={s.id}>
-                            <td><span className="cell-main">{s.name}</span><span className="cell-sub">{lang === 'fr' ? 'Secret : ' : 'Secret: '}{s.api_secret_ref ? (lang === 'fr' ? 'configuré côté serveur' : 'configured server-side') : (lang === 'fr' ? 'non configuré' : 'not configured')}</span></td>
-                            <td>{s.contact_email || '—'}</td>
+                            <td><span className="cell-main">{s.name}</span><span className="cell-sub">{s.contact_email || (lang === 'fr' ? 'contact non renseigné' : 'no contact')} · {lang === 'fr' ? 'Secret : ' : 'Secret: '}{s.api_secret_ref || s.api_key_ref ? (lang === 'fr' ? 'configuré côté serveur' : 'configured server-side') : (lang === 'fr' ? 'non configuré' : 'not configured')}</span></td>
+                            <td><span className="cell-main">{s.adapter || 'manual'}</span><span className="cell-sub">{s.auth_type || 'api_key'}{s.warehouse_country ? ` · ${s.warehouse_country}` : ''}</span></td>
+                            <td><span className="cell-sub">{[s.currency && `${lang === 'fr' ? 'devise' : 'currency'} ${s.currency}`, s.default_margin_percent != null && `${lang === 'fr' ? 'marge' : 'margin'} ${s.default_margin_percent}%`, s.default_moq != null && `MOQ ${s.default_moq}`, s.handling_days != null && (lang === 'fr' ? `prépa ${s.handling_days} j` : `handling ${s.handling_days} d`), s.sync_enabled && (lang === 'fr' ? 'synchro active' : 'sync on')].filter(Boolean).join(' · ') || '—'}</span></td>
                             <td>{(Array.isArray(s.shipping_regions) ? s.shipping_regions : []).join(', ') || '—'}</td>
                             <td>{s.sla_days != null ? (lang === 'fr' ? `${s.sla_days} jours` : `${s.sla_days} days`) : '—'}</td>
                             <td><Chip tone={statusChipClass(s.status) as any}>{statusLabel(s.status, lang)}</Chip></td>
                             <td>
                               <div className="adm-row-actions">
-                                <button type="button" className="adm-link-btn" onClick={() => setSupplierOpen({ id: s.id, name: s.name || '', contact_email: s.contact_email || '', shipping_regions: (Array.isArray(s.shipping_regions) ? s.shipping_regions : []).join(', '), sla_days: s.sla_days != null ? String(s.sla_days) : '', api_secret_ref: s.api_secret_ref || '', status: s.status || 'pending' })}>{lang === 'fr' ? 'Modifier' : 'Edit'}</button>
+                                <button type="button" className="adm-link-btn" onClick={() => setSupplierOpen(supplierToForm(s))}>{lang === 'fr' ? 'Modifier' : 'Edit'}</button>
                                 <button type="button" className="adm-link-btn" onClick={() => void toggleSupplier(s)}>{s.status === 'active' ? (lang === 'fr' ? 'Mettre en pause' : 'Pause') : (lang === 'fr' ? 'Activer' : 'Activate')}</button>
                               </div>
                             </td>

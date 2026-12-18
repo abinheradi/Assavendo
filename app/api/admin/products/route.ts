@@ -2,6 +2,7 @@ import { revalidateTag } from 'next/cache';
 import { NextRequest, NextResponse } from 'next/server';
 import { getAdminContext } from '../../../../lib/admin';
 import { PRODUCT_STATUSES, PRODUCT_TYPES } from '../../../../lib/commerce/types';
+import { blockingQualityIssues, qualityRefusalMessage, type ProductQualityInput } from '../../../../lib/commerce/product-quality';
 
 export const dynamic = 'force-dynamic';
 
@@ -107,6 +108,69 @@ function applyAdvanced(target: Record<string, unknown>, source: Record<string, u
     if (!gallery) return 'Gallery must be a list of image URLs.';
     target.gallery = gallery;
   }
+  if (has(source, 'video_urls')) {
+    const videos = cleanUrlList(source.video_urls, 4);
+    if (!videos) return 'Videos must be a list of URLs.';
+    target.video_urls = videos;
+  }
+  for (const [field, label, max] of [
+    ['length_mm', 'Length', 5000],
+    ['width_mm', 'Width', 5000],
+    ['height_mm', 'Height', 5000],
+  ] as const) {
+    if (!has(source, field)) continue;
+    const v = intOrNull(source[field], 1);
+    if (v === undefined || (v !== null && v > max)) return `${label} must be a positive number of millimetres (max ${max}).`;
+    target[field] = v;
+  }
+  if (has(source, 'warranty_months')) {
+    const v = intOrNull(source.warranty_months, 0);
+    if (v === undefined || (v !== null && v > 240)) return 'Warranty must be between 0 and 240 months.';
+    target.warranty_months = v;
+  }
+  if (has(source, 'processing_days')) {
+    const v = intOrNull(source.processing_days, 0);
+    if (v === undefined || (v !== null && v > 365)) return 'Processing time must be between 0 and 365 days.';
+    target.processing_days = v;
+  }
+  if (has(source, 'origin_country')) {
+    const v = String(source.origin_country ?? '').trim().toUpperCase();
+    if (v && !/^[A-Z]{2}$/.test(v)) return 'Origin country must be a 2-letter ISO code.';
+    target.origin_country = v || null;
+  }
+  if (has(source, 'condition')) {
+    const v = String(source.condition ?? '').trim().toLowerCase();
+    if (v && !['new', 'refurbished', 'used'].includes(v)) return 'Condition must be new, refurbished or used.';
+    target.condition = v || null;
+  }
+  if (has(source, 'hs_code')) {
+    const v = String(source.hs_code ?? '').replace(/[^0-9]/g, '').slice(0, 12);
+    target.hs_code = v || null;
+  }
+  if (has(source, 'barcode')) {
+    const v = String(source.barcode ?? '').replace(/[^0-9]/g, '').slice(0, 14);
+    target.barcode = v || null;
+  }
+  if (has(source, 'supplier_sku')) {
+    target.supplier_sku = String(source.supplier_sku ?? '').trim().slice(0, 60) || null;
+  }
+  if (has(source, 'supplier_url')) {
+    const v = String(source.supplier_url ?? '').trim();
+    target.supplier_url = /^https?:\/\/\S+$/i.test(v) ? v.slice(0, 2000) : null;
+  }
+  if (has(source, 'specs')) {
+    const raw = source.specs;
+    if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+      const entries = Object.entries(raw as Record<string, unknown>).slice(0, 60);
+      target.specs = Object.fromEntries(
+        entries.map(([k, v]) => [String(k).slice(0, 80), String(v ?? '').slice(0, 300)]).filter(([, v]) => v),
+      );
+    } else if (raw === null) {
+      target.specs = {};
+    } else {
+      return 'Specs must be an object of name/value pairs.';
+    }
+  }
   if (has(source, 'publish_at')) {
     const d = dateOrNull(source.publish_at);
     if (d === undefined) return 'Publish date is invalid.';
@@ -186,6 +250,13 @@ export async function POST(request: NextRequest) {
     if (row.pricing_mode === 'cost_plus_margin' && (row.cost_price_minor === null || row.cost_price_minor === undefined)) {
       return NextResponse.json({ error: 'Cost-plus pricing requires a cost price.' }, { status: 400 });
     }
+    /* A listing with an empty description, no image or no physical parameter must not go live. */
+    if (row.status === 'published') {
+      const issues = blockingQualityIssues(row as unknown as ProductQualityInput);
+      if (issues.length) {
+        return NextResponse.json({ error: qualityRefusalMessage(issues), issues }, { status: 400 });
+      }
+    }
     const { data, error } = await ctx.supabase.from('products').insert(row).select().single();
     if (error) {
       console.error('Product insert failed', error.message);
@@ -214,7 +285,9 @@ export async function PATCH(request: NextRequest) {
       'min_order_quantity', 'order_multiple', 'max_order_quantity', 'pack_size', 'inventory_count',
       'track_inventory', 'backorder_allowed', 'supplier_id', 'weight_grams', 'tax_class', 'tags',
       'publish_at', 'unpublish_at', 'cost_price_minor', 'pricing_mode', 'margin_percent', 'tier_mode',
-      'allow_fractional', 'gallery',
+      'allow_fractional', 'gallery', 'video_urls', 'length_mm', 'width_mm', 'height_mm', 'hs_code',
+      'barcode', 'origin_country', 'condition', 'warranty_months', 'processing_days', 'specs',
+      'supplier_sku', 'supplier_url',
     ];
     const changes: Record<string, unknown> = {};
     for (const key of allowed) if (has(body.changes, key)) changes[key] = body.changes[key];
@@ -237,7 +310,7 @@ export async function PATCH(request: NextRequest) {
 
     const { data: current, error: currentError } = await ctx.supabase
       .from('products')
-      .select('product_type,status,supplier_id,min_order_quantity,cost_price_minor,pricing_mode')
+      .select('product_type,status,supplier_id,min_order_quantity,cost_price_minor,pricing_mode,title_en,title_fr,description_en,description_fr,image_url,gallery,weight_grams,length_mm,width_mm,height_mm')
       .eq('id', id)
       .maybeSingle();
     if (currentError || !current) return NextResponse.json({ error: 'Product not found.' }, { status: 404 });
@@ -263,6 +336,17 @@ export async function PATCH(request: NextRequest) {
     const nextCost = has(changes, 'cost_price_minor') ? changes.cost_price_minor : current.cost_price_minor;
     if (nextPricingMode === 'cost_plus_margin' && (nextCost === null || nextCost === undefined)) {
       return NextResponse.json({ error: 'Cost-plus pricing requires a cost price.' }, { status: 400 });
+    }
+    /* Publishing (or editing a published listing) must leave a complete, sellable sheet. */
+    if (nextStatus === 'published') {
+      const merged: Record<string, unknown> = { ...(current as Record<string, unknown>), ...changes };
+      merged.product_type = nextType;
+      merged.status = nextStatus;
+      merged.supplier_id = nextSupplier;
+      const issues = blockingQualityIssues(merged as unknown as ProductQualityInput);
+      if (issues.length) {
+        return NextResponse.json({ error: qualityRefusalMessage(issues), issues }, { status: 400 });
+      }
     }
     const { data, error } = await ctx.supabase.from('products').update(changes).eq('id', id).select().single();
     if (error) {

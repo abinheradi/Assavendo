@@ -136,6 +136,8 @@ export interface ResearchCandidate {
   image_url: string | null;
   /** Every product image displayed on the source page (first = main image). */
   image_urls?: string[];
+  /** Every product video displayed on the source page (mp4/webm). */
+  video_urls?: string[];
   supplier_sku: string | null;
   cost_price: number | null;
   currency: string | null;

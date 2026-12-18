@@ -10,6 +10,14 @@ export interface SupplierProfile {
   regions: string[];
   sla_days: number | null;
   website?: string | null;
+  /** Per-source integration settings (see supabase/migrations/20261218120000_product_supplier_settings.sql). */
+  adapter?: string | null;
+  currency?: string | null;
+  default_margin_percent?: number | null;
+  default_moq?: number | null;
+  default_pack_size?: number | null;
+  warehouse_country?: string | null;
+  handling_days?: number | null;
 }
 
 export interface CategoryOption {
@@ -32,13 +40,16 @@ export interface ResearchPromptInput {
 }
 
 const RESEARCH_JSON_SHAPE =
-  '{"summary": string, "candidates": [{"title": string, "summary": string, "source_url": string|null, "image_url": string|null, "image_urls": [string], "supplier_sku": string|null, "cost_price": number|null, "currency": string|null, "moq": integer|null, "lead_time_days": integer|null, "specs": string, "category_slug": string|null}]}';
+  '{"summary": string, "candidates": [{"title": string, "summary": string, "source_url": string|null, "image_url": string|null, "image_urls": [string], "video_urls": [string], "supplier_sku": string|null, "cost_price": number|null, "currency": string|null, "moq": integer|null, "lead_time_days": integer|null, "specs": string, "category_slug": string|null}]}';
 
 function supplierBlock(s: SupplierProfile): string {
   const parts = [`- ${s.name}`];
   if (s.regions.length) parts.push(`ships to: ${s.regions.join(', ')}`);
   if (s.sla_days !== null && s.sla_days !== undefined) parts.push(`fulfilment SLA: ${s.sla_days} days`);
   if (s.website) parts.push(`website/catalogue: ${s.website}`);
+  if (s.warehouse_country) parts.push(`ships from: ${s.warehouse_country}`);
+  if (s.currency) parts.push(`billing currency: ${s.currency}`);
+  if (s.default_moq && s.default_moq > 1) parts.push(`minimum order: ${s.default_moq}`);
   return parts.join(' — ');
 }
 
@@ -69,7 +80,7 @@ export function buildResearchMessages(input: ResearchPromptInput): ChatMessage[]
     '- Never invent supplier SKUs, prices or URLs. Use null whenever a value is not known with confidence.',
     '- cost_price is the supplier unit cost as a number in the supplier currency (e.g. 12.5). currency is a 3-letter ISO code.',
     '- source_url and image_url must be full http(s) URLs or null.',
-    '- image_url is the main product image; image_urls lists EVERY product image shown on the source page (up to 6, main image first, full http(s) URLs).',
+    '- image_url is the main product image; image_urls lists EVERY product image shown on the source page (up to 8, main image first, full http(s) URLs); video_urls lists every product video shown on the page (mp4/webm URLs), [] when there is none.',
     '- specs must reproduce the product parameters exactly as the source page displays them: one "name: value" line per parameter, same order, no summarising, no translation, no invented values. An empty string only when the page shows no parameters.',
     '- category_slug must be one of the slugs provided, or null.',
     `- Return between 1 and ${input.count} candidates, the most relevant first.`,
@@ -136,6 +147,7 @@ function manusSchemaCandidate(): Record<string, unknown> {
       source_url: { type: ['string', 'null'] },
       image_url: { type: ['string', 'null'] },
       image_urls: { type: 'array', items: { type: 'string' } },
+      video_urls: { type: 'array', items: { type: 'string' } },
       supplier_sku: { type: ['string', 'null'] },
       cost_price: { type: ['number', 'null'] },
       currency: { type: ['string', 'null'] },
@@ -185,7 +197,7 @@ export function buildManusResearchPrompt(input: ResearchPromptInput): string {
   lines.push('- cost_price is the supplier unit price as a number in the supplier currency (3-letter ISO code). Use null when the price is not public.');
   lines.push('- moq is the minimum order quantity if stated, else null. lead_time_days is the fulfilment time in days if stated, else null.');
   lines.push(`- Write title and summary in ${fr ? 'French' : 'English'}.`);
-  lines.push('- image_url is the main product image; image_urls lists EVERY product image shown on the source page (up to 6, main image first, full http(s) URLs).');
+  lines.push('- image_url is the main product image; image_urls lists EVERY product image shown on the source page (up to 8, main image first, full http(s) URLs); video_urls lists every product video shown on the page (mp4/webm URLs).');
   lines.push('- specs must reproduce the product parameters exactly as the source page displays them: one "name: value" line per parameter, same order, no summarising, no translation, no invented values.');
   lines.push('- Work fully autonomously: never request confirmation, never ask the user a question, never wait for approval. If a detail is missing, use null and finish.');
   lines.push('- Budget: aim to finish in under 5 minutes; the task is abandoned after that and the merchant is charged for nothing.');
@@ -448,11 +460,20 @@ export function normalizeResearchResult(raw: Record<string, unknown> | null, lim
     const leadRaw = asNumber(item.lead_time_days ?? item.lead_time ?? item.delivery_days);
     const mainImage = asUrl(item.image_url ?? item.image ?? item.imageUrl);
     const rawImages = pickArray(item, ['image_urls', 'images', 'image_list']);
+    const rawVideos = pickArray(item, ['video_urls', 'videos', 'video_list']);
     const imageUrls: string[] = [];
     if (mainImage) imageUrls.push(mainImage);
     for (const entry of rawImages) {
       const url = asUrl(entry);
       if (url && !imageUrls.includes(url) && imageUrls.length < 6) imageUrls.push(url);
+    }
+    const videoUrls: string[] = [];
+    for (const entry of rawVideos) {
+      const url = asUrl(entry);
+      if (!url || !/^https?:\/\//i.test(url)) continue;
+      if (videoUrls.includes(url) || videoUrls.length >= 4) continue;
+      if (!/mp4|webm|m3u8|mov|video/i.test(url)) continue;
+      videoUrls.push(url);
     }
     candidates.push({
       title,
@@ -460,6 +481,7 @@ export function normalizeResearchResult(raw: Record<string, unknown> | null, lim
       source_url: asUrl(item.source_url ?? item.url ?? item.link),
       image_url: mainImage,
       image_urls: imageUrls,
+      video_urls: videoUrls,
       supplier_sku: asString(item.supplier_sku ?? item.sku, 60) || null,
       cost_price: cost !== null && cost > 0 ? Math.round(cost * 100) / 100 : null,
       currency: /^[A-Z]{3}$/.test(currencyRaw) ? currencyRaw : null,
