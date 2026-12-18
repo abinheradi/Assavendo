@@ -31,6 +31,8 @@ export interface SupplierForm {
   notes: string;
   /** "field: source column" lines, one per line. */
   column_mapping: string;
+  /** "canonical field: label1 | label2" lines — vocabulary of this source. */
+  parameter_mapping: string;
 }
 
 export function blankSupplier(): SupplierForm {
@@ -59,6 +61,7 @@ export function blankSupplier(): SupplierForm {
     returns_policy: '',
     notes: '',
     column_mapping: '',
+    parameter_mapping: '',
   };
 }
 
@@ -80,6 +83,32 @@ export function columnMappingText(mapping: Record<string, unknown> | null | unde
   return Object.entries(mapping)
     .filter(([, value]) => typeof value === 'string' && value)
     .map(([key, value]) => `${key}: ${String(value)}`)
+    .join('\n');
+}
+
+/** "weight_grams: Peso netto | Gewicht" lines → { weight_grams: ['Peso netto', 'Gewicht'] } */
+export function parseParameterMapping(raw: string): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  for (const line of raw.split(/\r?\n/)) {
+    const match = line.match(/^\s*([a-z_]{3,30})\s*[:=]\s*(.{2,400})$/i);
+    if (!match) continue;
+    const field = match[1].trim().toLowerCase();
+    const labels = match[2].split('|').map((x) => x.trim()).filter((x) => x.length >= 2).slice(0, 12);
+    if (labels.length) out[field] = labels;
+  }
+  return out;
+}
+
+export function parameterMappingText(mapping: Record<string, unknown> | null | undefined): string {
+  if (!mapping || typeof mapping !== 'object') return '';
+  return Object.entries(mapping)
+    .map(([field, value]) => {
+      const labels = (Array.isArray(value) ? value : typeof value === 'string' ? String(value).split('|') : [])
+        .map((label) => String(label ?? '').trim())
+        .filter(Boolean);
+      return labels.length ? `${field}: ${labels.join(' | ')}` : null;
+    })
+    .filter(Boolean)
     .join('\n');
 }
 
@@ -110,6 +139,7 @@ export function supplierToForm(row: Record<string, unknown>): SupplierForm {
     returns_policy: text(row.returns_policy),
     notes: text(row.notes),
     column_mapping: columnMappingText(row.column_mapping as Record<string, unknown> | null),
+    parameter_mapping: parameterMappingText(row.parameter_mapping as Record<string, unknown> | null),
   };
 }
 
@@ -227,6 +257,13 @@ export function SupplierModal({
             <label htmlFor="sm-mapping">{fr ? 'Correspondance des colonnes du flux' : 'Feed column mapping'}</label>
             <textarea id="sm-mapping" className="input" rows={4} placeholder={'title: product_name\ncost_price: price\nsupplier_sku: sku\nweight_grams: weight'} value={form.column_mapping} onChange={(e) => set({ column_mapping: e.target.value })} />
             <span className="hint">{fr ? 'Une ligne par champ : « champ interne : colonne source ».' : 'One line per field: "internal field: source column".'}</span>
+          </div>
+          <div className="field">
+            <label htmlFor="sm-params">{fr ? 'Vocabulaire des paramètres de cette source' : 'Parameter vocabulary of this source'}</label>
+            <textarea id="sm-params" className="input" rows={4} placeholder={'weight_grams: Net weight | Poids net | Peso netto\ndimensions: Dimension | Size | Abmessungen\norigin_country: Country of origin | Herkunftsland'} value={form.parameter_mapping} onChange={(e) => set({ parameter_mapping: e.target.value })} />
+            <span className="hint">{fr
+              ? 'Champs reconnus : weight_grams, dimensions, origin_country, warranty_months, moq, pack_size, hs_code, barcode. Les libellés de la source passent avant le vocabulaire intégré (FR/EN/DE/NL) : l’import lit la fiche comme le fournisseur la nomme.'
+              : 'Recognised fields: weight_grams, dimensions, origin_country, warranty_months, moq, pack_size, hs_code, barcode. Source labels take precedence over the built-in FR/EN/DE/NL vocabulary, so the import reads the page the way the supplier names it.'}</span>
           </div>
 
           <p style={sectionTitle}>{fr ? '3. Prix et devise' : '3. Pricing and currency'}</p>

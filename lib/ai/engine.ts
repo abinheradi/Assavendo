@@ -394,7 +394,7 @@ async function loadSupplierProfile(supabase: SupabaseClient, supplierId: string 
   if (!supplierId) return null;
   const { data } = await supabase
     .from('suppliers')
-    .select('id,name,shipping_regions,sla_days,contact_email,adapter,currency,default_margin_percent,default_moq,default_pack_size,warehouse_country,handling_days')
+    .select('id,name,shipping_regions,sla_days,contact_email,adapter,currency,default_margin_percent,default_moq,default_pack_size,warehouse_country,handling_days,parameter_mapping')
     .eq('id', supplierId)
     .maybeSingle();
   if (!data) return null;
@@ -421,7 +421,22 @@ function toSupplierProfile(row: Record<string, unknown>): SupplierProfile {
     default_pack_size: numOrNull(row.default_pack_size),
     warehouse_country: typeof row.warehouse_country === 'string' ? row.warehouse_country : null,
     handling_days: numOrNull(row.handling_days),
+    parameter_mapping: parameterMapping(row.parameter_mapping),
   };
+}
+
+/** suppliers.parameter_mapping → { field: string[] }, tolerant to strings and junk. */
+function parameterMapping(value: unknown): Record<string, string[]> | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const out: Record<string, string[]> = {};
+  for (const [field, raw] of Object.entries(value as Record<string, unknown>)) {
+    const labels = (Array.isArray(raw) ? raw : typeof raw === 'string' ? String(raw).split('|') : [])
+      .map((label) => String(label ?? '').trim())
+      .filter(Boolean)
+      .slice(0, 12);
+    if (labels.length) out[field] = labels;
+  }
+  return Object.keys(out).length ? out : null;
 }
 
 async function loadOtherSuppliers(supabase: SupabaseClient, excludeId: string | null): Promise<SupplierProfile[]> {
@@ -1022,6 +1037,7 @@ async function draftAndCreateProducts(
           specs: candidate.specs,
           category_slug: candidate.category_slug,
         },
+        specMapping: inputs.supplier?.parameter_mapping ?? undefined,
         supplierDefaults: {
           moq: inputs.supplier?.default_moq ?? null,
           packSize: inputs.supplier?.default_pack_size ?? null,

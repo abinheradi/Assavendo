@@ -11,6 +11,7 @@ import {
 import { Alert, Btn, fmtDate, Modal, Switch, toLocalInput } from '../ui';
 import { useAdmin } from '../context';
 import { productQualityIssues } from '../../../lib/commerce/product-quality';
+import { extractSpecs } from '../../../lib/ai/specs';
 
 export interface ProductForm {
   id: string;
@@ -52,6 +53,8 @@ export interface ProductForm {
   warranty_months: string;
   processing_days: string;
   video_urls: string;
+  /** Supplier parameters, one "name: value" per line (stored in products.specs). */
+  specs: string;
   supplier_sku: string;
   supplier_url: string;
   tax_class: string;
@@ -76,10 +79,31 @@ export function blankProduct(currency: string): ProductForm {
     base_currency: currency || 'USD', unit_label: 'unit', min_order_quantity: '1', order_multiple: '1',
     max_order_quantity: '', pack_size: '1', inventory_count: '', track_inventory: false, backorder_allowed: false,
     allow_fractional: false, weight_grams: '', length_mm: '', width_mm: '', height_mm: '', hs_code: '', barcode: '',
-    origin_country: '', condition: 'new', warranty_months: '', processing_days: '', video_urls: '', supplier_sku: '',
+    origin_country: '', condition: 'new', warranty_months: '', processing_days: '', video_urls: '', specs: '', supplier_sku: '',
     supplier_url: '', tax_class: 'standard', tags: '', gallery: '', image_url: '',
     publish_at: '', unpublish_at: '', cost_price: '', pricing_mode: 'manual', margin_percent: '', tier_mode: 'all_units', ai_source_listing: null,
   };
+}
+
+/** "name: value" lines → object (products.specs). */
+export function parseSpecLines(raw: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const line of raw.split(/\r?\n/)) {
+    const match = line.match(/^\s*([^:：]{2,60})\s*[:：]\s*(.{1,300})$/);
+    if (!match) continue;
+    const key = match[1].replace(/\s+/g, ' ').trim();
+    const value = match[2].replace(/\s+/g, ' ').trim();
+    if (key && value) out[key] = value;
+  }
+  return out;
+}
+
+export function specsText(specs: unknown): string {
+  if (!specs || typeof specs !== 'object' || Array.isArray(specs)) return '';
+  return Object.entries(specs as Record<string, unknown>)
+    .filter(([, value]) => value !== null && value !== undefined && String(value).trim())
+    .map(([key, value]) => `${key}: ${String(value)}`)
+    .join('\n');
 }
 
 export function productToForm(p: ProductRow | Row): ProductForm {
@@ -125,6 +149,7 @@ export function productToForm(p: ProductRow | Row): ProductForm {
     warranty_months: (p as Row).warranty_months != null ? String((p as Row).warranty_months) : '',
     processing_days: (p as Row).processing_days != null ? String((p as Row).processing_days) : '',
     video_urls: Array.isArray((p as Row).video_urls) ? ((p as Row).video_urls as string[]).join('\n') : '',
+    specs: specsText((p as Row).specs),
     supplier_sku: ((p as Row).supplier_sku as string) || '',
     supplier_url: ((p as Row).supplier_url as string) || '',
     tax_class: p.tax_class || 'standard',
@@ -174,6 +199,44 @@ export function ProductModal({
   const [tab, setTab] = useState<TabKey>('basics');
   const [mediaBusy, setMediaBusy] = useState(false);
   const set = (patch: Partial<ProductForm>) => setForm({ ...form, ...patch });
+
+  /* Switching source re-applies that supplier's settings to the empty commercial fields:
+     MOQ, pack size, preparation time and ships-from country (per-source defaults). */
+  const applySupplierDefaults = (supplierId: string) => {
+    const patch: Partial<ProductForm> = { supplier_id: supplierId };
+    const supplier = suppliers.find((row) => String(row.id) === supplierId);
+    if (supplier) {
+      if (Number(form.min_order_quantity || 1) <= 1 && Number(supplier.default_moq ?? 0) > 1) patch.min_order_quantity = String(supplier.default_moq);
+      if (Number(form.pack_size || 1) <= 1 && Number(supplier.default_pack_size ?? 0) > 1) patch.pack_size = String(supplier.default_pack_size);
+      const days = supplier.handling_days ?? supplier.sla_days;
+      if (!form.processing_days && days !== null && days !== undefined) patch.processing_days = String(days);
+      if (!form.origin_country && supplier.warehouse_country) patch.origin_country = String(supplier.warehouse_country);
+    }
+    set(patch);
+  };
+
+  /* Reads the supplier parameters with the vocabulary of the import (mapped labels first,
+     built-in FR/EN/DE/NL second) and only fills the fields that are still empty. */
+  const fillFromSpecs = () => {
+    const extracted = extractSpecs(form.specs || null, form.short_description_fr || form.short_description_en || null);
+    const patch: Partial<ProductForm> = {};
+    if (!form.weight_grams && extracted.weight_grams) patch.weight_grams = String(extracted.weight_grams);
+    if (!form.length_mm && extracted.length_mm) patch.length_mm = String(extracted.length_mm);
+    if (!form.width_mm && extracted.width_mm) patch.width_mm = String(extracted.width_mm);
+    if (!form.height_mm && extracted.height_mm) patch.height_mm = String(extracted.height_mm);
+    if (!form.origin_country && extracted.origin_country) patch.origin_country = extracted.origin_country;
+    if (!form.warranty_months && extracted.warranty_months) patch.warranty_months = String(extracted.warranty_months);
+    if (!form.hs_code && extracted.hs_code) patch.hs_code = extracted.hs_code;
+    if (!form.barcode && extracted.barcode) patch.barcode = extracted.barcode;
+    if (Number(form.min_order_quantity || 1) <= 1 && extracted.moq) patch.min_order_quantity = String(extracted.moq);
+    if (Number(form.pack_size || 1) <= 1 && extracted.pack_size) patch.pack_size = String(extracted.pack_size);
+    if (!Object.keys(patch).length) {
+      toast('info', fr ? 'Aucun paramètre exploitable trouvé dans ce texte.' : 'No usable parameter found in this text.');
+      return;
+    }
+    set(patch);
+    toast('success', fr ? `${Object.keys(patch).length} champ(s) remplis depuis les paramètres fournisseur.` : `${Object.keys(patch).length} field(s) filled from the supplier parameters.`);
+  };
 
   const currency = form.base_currency || baseCurrency;
   const priceMinor = useMemo(() => majorToMinor(form.base_price === '' ? 0 : form.base_price, currency), [form.base_price, currency]);
@@ -357,7 +420,7 @@ export function ProductModal({
               </div>
               <div className="field">
                 <label htmlFor="pm-supplier">{fr ? 'Fournisseur d’expédition' : 'Fulfilment supplier'}</label>
-                <select id="pm-supplier" className="select" value={form.supplier_id} onChange={(e) => set({ supplier_id: e.target.value })}>
+                <select id="pm-supplier" className="select" value={form.supplier_id} onChange={(e) => applySupplierDefaults(e.target.value)}>
                   <option value="">{fr ? 'Aucun fournisseur' : 'No supplier'}</option>
                   {activeSuppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
                 </select>
@@ -556,6 +619,22 @@ export function ProductModal({
                 <label htmlFor="pm-inventory">{fr ? 'Stock (articles physiques)' : 'Inventory (physical items)'}</label>
                 <input id="pm-inventory" className="input" type="number" min="0" step="1" value={form.inventory_count} disabled={!form.track_inventory} onChange={(e) => set({ inventory_count: e.target.value })} />
               </div>
+            </div>
+            <div className="adm-section-title"><h3>{fr ? 'Paramètres du fournisseur' : 'Supplier parameters'}</h3></div>
+            <div className="field">
+              <label htmlFor="pm-specs">{fr ? 'Paramètres importés (un « nom : valeur » par ligne)' : 'Imported parameters (one "name: value" per line)'}</label>
+              <textarea id="pm-specs" className="textarea" rows={6} placeholder={'Net weight: 294 g\nDimension: 127 x 88 x 65 mm\nCountry of origin: China'} value={form.specs} onChange={(e) => set({ specs: e.target.value })} />
+              <span className="hint">{fr
+                ? 'Tous les paramètres de la fiche source sont conservés, quel que soit le fournisseur. « Remplir les champs vides » lit ce texte et complète poids, dimensions, origine, garantie, HS, code-barres, MOQ et lot.'
+                : 'Every parameter of the source page is kept, whatever the supplier. “Fill empty fields” reads this text and completes weight, dimensions, origin, warranty, HS, barcode, MOQ and pack size.'}</span>
+            </div>
+            <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginBottom: 6 }}>
+              <Btn variant="secondary" size="sm" onClick={fillFromSpecs}>{fr ? 'Remplir les champs vides' : 'Fill empty fields'}</Btn>
+              {form.specs.trim() && (
+                <span className="hint">{fr
+                  ? `${form.specs.split(/\r?\n/).filter((line) => /:\s*\S/.test(line)).length} paramètre(s) détecté(s)`
+                  : `${form.specs.split(/\r?\n/).filter((line) => /:\s*\S/.test(line)).length} parameter(s) detected`}</span>
+              )}
             </div>
             <div className="adm-section-title"><h3>{fr ? 'Règles de stock' : 'Stock rules'}</h3></div>
             <div style={{ display: 'grid', gap: 12 }}>

@@ -19,14 +19,14 @@ import {
 import { AdminContext } from './context';
 import { Alert, Btn, CheckDot, Chip, ConfirmDialog, Empty, Modal, Switch, Toasts, fmtDate, fromLocalInput, toLocalInput, type ToastItem } from './ui';
 import { AuditPanel } from './panels/audit';
-import { ProductModal, type ProductForm, blankProduct, productToForm } from './panels/product-modal';
+import { ProductModal, type ProductForm, blankProduct, parseSpecLines, productToForm } from './panels/product-modal';
 import { OrderDetailModal } from './panels/order-detail';
 import { CatalogPanel } from './panels/catalog';
 import { CategoriesPanel } from './panels/categories';
 import { PaymentDiagnostics } from './panels/payment-diagnostics';
 import { CouponModal, blankCoupon, couponToForm, type CouponForm } from './panels/coupon-modal';
 import { ZoneModal, blankZone, type ZoneForm } from './panels/zone-modal';
-import { SupplierModal, blankSupplier, parseColumnMapping, supplierToForm, type SupplierForm } from './panels/supplier-modal';
+import { SupplierModal, blankSupplier, parseColumnMapping, parseParameterMapping, supplierToForm, type SupplierForm } from './panels/supplier-modal';
 import { FulfillmentModal, type FulfillmentForm } from './panels/fulfillment-modal';
 import { SettingsPanel } from './panels/settings';
 import { MessagesPanel } from './panels/messages';
@@ -605,6 +605,7 @@ export default function AdminConsole() {
       warranty_months: form.warranty_months === '' ? null : Number(form.warranty_months),
       processing_days: form.processing_days === '' ? null : Number(form.processing_days),
       video_urls: form.video_urls.split('\n').map((t) => t.trim()).filter(Boolean),
+      specs: parseSpecLines(form.specs),
       supplier_sku: form.supplier_sku.trim() || null,
       supplier_url: form.supplier_url.trim() || null,
       tax_class: form.tax_class.trim().toLowerCase() || 'standard',
@@ -817,6 +818,7 @@ export default function AdminConsole() {
       returns_policy: form.returns_policy.trim(),
       notes: form.notes.trim(),
       column_mapping: parseColumnMapping(form.column_mapping),
+      parameter_mapping: parseParameterMapping(form.parameter_mapping),
     };
     setBusy(true);
     try {

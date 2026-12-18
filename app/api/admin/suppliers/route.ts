@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAdminContext } from '../../../../lib/admin';
+import { MAPPABLE_FIELDS } from '../../../../lib/ai/specs';
 
 export const dynamic = 'force-dynamic';
 
@@ -111,6 +112,23 @@ function buildSettings(b: Record<string, unknown>): { row?: Record<string, unkno
   if (b.payment_terms !== undefined) row.payment_terms = String(b.payment_terms ?? '').trim().slice(0, 500) || null;
   if (b.returns_policy !== undefined) row.returns_policy = String(b.returns_policy ?? '').trim().slice(0, 500) || null;
   if (b.notes !== undefined) row.notes = String(b.notes ?? '').trim().slice(0, 1000) || null;
+  if (b.parameter_mapping !== undefined) {
+    const raw = b.parameter_mapping;
+    if (raw === null) row.parameter_mapping = {};
+    else if (typeof raw === 'object' && !Array.isArray(raw)) {
+      const entries = Object.entries(raw as Record<string, unknown>).slice(0, MAPPABLE_FIELDS.length);
+      const mapping: Record<string, string[]> = {};
+      for (const [field, value] of entries) {
+        if (!MAPPABLE_FIELDS.includes(field as (typeof MAPPABLE_FIELDS)[number])) continue;
+        const labels = (Array.isArray(value) ? value : typeof value === 'string' ? String(value).split('|') : [])
+          .map((label) => String(label ?? '').trim())
+          .filter((label) => label.length >= 2 && label.length <= 60)
+          .slice(0, 12);
+        if (labels.length) mapping[field] = labels;
+      }
+      row.parameter_mapping = mapping;
+    } else return { error: 'Parameter mapping must be an object of field/labels.' };
+  }
   if (b.column_mapping !== undefined) {
     const raw = b.column_mapping;
     if (raw === null) row.column_mapping = {};

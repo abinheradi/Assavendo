@@ -18,6 +18,8 @@ export interface SupplierProfile {
   default_pack_size?: number | null;
   warehouse_country?: string | null;
   handling_days?: number | null;
+  /** Canonical field → labels used by this source (suppliers.parameter_mapping). */
+  parameter_mapping?: Record<string, string[]> | null;
 }
 
 export interface CategoryOption {

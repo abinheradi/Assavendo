@@ -70,6 +70,8 @@ export interface DraftBuildContext {
     specs: string;
     category_slug: string | null;
   };
+  /** Vocabulary of the source: canonical field → labels (suppliers.parameter_mapping). */
+  specMapping?: Record<string, string[] | string>;
   /** Defaults configured on the source supplier (multi-supplier settings). */
   supplierDefaults?: {
     moq?: number | null;
@@ -236,7 +238,7 @@ export function assembleDraftRow(
   const imageUrl = content.image_url && /^https?:\/\/\S+$/i.test(content.image_url) ? content.image_url.slice(0, 1000) : null;
   const listing = ctx.sourceListing;
   const specsText = listing?.specs ?? '';
-  const extracted = extractSpecs(specsText, listing?.summary ?? content.short_description_en);
+  const extracted = extractSpecs(specsText, listing?.summary ?? content.short_description_en, ctx.specMapping);
   /* Every image the source page displayed, plus whatever the copy contains. */
   const gallery = cleanMedia([...(content.gallery ?? []), ...(listing?.image_urls ?? [])], 8, imageUrl);
   const videoUrls = cleanMedia([...(content.video_urls ?? []), ...(listing?.video_urls ?? [])], 4, null);
