@@ -323,3 +323,95 @@ export const DRAFT_INSERT_FIELDS = [
   'barcode', 'origin_country', 'condition', 'warranty_months', 'processing_days', 'specs',
   'supplier_sku', 'supplier_url',
 ] as const;
+
+/* -------------------------------------------------------------------------- */
+/* Volume price tiers & variants                                              */
+/* -------------------------------------------------------------------------- */
+
+export interface TierRow {
+  min_quantity: number;
+  max_quantity: number | null;
+  unit_price_minor: number;
+}
+
+export interface VariantRow {
+  name_en: string;
+  name_fr: string;
+  sku: string | null;
+  position: number;
+  attributes: Record<string, string>;
+}
+
+const WORD_FR: Record<string, string> = {
+  black: 'noir', white: 'blanc', grey: 'gris', gray: 'gris', silver: 'argent', gold: 'or',
+  blue: 'bleu', red: 'rouge', green: 'vert', pink: 'rose', purple: 'violet', orange: 'orange',
+  yellow: 'jaune', brown: 'marron', beige: 'beige', transparent: 'transparent', clear: 'transparent',
+  small: 'petit', medium: 'moyen', large: 'grand', mini: 'mini', short: 'court', long: 'long',
+  usb: 'USB', wireless: 'sans fil', wired: 'filaire', rechargeable: 'rechargeable',
+};
+
+/** Best-effort French label for common variant values (colour, size, connection). */
+export function frenchVariantName(name: string): string {
+  const words = name.split(/\s+/).map((word) => {
+    const key = word.toLowerCase().replace(/[^a-z]/g, '');
+    const translated = WORD_FR[key];
+    if (!translated) return word;
+    return translated === 'USB' ? 'USB' : translated;
+  });
+  return words.join(' ');
+}
+
+/**
+ * Keeps a usable volume ladder from the supplier listing.
+ * A tier is only kept when it is *below* the single-unit price and stays above half of it:
+ * publishing a wrong volume price would sell at a loss, so doubtful ladders are dropped.
+ */
+export function buildTierRows(
+  raw: Array<{ min_quantity: number; max_quantity: number | null; unit_price: number }> | undefined,
+  options: { unitPriceMinor: number; fxRate: number; currency: string; minOrderQuantity?: number },
+): TierRow[] {
+  if (!raw?.length || options.unitPriceMinor <= 0) return [];
+  const exponent = currencyExponent(options.currency);
+  const rows: TierRow[] = [];
+  for (const tier of raw.slice(0, 5)) {
+    const min = Math.floor(Number(tier.min_quantity));
+    const price = Number(tier.unit_price);
+    if (!Number.isFinite(min) || !Number.isFinite(price) || min < 2 || price <= 0) continue;
+    if (options.minOrderQuantity !== undefined && min <= options.minOrderQuantity) continue;
+    const minor = Math.round(price * (options.fxRate > 0 ? options.fxRate : 1) * 10 ** exponent);
+    if (minor <= 0) continue;
+    if (minor >= options.unitPriceMinor) continue;
+    if (minor < Math.round(options.unitPriceMinor * 0.5)) continue;
+    const max = tier.max_quantity === null || tier.max_quantity === undefined ? null : Math.floor(Number(tier.max_quantity));
+    rows.push({ min_quantity: min, max_quantity: max !== null && max >= min ? max : null, unit_price_minor: minor });
+  }
+  rows.sort((a, b) => a.min_quantity - b.min_quantity);
+  for (let i = 1; i < rows.length; i++) {
+    if (rows[i].unit_price_minor >= rows[i - 1].unit_price_minor) return [];
+  }
+  return rows;
+}
+
+/** Normalises supplier options into storefront variants (max 12, deduplicated, French label). */
+export function buildVariantRows(
+  raw: Array<{ name: string; sku?: string | null; price?: number | null }> | undefined,
+  supplierSku: string | null,
+): VariantRow[] {
+  if (!raw?.length) return [];
+  const rows: VariantRow[] = [];
+  const seen = new Set<string>();
+  for (const variant of raw) {
+    const name = String(variant.name ?? '').replace(/\s+/g, ' ').trim().slice(0, 120);
+    if (!name || seen.has(name.toLowerCase())) continue;
+    seen.add(name.toLowerCase());
+    rows.push({
+      name_en: name,
+      name_fr: frenchVariantName(name).slice(0, 120),
+      sku: cleanSku(variant.sku) ?? (supplierSku ? cleanSku(`${supplierSku}-${name}`) : null),
+      position: rows.length,
+      attributes: {},
+    });
+    if (rows.length >= 12) break;
+  }
+  return rows;
+}

@@ -229,3 +229,107 @@ export function extractSpecs(specs: string | null | undefined, summary?: string 
     attributes,
   };
 }
+
+export interface ExtractedTier {
+  min_quantity: number;
+  max_quantity: number | null;
+  /** Unit price in the supplier currency, as displayed. */
+  unit_price: number;
+}
+
+const CURRENCY_HINT = '(?:EUR|USD|GBP|TZS|KES|\\u20ac|\\$|\\u00a3)';
+
+/**
+ * Reads the volume price ladder published by marketplaces
+ * ("1-39 units €12.20 / from 40 units €11.11 / 40+ pcs $11.11").
+ * Only ordered, decreasing ladders are returned: a wrong tier directly changes the
+ * selling price, so ambiguous text is ignored rather than guessed.
+ */
+export function extractPriceTiers(specs: string | null | undefined, summary?: string | null): ExtractedTier[] {
+  const text = `${specs ?? ''}\n${summary ?? ''}`.replace(/\\\*/g, ' x ').replace(/\u00a0/g, ' ');
+  if (!text.trim()) return [];
+  const found: ExtractedTier[] = [];
+
+  /* "1-39 units: 12.20 EUR" / "40 – 99 pcs €11.11" */
+  const rangePattern = new RegExp(
+    `([\\d.,]+)\\s*(?:-|–|—|to|a|à|tot)\\s*([\\d.,]+)\\s*(?:units?|pcs|pieces?|pi[eè]ces?|stuks|sets?)[^\\d\\n]{0,24}?([\\d.,]+)\\s*${CURRENCY_HINT}`,
+    'gi',
+  );
+  /* "from 40 units: 11.11 EUR" / "à partir de 40 pièces : 11,11 €" */
+  const openPattern = new RegExp(
+    `(?:from|d[eè]s|à partir de|starting at|vanaf)\\s*([\\d.,]+)\\s*(?:units?|pcs|pieces?|pi[eè]ces?|stuks|sets?)[^\\d\\n]{0,24}?([\\d.,]+)\\s*${CURRENCY_HINT}`,
+    'gi',
+  );
+  /* "11.11 EUR for 40 units" */
+  const reversePattern = new RegExp(
+    `([\\d.,]+)\\s*${CURRENCY_HINT}\\s*(?:each|per unit|par unit[eé]|l'unit[eé])?[^\\d\\n]{0,18}?(?:from|for|d[eè]s|à partir de|pour|vanaf)\\s*([\\d.,]+)\\s*(?:units?|pcs|pieces?|pi[eè]ces?)`,
+    'gi',
+  );
+  /* "40+ pieces: $9.90" (currency before the amount) */
+  const qtyFirstCurrencyPattern = new RegExp(
+    `([\\d.,]+)\\s*\\+?\\s*(?:units?|pcs|pieces?|pi[eè]ces?|stuks)[^\\d\\n]{0,18}?${CURRENCY_HINT}\\s*([\\d.,]+)`,
+    'gi',
+  );
+  /* "40+ pieces: $9.90" / "40 pièces : 9,90 €" */
+  const qtyFirstPattern = new RegExp(
+    `([\\d.,]+)\\s*\\+?\\s*(?:units?|pcs|pieces?|pi[eè]ces?|stuks)[^\\d\\n]{0,18}?([\\d.,]+)\\s*${CURRENCY_HINT}`,
+    'gi',
+  );
+
+  const ranges: ExtractedTier[] = [];
+  for (const match of Array.from(text.matchAll(rangePattern))) {
+    const min = toNumber(match[1]);
+    const max = toNumber(match[2]);
+    const price = toNumber(match[3]);
+    if (min === null || max === null || price === null) continue;
+    if (min < 1 || max < min || min > 100_000) continue;
+    ranges.push({ min_quantity: Math.floor(min), max_quantity: Math.floor(max), unit_price: price });
+  }
+  /* A quantity already covered by an explicit range is not a separate step. */
+  const coveredByRange = (min: number) =>
+    ranges.some((r) => min >= r.min_quantity && (r.max_quantity === null || min <= r.max_quantity));
+  for (const range of ranges) found.push(range);
+  for (const match of Array.from(text.matchAll(openPattern))) {
+    const min = toNumber(match[1]);
+    const price = toNumber(match[2]);
+    if (min === null || price === null || min < 1 || min > 100_000) continue;
+    found.push({ min_quantity: Math.floor(min), max_quantity: null, unit_price: price });
+  }
+  for (const match of Array.from(text.matchAll(reversePattern))) {
+    const price = toNumber(match[1]);
+    const min = toNumber(match[2]);
+    if (min === null || price === null || min < 1 || min > 100_000) continue;
+    if (coveredByRange(Math.floor(min))) continue;
+    found.push({ min_quantity: Math.floor(min), max_quantity: null, unit_price: price });
+  }
+  for (const match of Array.from(text.matchAll(qtyFirstPattern))) {
+    const min = toNumber(match[1]);
+    const price = toNumber(match[2]);
+    if (min === null || price === null || min < 1 || min > 100_000) continue;
+    if (coveredByRange(Math.floor(min))) continue;
+    found.push({ min_quantity: Math.floor(min), max_quantity: null, unit_price: price });
+  }
+
+  for (const match of Array.from(text.matchAll(qtyFirstCurrencyPattern))) {
+    const min = toNumber(match[1]);
+    const price = toNumber(match[2]);
+    if (min === null || price === null || min < 1 || min > 100_000) continue;
+    if (coveredByRange(Math.floor(min))) continue;
+    found.push({ min_quantity: Math.floor(min), max_quantity: null, unit_price: price });
+  }
+
+  const seen = new Set<number>();
+  const ladder = found
+    .filter((t) => {
+      if (seen.has(t.min_quantity)) return false;
+      seen.add(t.min_quantity);
+      return true;
+    })
+    .sort((a, b) => a.min_quantity - b.min_quantity)
+    .slice(0, 5);
+  /* Each step must be cheaper than the previous one, otherwise the text is not a ladder. */
+  for (let i = 1; i < ladder.length; i++) {
+    if (ladder[i].unit_price >= ladder[i - 1].unit_price) return [];
+  }
+  return ladder;
+}
