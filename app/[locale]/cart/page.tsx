@@ -5,8 +5,9 @@ import { useEffect, useState } from 'react';
 import { ArrowRight, Download, Loader2, Minus, Package, Plus, ShoppingBag, Trash2, Truck, Wrench } from 'lucide-react';
 import { useStore } from '../../../components/shop/store-provider';
 import { createTranslator, issueMessage, PRODUCT_TYPE_LABELS } from '../../../lib/i18n';
-import { formatMinor, formatQuantity, countryName } from '../../../lib/format';
+import { formatMinor, formatQuantity } from '../../../lib/format';
 import { useDestinationCountries } from '../../../components/shop/use-destinations';
+import { CountryPicker } from '../../../components/shop/country-picker';
 
 export default function CartPage({ params }: { params: Promise<{ locale: string }> }) {
   const [locale, setLocale] = useState<'fr' | 'en'>('fr');
@@ -150,18 +151,16 @@ export default function CartPage({ params }: { params: Promise<{ locale: string 
                   </span>
                 )}
               </label>
-              <select
+              <CountryPicker
                 id="cart-country"
-                className="select"
+                countries={destinations}
+                locale={locale}
+                placeholder={t('countryChoose')}
+                emptyLabel={locale === 'fr' ? 'Aucun pays trouvé.' : 'No country found.'}
+                disabled={store.countryBusy}
                 value={store.countryBusy ? (store.country ?? '') : (pricing.countryCode ?? '')}
-                aria-busy={store.countryBusy}
-                onChange={(e) => void store.setCountry(e.target.value || null)}
-              >
-                <option value="">{t('countryChoose')}</option>
-                {destinations.map((code) => (
-                  <option key={code} value={code}>{countryName(code, locale)}</option>
-                ))}
-              </select>
+                onChange={(code) => void store.setCountry(code || null)}
+              />
               {pricing.shippingGroups.some((g) => g.type === 'physical') && !pricing.countryCode && (
                 <span className="field-error">{t('issue_shipping_country_required')}</span>
               )}
