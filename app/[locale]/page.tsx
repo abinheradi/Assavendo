@@ -80,7 +80,7 @@ export default async function HomePage({ params }: { params: Promise<{ locale: s
         <div className="container">
           <div className="section-head">
             <div>
-              <p className="eyebrow">{t('homeHowItWorks')}</p>
+              <p className="eyebrow">{locale === 'fr' ? 'LES TROIS FAMILLES' : 'THE THREE FAMILIES'}</p>
               <h2 className="display">{t('homeFamiliesTitle')}</h2>
             </div>
           </div>
@@ -101,7 +101,7 @@ export default async function HomePage({ params }: { params: Promise<{ locale: s
         <div className="container">
           <div className="section-head">
             <div>
-              <p className="eyebrow">{t('homeFeatured')}</p>
+              <p className="eyebrow">{locale === 'fr' ? 'CATALOGUE' : 'CATALOGUE'}</p>
               <h2 className="display">{t('homeFeatured')}</h2>
             </div>
             {products.length > 0 && (
