@@ -90,7 +90,7 @@ export async function POST(req: NextRequest) {
   /* One draft per supplier reference: re-importing refreshes the same product. */
   const { data: existing } = await sb
     .from('products')
-    .select('id, slug, category_id, supplier_id')
+    .select('id, slug, category_id, supplier_id, base_price_minor, cost_price_minor')
     .eq('metadata->>supplier_product_id', product.externalId)
     .maybeSingle();
 
@@ -112,14 +112,12 @@ export async function POST(req: NextRequest) {
     short_description_fr: product.title.slice(0, 160),
     description_en: `${product.description}\n\n${specsToText(product, false)}`.trim().slice(0, 20000),
     description_fr: `${product.description}\n\n${specsToText(product, true)}`.trim().slice(0, 20000),
-    base_price_minor: product.priceMinor ?? 0,
     base_currency: product.currency,
     image_url: product.images[0] ?? null,
     gallery: product.images.slice(1, 20),
     video_urls: product.videos.slice(0, 6),
     category_id: category.categoryId,
-    /* The supplier price is the cost; the selling price stays editable above it. */
-    cost_price_minor: product.priceMinor ?? null,
+
     min_order_quantity: product.moq ?? 1,
     metadata: {
       source: 'supplier_api',
@@ -128,10 +126,18 @@ export async function POST(req: NextRequest) {
       supplier_source_url: product.sourceUrl,
       supplier_specs: product.specs,
       supplier_variants: product.variants,
+      supplier_videos: product.videoRecords ?? [],
       supplier_shipping_days: product.shippingDays,
       supplier_stock: product.stock,
       supplier_imported_at: product.fetchedAt,
       supplier_media: { images: product.images.length, videos: product.videos.length },
+      /* Kept so the admin screen can say *why* a field is empty instead of showing a blank price. */
+      supplier_diagnostics: {
+        price_minor: product.priceMinor,
+        variants: product.variants.length,
+        videos: product.videos.length,
+        paid_videos_skipped: product.videosSkippedPaid ?? 0,
+      },
       supplier_category: { hints: product.categoryHints, matched: category.categoryId, created: category.created },
     },
     updated_at: new Date().toISOString(),
@@ -139,6 +145,10 @@ export async function POST(req: NextRequest) {
 
   if (existing?.id) {
     const changes: Record<string, unknown> = { ...content };
+    /* The supplier price is the cost, never the shelf price: a re-import must not overwrite the
+       selling price an admin set (nor reset it to 0 when the supplier returns no price). */
+    if (product.priceMinor !== null) changes.cost_price_minor = product.priceMinor;
+    if (!Number(existing.base_price_minor) && product.priceMinor) changes.base_price_minor = product.priceMinor;
     changes.supplier_id = resolvedSupplierId ?? existing.supplier_id ?? null;
     /* An admin's own category choice wins; the mapping only fills a hole. */
     changes.category_id = existing.category_id ?? category.categoryId;
@@ -149,6 +159,9 @@ export async function POST(req: NextRequest) {
 
   const row: Record<string, unknown> = {
     ...content,
+    /* A draft starts at the supplier price; the operator raises it before publishing. */
+    base_price_minor: product.priceMinor ?? 0,
+    cost_price_minor: product.priceMinor ?? null,
     product_type: 'physical_dropship',
     kind: 'physical',
     status: 'draft',

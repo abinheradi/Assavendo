@@ -23,6 +23,7 @@ interface ImportedProduct {
   description: string;
   images: string[];
   videos: string[];
+  videosSkippedPaid?: number;
   categoryHints: string[];
   priceMinor: number | null;
   currency: string;
@@ -81,7 +82,12 @@ export function SupplierImportModal({
         const where = category?.name
           ? ` — ${fr ? 'catégorie' : 'category'} ${category.parentName ? `${category.parentName} › ` : ''}${category.name}${category.created ? (fr ? ' (créée)' : ' (created)') : ''}`
           : '';
-        toast('success', fr ? `Brouillon créé${where}.` : `Draft created${where}.`);
+        const imported = res.imported as ImportedProduct | undefined;
+        const media = imported
+          ? ` — ${imported.images.length} ${fr ? 'photo(s)' : 'photo(s)'} · ${imported.videos.length} ${fr ? 'vidéo(s)' : 'video(s)'}`
+            + ` · ${imported.priceMinor !== null ? `${(imported.priceMinor / 100).toFixed(2)} ${imported.currency}` : (fr ? 'prix non fourni' : 'no price returned')}`
+          : '';
+        toast('success', fr ? `Brouillon créé${where}${media}.` : `Draft created${where}${media}.`);
         onCreated();
         onClose();
         return;
@@ -217,6 +223,20 @@ export function SupplierImportModal({
                 {preview.product.videos.length ? ` · ${preview.product.videos.length} ${fr ? 'vidéo(s)' : 'video(s)'}` : ''}
                 {preview.product.variants.length ? ` · ${preview.product.variants.length} ${fr ? 'variante(s)' : 'variant(s)'}` : ''}
               </span>
+              {preview.product.videos.length === 0 && Boolean(preview.product.videosSkippedPaid) && (
+                <span className="hint" style={{ color: 'var(--adm-danger, #b42318)' }}>
+                  {fr
+                    ? `${preview.product.videosSkippedPaid} vidéo(s) payante(s) chez le fournisseur : achetée(s) dans votre compte CJ, elles seront reprises à l’import suivant.`
+                    : `${preview.product.videosSkippedPaid} paid supplier video(s): buy the licence in your CJ account and the next import picks them up.`}
+                </span>
+              )}
+              {preview.product.priceMinor === null && (
+                <span className="hint" style={{ color: 'var(--adm-danger, #b42318)' }}>
+                  {fr
+                    ? 'Prix absent de la réponse fournisseur : renseignez le prix de vente dans la fiche produit.'
+                    : 'No price in the supplier response: set the selling price on the product.'}
+                </span>
+              )}
               {preview.product.categoryHints?.length > 0 && (
                 <span className="hint">{fr ? 'Catégorie fournisseur' : 'Supplier category'} : {preview.product.categoryHints.join(' › ')}</span>
               )}

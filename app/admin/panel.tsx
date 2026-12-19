@@ -16,7 +16,7 @@ import {
   TAB_IDS,
   type ProductRow, type SettingRow, type SettingsState, type TabId,
 } from './types';
-import { AdminContext } from './context';
+import { AdminContext, useAdmin } from './context';
 import { Alert, Btn, CheckDot, Chip, ConfirmDialog, Empty, Modal, Switch, Toasts, fmtDate, fromLocalInput, toLocalInput, type ToastItem } from './ui';
 import { AuditPanel } from './panels/audit';
 import { ProductModal, type ProductForm, blankProduct, parseSpecLines, productToForm } from './panels/product-modal';
@@ -1944,8 +1944,46 @@ function OrdersSection({
   onOpen: (o: OrderRow) => void;
 }) {
   const fr = lang === 'fr';
+  const { toast } = useAdmin();
   const [status, setStatus] = useState<'all' | 'awaiting' | 'paid' | 'unpaid' | 'cancelled' | 'refunded'>('all');
   const [q, setQ] = useState('');
+
+  /** One-click copy of the whole delivery block, ready for the supplier's order form. */
+  const copyDelivery = useCallback(async (order: OrderRow) => {
+    const address = (order.shipping_address ?? order.billing_address ?? null) as Record<string, string | null> | null;
+    if (!address) {
+      toast('error', fr ? 'Aucune adresse enregistrée sur cette commande.' : 'No address stored on this order.');
+      return;
+    }
+    const block = [
+      address.full_name,
+      address.company,
+      address.line1,
+      address.line2,
+      [address.postal_code, address.city].filter(Boolean).join(' '),
+      address.region,
+      String(address.country ?? order.shipping_country ?? '').toUpperCase(),
+      address.phone ? `Tél : ${address.phone}` : '',
+      order.customer_email ? `E-mail : ${order.customer_email}` : '',
+      order.order_number ? `Réf. commande : ${order.order_number}` : '',
+    ].filter((line) => Boolean(line && String(line).trim())).join('\n');
+    try {
+      if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(block);
+      else {
+        const area = document.createElement('textarea');
+        area.value = block;
+        area.style.position = 'fixed';
+        area.style.opacity = '0';
+        document.body.appendChild(area);
+        area.select();
+        document.execCommand('copy');
+        area.remove();
+      }
+      toast('success', fr ? 'Adresse de livraison copiée.' : 'Shipping address copied.');
+    } catch {
+      toast('error', fr ? 'Copie impossible : ouvrez la commande pour sélectionner l’adresse.' : 'Copy failed: open the order to select the address.');
+    }
+  }, [fr, toast]);
 
   const counts = useMemo(() => ({
     all: orders.length,
@@ -1965,7 +2003,17 @@ function OrdersSection({
       if (status === 'cancelled' && o.status !== 'cancelled') return false;
       if (status === 'refunded' && !(o.payment_status === 'refunded' || o.payment_status === 'partial_refund')) return false;
       if (!term) return true;
-      return `${o.order_number || ''} ${o.customer_email || ''} ${o.shipping_country || ''} ${o.id}`.toLowerCase().includes(term);
+      const address = (o.shipping_address ?? null) as Record<string, string | null> | null;
+      const haystack = [
+        o.order_number || '',
+        o.customer_email || '',
+        o.shipping_country || '',
+        address?.full_name || '',
+        address?.city || '',
+        address?.line1 || '',
+        o.id,
+      ].join(' ');
+      return haystack.toLowerCase().includes(term);
     });
   }, [orders, status, q]);
 
@@ -2009,7 +2057,34 @@ function OrdersSection({
                 </td>
                 <td>{fmtDate(o.created_at, lang, true)}</td>
                 <td className="cell-num">{formatMoney(o.display_total_minor ?? o.total_minor, o.display_currency || o.base_currency)}</td>
-                <td>{o.shipping_country || '—'}{Number(o.shipping_total_minor) ? <span className="cell-sub">{formatMoney(o.shipping_total_minor ?? 0, o.base_currency)} {fr ? 'frais de port' : 'shipping'}</span> : null}</td>
+                <td>
+                  {(() => {
+                    const address = (o.shipping_address ?? null) as Record<string, string | null> | null;
+                    const place = [address?.city, String(address?.country ?? o.shipping_country ?? '').toUpperCase()].filter(Boolean).join(', ');
+                    return (
+                      <>
+                        <span className="cell-main" style={{ fontWeight: 500 }}>{place || '—'}</span>
+                        {address?.full_name ? (
+                          <span className="cell-sub">
+                            {address.full_name}
+                            {address.phone ? ` · ${address.phone}` : ''}
+                          </span>
+                        ) : null}
+                        {address ? (
+                          <button
+                            type="button"
+                            className="adm-link-btn"
+                            onClick={() => void copyDelivery(o)}
+                            style={{ marginTop: 2 }}
+                          >
+                            {fr ? 'Copier l’adresse' : 'Copy address'}
+                          </button>
+                        ) : null}
+                        {Number(o.shipping_total_minor) ? <span className="cell-sub">{formatMoney(o.shipping_total_minor ?? 0, o.base_currency)} {fr ? 'frais de port' : 'shipping'}</span> : null}
+                      </>
+                    );
+                  })()}
+                </td>
                 <td><Chip tone={statusChipClass(o.payment_status) as any}>{statusLabel(o.payment_status, lang)}</Chip></td>
                 <td>
                   <select

@@ -102,6 +102,10 @@ function str(source: Record<string, unknown>, key: string): string {
   return '';
 }
 
+export async function cjAccessToken(timeoutMs = 20_000): Promise<string> {
+  return accessToken(timeoutMs);
+}
+
 async function accessToken(timeoutMs: number): Promise<string> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -120,6 +124,79 @@ async function accessToken(timeoutMs: number): Promise<string> {
       throw new SupplierImportError(`CJ : authentification refusée (${json?.message ?? res.status}).`, 'cj_auth', 502);
     }
     return token;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export interface CjVideo {
+  id: string;
+  url: string;
+  cover: string | null;
+  duration: number | null;
+  free: boolean;
+}
+
+/**
+ * Videos are not part of the product response: `/product/query` only returns ids. This endpoint
+ * hands back the playable URL, the poster and the licence flags, so paid clips can be skipped
+ * instead of being published without the right to use them.
+ */
+export interface CjVideoResult {
+  videos: CjVideo[];
+  /** Clips CJ sells: they are reported but never imported without a licence. */
+  skippedPaid: number;
+}
+
+async function queryVideos(ids: string[], token: string, timeoutMs: number): Promise<CjVideoResult> {
+  let paid = 0;
+  for (const id of ids.filter(Boolean)) {
+    const found = await queryVideosFor(id, token, timeoutMs);
+    paid = Math.max(paid, found.skippedPaid);
+    if (found.videos.length) return found;
+  }
+  return { videos: [], skippedPaid: paid };
+}
+
+async function queryVideosFor(pid: string, token: string, timeoutMs: number): Promise<CjVideoResult> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), Math.min(timeoutMs, 15_000));
+  try {
+    const res = await fetch(`${BASE}/product/queryVideosByProductId`, {
+      method: 'POST',
+      headers: { 'CJ-Access-Token': token, 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ productId: pid }),
+      signal: controller.signal,
+      cache: 'no-store',
+    });
+    const payload = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+    const rows = Array.isArray(payload?.data) ? (payload?.data as unknown[]) : [];
+    const out: CjVideo[] = [];
+    let skippedPaid = 0;
+    for (const raw of rows) {
+      const row = asRecord(raw);
+      if (!row) continue;
+      if (str(row, 'videoState') && str(row, 'videoState') !== 'ON_STATE') continue;
+      const url = str(row, 'videoUrl');
+      if (!/^https?:\/\//i.test(url)) continue;
+      const free = str(row, 'isFree') === '1' || row.isBuy === true;
+      /* A paid clip stays out of the listing: publishing it would use a licence we did not buy. */
+      if (!free) {
+        skippedPaid += 1;
+        continue;
+      }
+      out.push({
+        id: str(row, 'id') || str(row, 'videoId') || url,
+        url,
+        cover: str(row, 'coverURL') || null,
+        duration: Number.isFinite(Number(row.duration)) ? Number(row.duration) : null,
+        free,
+      });
+    }
+    return { videos: out, skippedPaid };
+  } catch {
+    /* A video lookup must never fail the whole import. */
+    return { videos: [], skippedPaid: 0 };
   } finally {
     clearTimeout(timer);
   }
@@ -150,7 +227,7 @@ export async function importFromCj(url: string, timeoutMs = 20_000): Promise<Imp
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
-      const res = await fetch(`${BASE}/product/query?pid=${encodeURIComponent(pid)}&features=enable_combine,enable_video`, {
+      const res = await fetch(`${BASE}/product/query?pid=${encodeURIComponent(pid)}&features=enable_video`, {
         headers: { 'CJ-Access-Token': token, Accept: 'application/json' },
         signal: controller.signal,
         cache: 'no-store',
@@ -192,7 +269,9 @@ export async function importFromCj(url: string, timeoutMs = 20_000): Promise<Imp
   const title = str(data, 'productNameEn') || str(data, 'productName');
   if (!title) throw new SupplierImportError('CJ n’a renvoyé aucun titre exploitable.', 'cj_no_title', 502);
 
-  const videos = extractVideos(json, 6);
+  /* `productVideo` only carries ids: the playable URLs come from the dedicated endpoint. */
+  const videoLookup = await queryVideos([pid, ref.storefrontId ?? ''], token, timeoutMs);
+  const videos = dedupeImages([...videoLookup.videos.map((video) => video.url), ...extractVideos(json, 6)]).slice(0, 6);
   /* CJ names the last level of its own tree; the parents are only present on some endpoints. */
   const categoryHints = dedupeLabels([
     str(data, 'categoryName'),
@@ -211,18 +290,32 @@ export async function importFromCj(url: string, timeoutMs = 20_000): Promise<Imp
       : []),
   ]);
 
+  /* CJ names this list `variants` on /product/query (older responses used `variantList`): reading
+     the wrong key is why imported products used to arrive with no variant, no price and no vid. */
+  const variantList = Array.isArray(data.variants)
+    ? (data.variants as unknown[])
+    : Array.isArray(data.variantList)
+      ? (data.variantList as unknown[])
+      : [];
   const variants: ImportedVariant[] = [];
-  if (Array.isArray(data.variantList)) {
-    for (const raw of data.variantList as unknown[]) {
-      const variant = asRecord(raw);
-      if (!variant) continue;
-      variants.push({
-        sku: str(variant, 'variantSku') || null,
-        name: str(variant, 'variantStandard') || str(variant, 'variantNameEn') || 'Default',
-        priceMinor: toMinor(str(variant, 'variantSellPrice') || str(variant, 'variantPrice')),
-        stock: Number.isFinite(Number(str(variant, 'variantInventory'))) ? Number(str(variant, 'variantInventory')) : null,
-      });
-    }
+  for (const raw of variantList) {
+    const variant = asRecord(raw);
+    if (!variant) continue;
+    const inventories = Array.isArray(variant.inventories) ? (variant.inventories as unknown[]) : [];
+    const inventory = inventories.reduce<number | null>((total, entry) => {
+      const record = asRecord(entry);
+      if (!record) return total;
+      const value = Number(str(record, 'totalInventory'));
+      return Number.isFinite(value) ? (total ?? 0) + value : total;
+    }, null);
+    const declared = Number(str(variant, 'variantInventory'));
+    variants.push({
+      sku: str(variant, 'variantSku') || null,
+      vid: str(variant, 'vid') || null,
+      name: str(variant, 'variantNameEn') || str(variant, 'variantStandard') || str(variant, 'variantName') || 'Default',
+      priceMinor: toMinor(str(variant, 'variantSellPrice') || str(variant, 'variantPrice') || str(variant, 'sellPrice')),
+      stock: inventory ?? (Number.isFinite(declared) ? declared : null),
+    });
   }
 
   const specText = str(data, 'description');
@@ -242,13 +335,18 @@ export async function importFromCj(url: string, timeoutMs = 20_000): Promise<Imp
     provider: 'cj',
     providerLabel: 'CJ Dropshipping',
     sourceUrl: `https://www.cjdropshipping.com/product-detail.html?pid=${encodeURIComponent(pid)}`,
+    pageUrl: url,
     externalId: pid,
     title,
     description: specText.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(),
     images,
     videos,
+    videoRecords: videoLookup.videos.slice(0, 6),
+    videosSkippedPaid: videoLookup.skippedPaid,
     categoryHints,
-    priceMinor: prices.length ? Math.min(...prices) : toMinor(str(data, 'sellPrice')),
+    priceMinor: prices.length
+      ? Math.min(...prices)
+      : toMinor(str(data, 'sellPrice')) ?? toMinor(str(data, 'nowPrice')) ?? toMinor(str(data, 'discountPrice')),
     currency: 'USD',
     moq: 1,
     specs: specs.filter((s) => s.value.length > 0).slice(0, 20),

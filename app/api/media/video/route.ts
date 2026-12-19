@@ -1,0 +1,62 @@
+import { NextRequest } from 'next/server';
+import { isSupplierVideoProxyNeeded } from '../../../../lib/media/playback';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+
+const CJ_REFERER = 'https://developers.cjdropshipping.com';
+const PASSTHROUGH = ['content-type', 'content-length', 'accept-ranges', 'content-range', 'etag', 'last-modified'];
+
+/**
+ * Streams a supplier-hosted video to the storefront.
+ *
+ * CJ's video host rejects a browser request without its own Referer, and refuses to be embedded
+ * without one: proxying keeps the clip playable while the bytes still come from the supplier.
+ * Only CJ hosts are accepted, so this route can never be used as an open relay.
+ */
+export async function GET(request: NextRequest) {
+  const src = request.nextUrl.searchParams.get('src') ?? '';
+  let target: URL;
+  try {
+    target = new URL(src);
+  } catch {
+    return new Response('Invalid video source.', { status: 400 });
+  }
+  if (target.protocol !== 'https:' || !isSupplierVideoProxyNeeded(src)) {
+    return new Response('Unsupported video source.', { status: 400 });
+  }
+
+  const range = request.headers.get('range');
+  const headers: Record<string, string> = {
+    Referer: CJ_REFERER,
+    Accept: 'video/*,*/*;q=0.5',
+    'User-Agent': 'Mozilla/5.0 (compatible; AssavendoMedia/1.0)',
+  };
+  if (range) headers.Range = range;
+
+  let upstream: Response;
+  try {
+    upstream = await fetch(target.toString(), {
+      headers,
+      redirect: 'follow',
+      cache: 'no-store',
+      signal: AbortSignal.timeout(25_000),
+    });
+  } catch {
+    return new Response('Video source unreachable.', { status: 502 });
+  }
+
+  if (!upstream.ok && upstream.status !== 206) {
+    return new Response('Video source refused the request.', { status: 502 });
+  }
+
+  const out = new Headers();
+  for (const key of PASSTHROUGH) {
+    const value = upstream.headers.get(key);
+    if (value) out.set(key, value);
+  }
+  if (!out.has('content-type')) out.set('content-type', 'video/mp4');
+  out.set('cache-control', 'public, max-age=3600');
+
+  return new Response(upstream.body, { status: upstream.status, headers: out });
+}

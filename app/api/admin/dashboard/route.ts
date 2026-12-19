@@ -18,7 +18,7 @@ export async function GET() {
     supabase.from('shipping_zones').select('id,supplier_id,name,country_codes,amount_minor,base_currency,min_delivery_days,max_delivery_days,free_shipping_threshold_minor,active,created_at').order('name').limit(500),
     supabase.from('fulfillment_jobs').select('id,order_id,supplier_id,status,supplier_order_ref,tracking_number,tracking_url,last_error,items_snapshot,created_at,updated_at,suppliers(name),orders(order_number,shipping_country)').order('created_at', { ascending: false }).limit(300),
     supabase.from('store_settings').select('key,value,updated_at').order('key'),
-    supabase.from('orders').select('id,order_number,status,payment_status,fulfillment_status,total_minor,base_currency,display_currency,display_total_minor,shipping_total_minor,shipping_country,discount_minor,refunded_minor,tax_minor,customer_email,locale,created_at').order('created_at', { ascending: false }).limit(300),
+    supabase.from('orders').select('id,order_number,status,payment_status,fulfillment_status,total_minor,base_currency,display_currency,display_total_minor,shipping_total_minor,shipping_country,shipping_address,billing_address,discount_minor,refunded_minor,tax_minor,customer_email,locale,created_at').order('created_at', { ascending: false }).limit(300),
     /* product_type, unit_label and attribute_schema are the category *role*: the product form and
        the category table read them to decide what a listing in that category asks for. */
     supabase.from('categories').select('id,slug,name_en,name_fr,active,sort_order,parent_id,product_type,unit_label,attribute_schema').order('sort_order'),
