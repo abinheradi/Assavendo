@@ -3,6 +3,7 @@ import { createPublicClient, isSupabaseConfigured } from '../supabase/admin';
 import { createClient as createCookieClient } from '../supabase/server';
 import { getFxRate } from '../rates';
 import { pickZoneForCountry } from './regions';
+import { publicImageUrl } from '../media/public-image';
 import { currencyExponent } from '../money';
 import {
   DEFAULT_PUBLIC_SETTINGS,
@@ -107,7 +108,9 @@ async function loadPublishedCatalog(): Promise<CatalogProduct[]> {
     ).filter((item): item is string => typeof item === 'string' && /^https?:\/\//i.test(item));
     return {
       ...p,
-      gallery: [...photos.slice(0, 20), ...videos.slice(0, 6)],
+      /* Supplier CDN pictures are rewritten to our own media route before they reach the markup:
+         the marketplace hostname must never appear in the shop, the page source or og:image. */
+      gallery: [...photos.slice(0, 20).map((url) => publicImageUrl(url) ?? url), ...videos.slice(0, 6)],
       tags: Array.isArray(p.tags) ? p.tags : [],
       metadata: p.metadata ?? {},
       variants: variants.filter((v) => v.product_id === p.id),
@@ -199,8 +202,8 @@ export function publicProduct(p: CatalogProduct, locale: string) {
     shortDescription: locale === 'fr' ? p.short_description_fr || p.description_fr : p.short_description_en || p.description_en,
     description: locale === 'fr' ? p.description_fr : p.description_en,
     category: categoryOf(p),
-    image: p.image_url,
-    gallery: p.gallery,
+    image: publicImageUrl(p.image_url) ?? null,
+    gallery: p.gallery.map((url) => publicImageUrl(url) ?? url),
     basePriceMinor: baseUnitMinor,
     compareAtPriceMinor: compare && compare > baseUnitMinor ? compare : null,
     baseCurrency: p.base_currency,
@@ -386,7 +389,7 @@ export async function priceCart(input: PricedCartInput): Promise<CartPricing> {
       title: localizedTitle(product, locale),
       variantName: variant ? (locale === 'fr' ? variant.name_fr || variant.name_en : variant.name_en || variant.name_fr) : null,
       type: product.product_type,
-      image: product.image_url,
+      image: publicImageUrl(product.image_url) ?? null,
       categoryId: product.category_id,
       quantity,
       unitLabel: product.unit_label,
