@@ -111,6 +111,14 @@ textes publics les liens vers `cjdropshipping`/`aliexpress`, les noms de ces pla
 SKU fournisseur (`CJYD373829907GT`). La traçabilité reste dans `products.metadata`
 (`supplier_source_url`, `supplier_imported_at`) et dans la fiche admin.
 
+Les **médias** suivent la même règle : une photo encore hébergée chez le fournisseur est servie par
+`/api/media/image?id=…`, une vidéo par `/api/media/video?id=…`. La référence est opaque
+(base64url, `lib/media/ref.ts`) : ouvrir l'image ou la vidéo dans un nouvel onglet ne révèle plus
+l'adresse de la boutique source. Les deux routes vérifient une liste blanche d'hôtes
+(`lib/media/public-image.ts`, `lib/media/playback.ts`), donc elles ne peuvent pas servir de relais
+ouvert. À terme, le cron d'ingestion copie ces fichiers dans notre bucket `product-media` et
+l'URL devient la nôtre : le proxy n'est qu'un filet de sécurité pour les médias non rapatriés.
+
 ## 5. Commandes fournisseur : automatique *ou* manuel
 
 La fiche commande de l'admin (**Commandes → ouvrir une commande**) affiche désormais
