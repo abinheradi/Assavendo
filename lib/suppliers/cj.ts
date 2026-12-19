@@ -360,15 +360,25 @@ export async function importFromCj(url: string, timeoutMs = 20_000): Promise<Imp
   }
 
   const specText = str(data, 'description');
-  const specs = specText
-    .split(/<[^>]+>|\n+/)
-    .map((line) => line.trim())
-    .filter(Boolean)
-    .slice(0, 40)
-    .map((line) => {
-      const [label, ...rest] = line.split(':');
-      return rest.length ? { label: label.trim(), value: rest.join(':').trim() } : { label: 'Détail', value: line };
-    });
+  /* Only real « label: value » lines are kept: a description paragraph is not a specification,
+     and turning it into « Détail : … » rows filled the spec sheet with the whole description. */
+  const specLines: Array<{ label: string; value: string }> = [];
+  const seenSpecs = new Set<string>();
+  for (const raw of specText.split(/<[^>]+>|\n+/)) {
+    const line = raw.replace(/\s+/g, ' ').trim();
+    if (line.length < 4 || line.length > 200) continue;
+    const separator = line.indexOf(':');
+    if (separator < 1 || separator > 40) continue;
+    const label = line.slice(0, separator).trim();
+    const value = line.slice(separator + 1).trim();
+    if (!label || !value || !/[a-z]/i.test(label)) continue;
+    const key = label.toLowerCase();
+    if (seenSpecs.has(key)) continue;
+    seenSpecs.add(key);
+    specLines.push({ label: label.slice(0, 60), value: value.slice(0, 300) });
+    if (specLines.length >= 20) break;
+  }
+  const specs = specLines;
 
   const prices = variants.map((v) => v.priceMinor).filter((v): v is number => typeof v === 'number' && v > 0);
 
