@@ -831,3 +831,25 @@ h2.display { font-size: clamp(1.6rem, 2.8vw, 2.4rem); }
 }
 .spec-row dt { color: var(--text-muted); margin: 0; }
 .spec-row dd { margin: 0; overflow-wrap: anywhere; }
+
+/* Delivery method: the supplier's own carriers versus the shop's express rules. */
+.shipping-choice { display: grid; gap: 10px; grid-template-columns: 1fr 1fr; margin-bottom: 12px; }
+@media (max-width: 720px) { .shipping-choice { grid-template-columns: 1fr; } }
+.choice-card {
+  display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; cursor: pointer;
+  border: 1px solid var(--border); border-radius: 12px; background: var(--bg-elevated);
+}
+.choice-card.is-selected { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.choice-card.is-disabled { opacity: 0.55; cursor: not-allowed; }
+.choice-card input { margin-top: 3px; }
+.choice-card span { display: flex; flex-direction: column; gap: 2px; }
+.choice-card small { color: var(--muted); font-size: 0.82rem; }
+.carrier-list { display: grid; gap: 8px; }
+.carrier-row {
+  display: flex; gap: 12px; align-items: center; padding: 10px 12px;
+  border: 1px solid var(--border); border-radius: 10px; cursor: pointer;
+}
+.carrier-row.is-selected { border-color: var(--accent); }
+.carrier-name { display: flex; flex-direction: column; flex: 1; gap: 2px; }
+.carrier-name small { color: var(--muted); font-size: 0.8rem; }
+.carrier-price { font-variant-numeric: tabular-nums; font-weight: 600; }

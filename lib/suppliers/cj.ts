@@ -173,6 +173,114 @@ export interface CjVideoResult {
   skippedPaid: number;
 }
 
+
+/**
+ * Where the goods can actually be shipped from.
+ *
+ * `/product/query` returns the variant list but **no inventory**: `inventories` is always empty
+ * there (CJ documents the feature set as description/category/combine/video only). The warehouse
+ * table only exists on the stock endpoints, so the origins ("CN", "FR", …) were never imported and
+ * every listing claimed to ship from the first default country.
+ *
+ * Both shapes are harvested defensively — CJ answers with nested lists whose wrapper names change —
+ * by collecting every object that carries a two-letter `countryCode` plus a quantity.
+ */
+export interface CjWarehouseStock {
+  countryCode: string;
+  name: string;
+  quantity: number | null;
+  variantId: string | null;
+}
+
+const QUANTITY_KEYS = ['totalInventoryNum', 'totalInventory', 'inventory', 'stock', 'quantity', 'inventoryNum'];
+const COUNTRY_KEYS = ['countryCode', 'countryCodeEn', 'areaCode', 'country'];
+
+function harvestWarehouses(node: unknown, out: CjWarehouseStock[], depth = 0): void {
+  if (!node || depth > 6) return;
+  if (Array.isArray(node)) {
+    for (const entry of node) harvestWarehouses(entry, out, depth + 1);
+    return;
+  }
+  if (typeof node !== 'object') return;
+  const record = node as Record<string, unknown>;
+  let code = '';
+  for (const key of COUNTRY_KEYS) {
+    const value = record[key];
+    if (typeof value === 'string' && /^[A-Za-z]{2}$/.test(value.trim())) {
+      code = value.trim().toUpperCase();
+      break;
+    }
+  }
+  if (code) {
+    let quantity: number | null = null;
+    for (const key of QUANTITY_KEYS) {
+      const value = Number(record[key]);
+      if (Number.isFinite(value) && value >= 0) {
+        quantity = value;
+        break;
+      }
+    }
+    const name = ['areaEn', 'warehouseName', 'countryName', 'name'].map((key) => record[key]).find((value) => typeof value === 'string' && (value as string).trim());
+    const variantId = ['vid', 'variantId'].map((key) => record[key]).find((value) => typeof value === 'string' && (value as string).trim());
+    out.push({
+      countryCode: code,
+      name: typeof name === 'string' ? name.trim() : code,
+      quantity,
+      variantId: typeof variantId === 'string' ? variantId.trim() : null,
+    });
+  }
+  for (const value of Object.values(record)) {
+    if (value && typeof value === 'object') harvestWarehouses(value, out, depth + 1);
+  }
+}
+
+async function cjGetJson(path: string, token: string, timeoutMs: number): Promise<unknown> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), Math.min(timeoutMs, 12_000));
+  try {
+    const res = await fetch(`${BASE}${path}`, {
+      headers: { 'CJ-Access-Token': token, Accept: 'application/json' },
+      signal: controller.signal,
+      cache: 'no-store',
+    });
+    const payload = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+    if (!res.ok || !payload || payload.result === false) return null;
+    return payload.data;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Warehouse stock for a product. One call on the product endpoint, then (only when it answers
+ * nothing) at most four variant calls: CJ bills 10 points per call and a listing rarely holds
+ * more than a handful of warehouses.
+ */
+async function queryWarehouseStock(token: string, pid: string, vids: string[], timeoutMs: number): Promise<CjWarehouseStock[]> {
+  const rows: CjWarehouseStock[] = [];
+  const byProduct = await cjGetJson(`/product/stock/getInventoryByPid?pid=${encodeURIComponent(pid)}`, token, timeoutMs);
+  harvestWarehouses(byProduct, rows);
+  if (!rows.length) {
+    for (const vid of vids.filter(Boolean).slice(0, 4)) {
+      const byVariant = await cjGetJson(`/product/stock/queryByVid?vid=${encodeURIComponent(vid)}`, token, timeoutMs);
+      const harvested: CjWarehouseStock[] = [];
+      harvestWarehouses(byVariant, harvested);
+      for (const row of harvested) rows.push({ ...row, variantId: row.variantId ?? vid });
+      if (rows.length) break;
+    }
+  }
+  /* Same warehouse seen twice (product call + variant objects): keep the best quantity. */
+  const merged = new Map<string, CjWarehouseStock>();
+  for (const row of rows) {
+    const key = `${row.countryCode}|${row.variantId ?? ''}`;
+    const previous = merged.get(key);
+    if (!previous || (previous.quantity === null && row.quantity !== null)) merged.set(key, row);
+  }
+  return Array.from(merged.values());
+}
+
 async function queryVideos(ids: string[], token: string, timeoutMs: number): Promise<CjVideoResult> {
   let paid = 0;
   for (const id of ids.filter(Boolean)) {
@@ -357,6 +465,22 @@ export async function importFromCj(url: string, timeoutMs = 20_000): Promise<Imp
       priceMinor: toMinor(str(variant, 'variantSellPrice') || str(variant, 'variantPrice') || str(variant, 'sellPrice')),
       stock: inventory ?? (Number.isFinite(declared) ? declared : null),
     });
+  }
+
+  /* Origins and stock are not on /product/query: they come from the stock endpoints. */
+  const warehouses = await queryWarehouseStock(
+    token,
+    pid,
+    variants.map((variant) => variant.vid).filter((vid): vid is string => Boolean(vid)),
+    timeoutMs,
+  );
+  for (const row of warehouses) {
+    if (!shippingOrigins.includes(row.countryCode)) shippingOrigins.push(row.countryCode);
+  }
+  for (const variant of variants) {
+    if (variant.stock !== null) continue;
+    const rows = warehouses.filter((row) => row.variantId === variant.vid && row.quantity !== null);
+    if (rows.length) variant.stock = rows.reduce((total, row) => total + (row.quantity as number), 0);
   }
 
   const specText = str(data, 'description');

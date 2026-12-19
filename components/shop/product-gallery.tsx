@@ -3,11 +3,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, Package, Play, X } from 'lucide-react';
 import { playbackUrl } from '../../lib/media/playback';
-
-const VIDEO = /\.(mp4|webm|mov)(?:$|[?#])/i;
+import { isVideoUrl } from '../../lib/media/public-image';
 
 function isVideo(src: string) {
-  return VIDEO.test(src);
+  return isVideoUrl(src);
 }
 
 /**
@@ -27,8 +26,10 @@ export function ProductGallery({
   locale: 'fr' | 'en';
 }) {
   const media = useMemo(() => {
+    /* Pictures from a supplier CDN arrive as our own `/api/media/image?id=…` path: requiring an
+       absolute http(s) URL used to throw every one of them away and leave an empty frame. */
     const list = [image, ...gallery].filter(
-      (url): url is string => typeof url === 'string' && /^https?:\/\/\S+$/i.test(url),
+      (url): url is string => typeof url === 'string' && (/^https?:\/\/\S+$/i.test(url) || /^\/\S+$/.test(url)),
     );
     return Array.from(new Set(list));
   }, [image, gallery]);

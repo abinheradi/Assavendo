@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { cartMutation, getCartWithPricing, isUuid } from '../../../lib/commerce/store';
+import { cartMutation, getCartWithPricing, isUuid, type ShippingOverride } from '../../../lib/commerce/store';
 import { attachCartCookie, tokenFromRequest } from '../../../lib/commerce/cookies';
 import { createPublicClient } from '../../../lib/supabase/admin';
+import { quoteShipments, type ShipmentOptions } from '../../../lib/shipping/options';
 
 export const dynamic = 'force-dynamic';
 
@@ -33,7 +34,46 @@ export async function POST(request: NextRequest) {
     await cartMutation('coupon', token, { code: body.couponCode ? String(body.couponCode).toUpperCase() : null });
   }
 
-  const result = await getCartWithPricing(token, locale);
+  const baseResult = await getCartWithPricing(token, locale);
+  if (!baseResult) {
+    return attachCartCookie(
+      NextResponse.json({ error: locale === 'fr' ? 'La boutique n’est pas encore configurée.' : 'The store is not configured yet.' }, { status: 503 }),
+      token,
+      fresh,
+    );
+  }
+  /* Shipping choice: the buyer either takes the supplier's own carrier or one of the shop's
+     express rules. The chosen price is frozen into the quote, never read from the browser. */
+  const requestedMethod = body.shippingMethod === 'express' ? 'express' : body.shippingMethod === 'supplier' ? 'supplier' : null;
+  const requestedCarrier = typeof body.shippingCarrier === 'string' ? body.shippingCarrier.trim().slice(0, 120) : null;
+  let shipmentOptions: ShipmentOptions | null = null;
+  let shippingOverride: ShippingOverride | null = null;
+  const physical = baseResult.pricing.lines.filter((line) => line.physical);
+  if (physical.length && baseResult.pricing.countryCode) {
+    shipmentOptions = await quoteShipments({
+      lines: physical.map((line) => ({ productId: line.productId, sku: line.sku, quantity: line.quantity })),
+      country: baseResult.pricing.countryCode,
+      baseCurrency: baseResult.pricing.baseCurrency,
+      supplierId: physical.find((line) => line.supplierId)?.supplierId ?? null,
+      locale,
+    });
+    if (requestedMethod) {
+      const pool = requestedMethod === 'supplier' ? shipmentOptions.supplier.carriers : shipmentOptions.express.carriers;
+      const carrier = pool.find((entry) => entry.name === requestedCarrier) ?? pool[0] ?? null;
+      if (carrier) {
+        shippingOverride = {
+          supplierId: physical.find((line) => line.supplierId)?.supplierId ?? null,
+          amountMinor: carrier.priceMinor,
+          minDays: carrier.minDays,
+          maxDays: carrier.maxDays,
+          carrier: carrier.name,
+          method: requestedMethod,
+        };
+      }
+    }
+  }
+
+  const result = shippingOverride ? await getCartWithPricing(token, locale, { shippingOverride }) : baseResult;
   if (!result) {
     return attachCartCookie(
       NextResponse.json({ error: locale === 'fr' ? 'La boutique n’est pas encore configurée.' : 'The store is not configured yet.' }, { status: 503 }),
@@ -109,6 +149,25 @@ export async function POST(request: NextRequest) {
     currency: pricing.currency,
     baseCurrency: pricing.baseCurrency,
     taxMode: settings.tax_mode,
+    /* Shipping choice and the automation decision travel with the quote: the order stores them
+       and the payment webhook reads them to decide whether to buy from the supplier. */
+    shipping: shippingOverride
+      ? {
+        method: shippingOverride.method,
+        carrier: shippingOverride.carrier,
+        priceMinor: shippingOverride.amountMinor,
+        minDays: shippingOverride.minDays,
+        maxDays: shippingOverride.maxDays,
+        auto: Boolean(
+          shipmentOptions?.supplier.carriers.find((entry) => entry.name === shippingOverride?.carrier)?.auto,
+        ),
+        note:
+          shipmentOptions?.supplier.carriers.find((entry) => entry.name === shippingOverride?.carrier)?.note
+          ?? (shippingOverride.method === 'express'
+            ? (locale === 'fr' ? 'Expédition manuelle (transporteur tiers)' : 'Manual shipping (third-party carrier)')
+            : null),
+      }
+      : null,
   };
 
   const sb = createPublicClient();
@@ -158,6 +217,7 @@ export async function POST(request: NextRequest) {
           display: pricing.display,
           appliedCoupon: pricing.appliedCoupon,
           issues: pricing.issues,
+          shipping: payload.shipping,
         },
         pricing: {
           lines: payload.lines,

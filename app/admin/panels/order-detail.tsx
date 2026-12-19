@@ -228,6 +228,11 @@ export function OrderDetailModal({
 
   const shippingAddress = (detail?.order.shipping_address ?? detail?.order.billing_address ?? null) as Record<string, string | null> | null;
   const addressCountry = String(shippingAddress?.country ?? detail?.order.shipping_country ?? '').toUpperCase();
+  /* Carrier chosen by the buyer: the operator must know whether the supplier order is automatic
+     (supplier carrier) or has to be booked by hand (express, third-party). */
+  const orderMeta = (detail?.order.metadata ?? {}) as Record<string, unknown>;
+  const shipCarrier = typeof orderMeta.shipping_carrier === 'string' ? orderMeta.shipping_carrier : '';
+  const shipMethod = orderMeta.shipping_method === 'supplier' ? 'supplier' : orderMeta.shipping_method === 'express' ? 'express' : '';
   const addressBlock = shippingAddress
     ? [
       shippingAddress.full_name,
@@ -302,7 +307,11 @@ export function OrderDetailModal({
             <div className="adm-stat" style={{ boxShadow: 'none' }}>
               <div className="adm-stat-top">{fr ? 'Livraison' : 'Shipping'}</div>
               <strong style={{ fontSize: 23 }}>{money(detail.order.shipping_total_minor, currency)}</strong>
-              <span>{detail.order.shipping_country || (fr ? 'Aucune expédition physique' : 'No physical shipment')}</span>
+              <span>
+                {detail.order.shipping_country || (fr ? 'Aucune expédition physique' : 'No physical shipment')}
+                {shipCarrier ? ` · ${shipCarrier}` : ''}
+                {shipMethod ? (fr ? (shipMethod === 'supplier' ? ' · fournisseur' : ' · express (manuel)') : (shipMethod === 'supplier' ? ' · supplier' : ' · express (manual)')) : ''}
+              </span>
             </div>
             <div className="adm-stat" style={{ boxShadow: 'none' }}>
               <div className="adm-stat-top">{fr ? 'Remise' : 'Discount'}</div>

@@ -135,8 +135,22 @@ export function ProductPurchase({ product, locale }: { product: CatalogCard; loc
           handling time decide the delay the buyer is promised. */}
       {(product.weightGrams || product.dimensions || product.originCountry || product.warrantyMonths || product.processingDays) && (
         <ul className="detail-facts">
-          {product.originCountry && (
-            <li><b>{locale === 'fr' ? 'Expédié depuis' : 'Ships from'}</b><span>{countryName(product.originCountry, locale)}</span></li>
+          {(product.originCountry || (product.shippingOrigins?.length ?? 0) > 0) && (
+            <li>
+              <b>{locale === 'fr' ? 'Expédié depuis' : 'Ships from'}</b>
+              <span>
+                {(() => {
+                  /* Every warehouse holding the item is a valid departure point (CN, FR, US…):
+                     showing only the first one hid the closer warehouse from the buyer. */
+                  const codes: string[] = product.shippingOrigins?.length
+                    ? product.shippingOrigins
+                    : product.originCountry
+                      ? [product.originCountry]
+                      : [];
+                  return codes.map((code) => countryName(code, locale)).join(', ');
+                })()}
+              </span>
+            </li>
           )}
           {product.weightGrams ? (
             <li><b>{locale === 'fr' ? 'Poids' : 'Weight'}</b><span>{product.weightGrams >= 1000 ? `${(product.weightGrams / 1000).toFixed(2)} kg` : `${product.weightGrams} g`}</span></li>
