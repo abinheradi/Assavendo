@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server';
 import { isSupplierImageUrl } from '../../../../lib/media/public-image';
+import { decodeRef } from '../../../../lib/media/ref';
 
 export const runtime = 'nodejs';
 
@@ -14,7 +15,10 @@ const PASSTHROUGH = ['content-type', 'etag', 'last-modified'];
  * supplier CDNs are accepted, so it cannot be used as an open relay.
  */
 export async function GET(request: NextRequest) {
-  const src = request.nextUrl.searchParams.get('src') ?? '';
+  const params = request.nextUrl.searchParams;
+  const src = params.get('id')
+    ? (decodeRef(params.get('id')!) ?? '')
+    : (params.get('src') ?? '');
   let target: URL;
   try {
     target = new URL(src);

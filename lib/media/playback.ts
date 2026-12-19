@@ -7,6 +7,8 @@
  * our own route, which adds the header and forwards byte ranges.
  */
 
+import { encodeRef } from './ref';
+
 const CJ_VIDEO_HOST = /(^|\.)cjdropshipping\.(com|cn)$/i;
 
 export function isSupplierVideoProxyNeeded(url: string): boolean {
@@ -22,5 +24,5 @@ export function isSupplierVideoProxyNeeded(url: string): boolean {
 export function playbackUrl(url: string): string {
   if (!/^https?:\/\//i.test(url)) return url;
   if (!isSupplierVideoProxyNeeded(url)) return url;
-  return `/api/media/video?src=${encodeURIComponent(url)}`;
+  return `/api/media/video?id=${encodeRef(url)}`;
 }
