@@ -1,4 +1,4 @@
-import { createPublicClient } from '../supabase/admin';
+import { createAdminClient, createPublicClient } from '../supabase/admin';
 import { getFxRate } from '../rates';
 import { cjFreightQuote, cjGetBalance, cjOrderingMissingEnv, cjToken } from '../suppliers/cj-orders';
 import { expressRateMinor, normalizeStepGrams, shippedWeightGrams } from './rates';
@@ -98,9 +98,19 @@ function vidForSku(metadata: Record<string, unknown>, sku: string | null): strin
  */
 async function supplierFacts(supplierId: string | null): Promise<{ warehouseCountry: string | null; autoOrderEnabled: boolean }> {
   if (!supplierId) return { warehouseCountry: null, autoOrderEnabled: false };
-  const sb = createPublicClient();
-  const { data } = await sb.from('suppliers').select('warehouse_country,auto_order_enabled').eq('id', supplierId).maybeSingle();
-  const row = (data ?? {}) as { warehouse_country?: string | null; auto_order_enabled?: boolean | null };
+  /* `suppliers` is administrator-only under RLS: read it with the service client, else the switch
+     would always look off and the warehouse country would be lost. */
+  let row: { warehouse_country?: string | null; auto_order_enabled?: boolean | null } = {};
+  try {
+    const { data } = await createAdminClient()
+      .from('suppliers')
+      .select('warehouse_country,auto_order_enabled')
+      .eq('id', supplierId)
+      .maybeSingle();
+    row = (data ?? {}) as typeof row;
+  } catch {
+    row = {};
+  }
   const country = String(row.warehouse_country ?? '').trim().toUpperCase();
   return {
     warehouseCountry: /^[A-Z]{2}$/.test(country) ? country : null,
@@ -110,12 +120,20 @@ async function supplierFacts(supplierId: string | null): Promise<{ warehouseCoun
 
 /** Where the supplier ships from: its own warehouse, else the product's first origin. */
 async function shippingOrigin(supplierId: string | null, productIds: string[]): Promise<string> {
-  const sb = createPublicClient();
   if (supplierId) {
-    const { data } = await sb.from('suppliers').select('warehouse_country').eq('id', supplierId).maybeSingle();
-    const country = String((data as { warehouse_country?: string } | null)?.warehouse_country ?? '').trim().toUpperCase();
-    if (/^[A-Z]{2}$/.test(country)) return country;
+    try {
+      const { data } = await createAdminClient()
+        .from('suppliers')
+        .select('warehouse_country')
+        .eq('id', supplierId)
+        .maybeSingle();
+      const country = String((data as { warehouse_country?: string } | null)?.warehouse_country ?? '').trim().toUpperCase();
+      if (/^[A-Z]{2}$/.test(country)) return country;
+    } catch {
+      /* fall through to the product origins */
+    }
   }
+  const sb = createPublicClient();
   if (productIds.length) {
     const { data } = await sb.from('products').select('metadata').in('id', productIds.slice(0, 10));
     for (const row of (data ?? []) as Array<{ metadata?: Record<string, unknown> }>) {
