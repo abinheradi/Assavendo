@@ -3,6 +3,8 @@ import { cartMutation, getCartWithPricing, isUuid, type ShippingOverride } from 
 import { attachCartCookie, tokenFromRequest } from '../../../lib/commerce/cookies';
 import { createPublicClient } from '../../../lib/supabase/admin';
 import { quoteShipments, type ShipmentOptions } from '../../../lib/shipping/options';
+import { getShippingZones } from '../../../lib/commerce/store';
+import { pickZoneForCountry } from '../../../lib/commerce/regions';
 
 export const dynamic = 'force-dynamic';
 
@@ -49,25 +51,41 @@ export async function POST(request: NextRequest) {
   let shipmentOptions: ShipmentOptions | null = null;
   let shippingOverride: ShippingOverride | null = null;
   const physical = baseResult.pricing.lines.filter((line) => line.physical);
-  if (physical.length && baseResult.pricing.countryCode) {
-    shipmentOptions = await quoteShipments({
-      lines: physical.map((line) => ({ productId: line.productId, sku: line.sku, quantity: line.quantity })),
-      country: baseResult.pricing.countryCode,
-      baseCurrency: baseResult.pricing.baseCurrency,
-      supplierId: physical.find((line) => line.supplierId)?.supplierId ?? null,
-      locale,
-    });
-    if (requestedMethod) {
-      const pool = requestedMethod === 'supplier' ? shipmentOptions.supplier.carriers : shipmentOptions.express.carriers;
+  const supplierId = physical.find((line) => line.supplierId)?.supplierId ?? null;
+  if (requestedMethod && physical.length && baseResult.pricing.countryCode) {
+    if (requestedMethod === 'express') {
+      /* Express never calls the supplier: the shop's own rules already carry the price. */
+      const zones = (await getShippingZones()).filter((zone) => !supplierId || zone.supplier_id === supplierId);
+      const matches = pickZoneForCountry(zones, baseResult.pricing.countryCode);
+      const zone = matches.find((entry) => entry.name === requestedCarrier) ?? matches[0] ?? null;
+      if (zone) {
+        shippingOverride = {
+          supplierId,
+          amountMinor: Number(zone.amount_minor),
+          minDays: zone.min_delivery_days,
+          maxDays: zone.max_delivery_days,
+          carrier: zone.name,
+          method: 'express',
+        };
+      }
+    } else {
+      shipmentOptions = await quoteShipments({
+        lines: physical.map((line) => ({ productId: line.productId, sku: line.sku, quantity: line.quantity })),
+        country: baseResult.pricing.countryCode,
+        baseCurrency: baseResult.pricing.baseCurrency,
+        supplierId,
+        locale,
+      });
+      const pool = shipmentOptions.supplier.carriers;
       const carrier = pool.find((entry) => entry.name === requestedCarrier) ?? pool[0] ?? null;
       if (carrier) {
         shippingOverride = {
-          supplierId: physical.find((line) => line.supplierId)?.supplierId ?? null,
+          supplierId,
           amountMinor: carrier.priceMinor,
           minDays: carrier.minDays,
           maxDays: carrier.maxDays,
           carrier: carrier.name,
-          method: requestedMethod,
+          method: 'supplier',
         };
       }
     }
