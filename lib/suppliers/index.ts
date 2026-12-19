@@ -66,10 +66,9 @@ export async function importSupplierProduct(rawUrl: string): Promise<ImportedPro
  */
 export function specsToText(product: ImportedProduct, fr: boolean): string {
   const lines: string[] = [];
-  if (product.specs.length) {
-    lines.push(fr ? 'Caractéristiques :' : 'Specifications:');
-    for (const spec of product.specs) lines.push(`• ${spec.label} : ${spec.value}`);
-  }
+  /* The specification rows are written to `products.specs` and rendered in the product's own
+     « Fiche technique »: repeating them inside the description made every imported listing show
+     the same text twice, with a « Détail : » line for each paragraph of the supplier description. */
   if (product.variants.length > 1) {
     lines.push('');
     lines.push(fr ? 'Variantes disponibles :' : 'Available variants:');
