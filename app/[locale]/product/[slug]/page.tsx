@@ -1,7 +1,9 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ChevronRight } from 'lucide-react';
-import { getPublishedCatalog, getStoreCategories, publicProduct } from '../../../../lib/commerce/store';
+import { getPublishedCatalog, getShippingZones, getStoreCategories, publicProduct } from '../../../../lib/commerce/store';
+import { countryName, isWorldwide } from '../../../../lib/commerce/regions';
+import { formatMoney } from '../../../../lib/money';
 import { attributeRows, categoryRole, type CategoryNode } from '../../../../lib/commerce/category-roles';
 import { createTranslator, isLocale, PRODUCT_TYPE_LABELS } from '../../../../lib/i18n';
 import { ProductPurchase } from '../../../../components/shop/product-purchase';
@@ -48,6 +50,11 @@ export default async function ProductPage({ params }: { params: Promise<{ locale
   const role = categoryRole(categories as unknown as CategoryNode[], product.categoryId ?? null);
   const specRows = attributeRows(product.specs, role.attributes, locale);
 
+  /* Delivery facts: the rules of the supplier that actually ships this item, so the buyer sees
+     the real windows and prices per region instead of a generic promise. */
+  const zones = product.type === 'physical_dropship'
+    ? (await getShippingZones()).filter((zone) => !product.supplierId || zone.supplier_id === product.supplierId)
+    : [];
   const jsonLd = {
     '@context': 'https://schema.org',
     '@type': 'Product',
@@ -83,6 +90,59 @@ export default async function ProductPage({ params }: { params: Promise<{ locale
           <ProductPurchase product={product} locale={locale} />
         </div>
       </div>
+
+      {zones.length > 0 && (
+        <section className="section" style={{ paddingTop: 0 }}>
+          <div className="container">
+            <h2 className="display" style={{ fontSize: '1.5rem', marginBottom: 6 }}>
+              {locale === 'fr' ? 'Délais et frais de livraison par destination' : 'Delivery times and costs per destination'}
+            </h2>
+            <p className="muted" style={{ marginBottom: 14, fontSize: '0.9rem' }}>
+              {locale === 'fr'
+                ? `Délai total estimé, préparation${product.processingDays ? ` (${product.processingDays} j)` : ''} incluse. Le montant exact est confirmé avant le paiement.`
+                : `Estimated total time, handling${product.processingDays ? ` (${product.processingDays} d)` : ''} included. The exact amount is confirmed before payment.`}
+            </p>
+            {zones.length > 0 && (
+              <div className="adm-table-wrap" style={{ boxShadow: 'none' }}>
+                <table className="adm-table adm-table-compact">
+                  <thead>
+                    <tr>
+                      <th>{locale === 'fr' ? 'Destination' : 'Destination'}</th>
+                      <th>{locale === 'fr' ? 'Délai estimé' : 'Estimated time'}</th>
+                      <th className="cell-num">{locale === 'fr' ? 'Frais de port' : 'Shipping'}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {zones.map((zone) => {
+                      const handling = product.processingDays ?? 0;
+                      const days = zone.min_delivery_days && zone.max_delivery_days
+                        ? (locale === 'fr'
+                          ? `${zone.min_delivery_days + handling}–${zone.max_delivery_days + handling} jours ouvrés`
+                          : `${zone.min_delivery_days + handling}–${zone.max_delivery_days + handling} business days`)
+                        : (locale === 'fr' ? 'Communiqué au paiement' : 'Shown at checkout');
+                      const destination = isWorldwide(zone.country_codes)
+                        ? (locale === 'fr' ? 'Monde entier' : 'Worldwide')
+                        : (zone.country_codes ?? []).map((code) => countryName(code, locale)).join(', ');
+                      const free = zone.free_shipping_threshold_minor
+                        ? (locale === 'fr'
+                          ? `${formatMoney(zone.amount_minor, zone.base_currency)} · gratuit dès ${formatMoney(zone.free_shipping_threshold_minor, zone.base_currency)}`
+                          : `${formatMoney(zone.amount_minor, zone.base_currency)} · free from ${formatMoney(zone.free_shipping_threshold_minor, zone.base_currency)}`)
+                        : formatMoney(zone.amount_minor, zone.base_currency);
+                      return (
+                        <tr key={zone.id}>
+                          <td>{destination || zone.name}</td>
+                          <td>{days}</td>
+                          <td className="cell-num">{free}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </section>
+      )}
 
       {specRows.length > 0 && (
         <section className="section" style={{ paddingTop: 0 }}>

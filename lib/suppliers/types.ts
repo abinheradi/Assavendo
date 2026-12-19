@@ -36,6 +36,27 @@ export interface ImportedProduct {
   shippingDays: { min: number; max: number } | null;
   stock: number | null;
   fetchedAt: string;
+  /** Supplier logistics facts, written straight onto the product columns at import. */
+  weightGrams?: number | null;
+  lengthMm?: number | null;
+  widthMm?: number | null;
+  heightMm?: number | null;
+  /** ISO-2 country the parcel actually leaves from, and every warehouse that can ship it. */
+  originCountry?: string | null;
+  shippingOrigins?: string[];
+  hsCode?: string | null;
+  supplierSku?: string | null;
+  supplierName?: string | null;
+  customsName?: string | null;
+  material?: string | null;
+  packing?: string | null;
+  /** Logistics property keywords (COMMON, BATTERY, LIQUID…). */
+  logistics?: string[];
+  warrantyMonths?: number | null;
+  /** Handling time before dispatch, in days. */
+  processingDays?: number | null;
+  /** Supplier category path, parents first. */
+  categoryPath?: string | null;
 }
 
 export interface SupplierConfig {

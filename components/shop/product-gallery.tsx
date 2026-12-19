@@ -66,7 +66,7 @@ export function ProductGallery({
 
   return (
     <div className="gallery">
-      <div className="detail-media gallery-main">
+      <div className={`detail-media gallery-main${isVideo(current) ? ' is-video' : ''}`}>
         {isVideo(current) ? (
           <video src={playbackUrl(current)} controls playsInline preload="metadata" aria-label={title} />
         ) : (

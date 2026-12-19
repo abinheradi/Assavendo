@@ -455,6 +455,14 @@ h2.display { font-size: clamp(1.6rem, 2.8vw, 2.4rem); }
 .gallery-open { all: unset; display: block; width: 100%; height: 100%; cursor: zoom-in; }
 .gallery-open img { width: 100%; height: 100%; object-fit: contain; }
 .gallery-main video { width: 100%; height: 100%; object-fit: contain; background: #000; border-radius: calc(var(--radius-lg) - 2px); }
+/* A portrait video inside the square frame was cropped at the bottom: the media box now follows
+   the clip's own aspect ratio, so the whole picture is visible whatever the supplier shot. */
+.detail-media.is-video { aspect-ratio: auto; padding: 0; background: #000; }
+.detail-media.is-video video { width: 100%; height: auto; max-height: min(82vh, 760px); display: block; object-fit: contain; }
+.detail-facts { list-style: none; display: flex; flex-wrap: wrap; gap: 8px 18px; padding: 0; margin: 12px 0 4px; }
+.detail-facts li { display: flex; flex-direction: column; gap: 1px; font-size: 0.82rem; }
+.detail-facts b { color: var(--text-muted); font-weight: 500; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.04em; }
+.detail-facts span { color: var(--text); font-weight: 600; }
 .gallery-nav { position: absolute; top: 50%; transform: translateY(-50%); width: 36px; height: 36px; border-radius: 50%; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.92); color: var(--text); display: grid; place-items: center; cursor: pointer; box-shadow: 0 2px 10px rgba(29, 27, 24, 0.12); }
 .gallery-nav:hover { background: #fff; }
 .gallery-prev { left: 8px; }
@@ -463,6 +471,8 @@ h2.display { font-size: clamp(1.6rem, 2.8vw, 2.4rem); }
 .gallery-thumbs { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 8px; }
 .gallery-thumb { position: relative; padding: 0; aspect-ratio: 1; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--bg-subtle); overflow: hidden; cursor: pointer; }
 .gallery-thumb img, .gallery-thumb video { width: 100%; height: 100%; object-fit: cover; display: block; }
+/* A vertical clip was cropped in its square thumbnail: videos are letterboxed instead. */
+.gallery-thumb video { object-fit: contain; background: #000; }
 .gallery-thumb.is-active { border-color: var(--brand); box-shadow: 0 0 0 2px color-mix(in srgb, var(--brand) 28%, transparent); }
 .gallery-play { position: absolute; inset: 0; display: grid; place-items: center; color: #fff; background: rgba(29, 27, 24, 0.34); }
 .gallery-lightbox { position: fixed; inset: 0; z-index: 90; background: rgba(12, 11, 10, 0.94); display: grid; place-items: center; padding: clamp(12px, 4vw, 48px); cursor: zoom-out; }

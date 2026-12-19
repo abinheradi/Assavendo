@@ -1,4 +1,5 @@
 import { cleanImage, dedupeImages, dedupeLabels, extractVideos, SupplierImportError, toMinor, type ImportedProduct, type ImportedVariant } from './types';
+import { measurementsFromSpecs, parseDeliveryCycle, parseWarrantyMonths } from './measurements';
 
 /**
  * CJ Dropshipping API v2 adapter.
@@ -93,6 +94,30 @@ async function resolvePidFromPage(link: string, storefrontId: string, timeoutMs:
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
+}
+
+/** CJ returns some lists as JSON-encoded strings ("[\"COMMON\"]") and some as arrays. */
+function strList(value: unknown): string[] {
+  if (Array.isArray(value)) return value.map((item) => (typeof item === 'string' ? item.trim() : '')).filter(Boolean);
+  if (typeof value === 'string' && value.trim()) {
+    const raw = value.trim();
+    if (raw.startsWith('[')) {
+      try {
+        const parsed = JSON.parse(raw) as unknown;
+        if (Array.isArray(parsed)) return parsed.map((item) => (typeof item === 'string' ? item.trim() : '')).filter(Boolean);
+      } catch {
+        /* fall through to the plain string */
+      }
+    }
+    return [raw];
+  }
+  return [];
+}
+
+function num(source: Record<string, unknown>, key: string): number | null {
+  const value = source[key];
+  const parsed = typeof value === 'number' ? value : Number(String(value ?? '').replace(/[^\d.-]/g, ''));
+  return Number.isFinite(parsed) && parsed !== 0 ? parsed : null;
 }
 
 function str(source: Record<string, unknown>, key: string): string {
@@ -298,9 +323,25 @@ export async function importFromCj(url: string, timeoutMs = 20_000): Promise<Imp
       ? (data.variantList as unknown[])
       : [];
   const variants: ImportedVariant[] = [];
+  const shippingOrigins: string[] = [];
+  let variantDims: { lengthMm: number; widthMm: number; heightMm: number } | null = null;
   for (const raw of variantList) {
     const variant = asRecord(raw);
     if (!variant) continue;
+    /* Every warehouse holding the variant is a country the parcel can be sent from. */
+    if (Array.isArray(variant.inventories)) {
+      for (const entry of variant.inventories as unknown[]) {
+        const record = asRecord(entry);
+        const code = record ? str(record, 'countryCode').toUpperCase() : '';
+        if (/^[A-Z]{2}$/.test(code) && !shippingOrigins.includes(code)) shippingOrigins.push(code);
+      }
+    }
+    if (!variantDims) {
+      const length = num(variant, 'variantLength');
+      const width = num(variant, 'variantWidth');
+      const height = num(variant, 'variantHeight');
+      if (length && width && height) variantDims = { lengthMm: Math.round(length), widthMm: Math.round(width), heightMm: Math.round(height) };
+    }
     const inventories = Array.isArray(variant.inventories) ? (variant.inventories as unknown[]) : [];
     const inventory = inventories.reduce<number | null>((total, entry) => {
       const record = asRecord(entry);
@@ -331,6 +372,20 @@ export async function importFromCj(url: string, timeoutMs = 20_000): Promise<Imp
 
   const prices = variants.map((v) => v.priceMinor).filter((v): v is number => typeof v === 'number' && v > 0);
 
+  /* Logistics facts CJ publishes on the product itself: they drive the shipping weight, the
+     "ships from" country and the handling time shown on the listing. */
+  const descriptionText = specText.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  const productWeight = num(data, 'productWeight');
+  const variantWeight = (Array.isArray(data.variants) ? data.variants : []).reduce<number | null>((total, raw) => {
+    if (total !== null) return total;
+    const record = asRecord(raw);
+    return record ? num(record, 'variantWeight') : null;
+  }, null);
+  const deliveryCycle = parseDeliveryCycle(str(data, 'deliveryCycle'));
+  const specMeasurements = measurementsFromSpecs(specs, { assumeCm: false });
+  const measuredDims = variantDims ?? specMeasurements;
+  const warranty = parseWarrantyMonths(descriptionText) ?? parseWarrantyMonths(specs.map((row) => `${row.label} ${row.value}`).join(' '));
+
   return {
     provider: 'cj',
     providerLabel: 'CJ Dropshipping',
@@ -351,8 +406,24 @@ export async function importFromCj(url: string, timeoutMs = 20_000): Promise<Imp
     moq: 1,
     specs: specs.filter((s) => s.value.length > 0).slice(0, 20),
     variants,
-    shippingDays: null,
+    shippingDays: deliveryCycle,
     stock: variants.reduce<number | null>((total, v) => (v.stock === null ? total : (total ?? 0) + v.stock), null),
     fetchedAt: new Date().toISOString(),
+    weightGrams: productWeight ?? variantWeight ?? specMeasurements.weightGrams,
+    lengthMm: measuredDims.lengthMm,
+    widthMm: measuredDims.widthMm,
+    heightMm: measuredDims.heightMm,
+    originCountry: shippingOrigins[0] ?? null,
+    shippingOrigins,
+    hsCode: str(data, 'entryCode') || null,
+    supplierSku: str(data, 'productSku') || variants.find((variant) => variant.sku)?.sku || null,
+    supplierName: str(data, 'supplierName') || null,
+    customsName: str(data, 'entryNameEn') || null,
+    material: strList(data.materialNameEnSet).join(', ') || null,
+    packing: strList(data.packingNameEnSet).join(', ') || null,
+    logistics: [...strList(data.productProEnSet), ...strList(data.productProEn)].filter(Boolean).slice(0, 6),
+    warrantyMonths: warranty,
+    processingDays: deliveryCycle ? deliveryCycle.min : null,
+    categoryPath: str(data, 'categoryName') || null,
   };
 }

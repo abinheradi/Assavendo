@@ -69,3 +69,14 @@ export function pickZoneForCountry<T extends { country_codes: string[] | null }>
 export function isWorldwideWord(token: string): boolean {
   return WORLDWIDE_WORDS.has(String(token ?? '').trim().toUpperCase());
 }
+
+/** English/French country name for a code, used by the storefront shipping facts. */
+export function countryName(code: string | null | undefined, locale: 'fr' | 'en' = 'fr'): string {
+  const iso = String(code ?? '').trim().toUpperCase();
+  if (!/^[A-Z]{2}$/.test(iso)) return String(code ?? '');
+  try {
+    return new Intl.DisplayNames([locale === 'fr' ? 'fr' : 'en'], { type: 'region' }).of(iso) ?? iso;
+  } catch {
+    return iso;
+  }
+}

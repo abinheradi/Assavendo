@@ -302,6 +302,14 @@ export interface CatalogCard {
   taxClass: string;
   tags: string[];
   createdAt: string;
+  /** Supplier shipping facts (present on product pages, absent from list payloads). */
+  supplierId?: string | null;
+  weightGrams?: number | null;
+  dimensions?: { lengthMm: number | null; widthMm: number | null; heightMm: number | null } | null;
+  originCountry?: string | null;
+  shippingOrigins?: string[];
+  warrantyMonths?: number | null;
+  processingDays?: number | null;
 }
 
 export function CartDrawer() {

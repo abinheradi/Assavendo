@@ -33,6 +33,14 @@ interface ImportedProduct {
   shippingDays: { min: number; max: number } | null;
   stock: number | null;
   fetchedAt: string;
+  weightGrams?: number | null;
+  lengthMm?: number | null;
+  widthMm?: number | null;
+  heightMm?: number | null;
+  originCountry?: string | null;
+  warrantyMonths?: number | null;
+  processingDays?: number | null;
+  hsCode?: string | null;
 }
 
 interface SupplierConfig {
@@ -84,10 +92,18 @@ export function SupplierImportModal({
           : '';
         const imported = res.imported as ImportedProduct | undefined;
         const media = imported
-          ? ` — ${imported.images.length} ${fr ? 'photo(s)' : 'photo(s)'} · ${imported.videos.length} ${fr ? 'vidéo(s)' : 'video(s)'}`
-            + ` · ${imported.priceMinor !== null ? `${(imported.priceMinor / 100).toFixed(2)} ${imported.currency}` : (fr ? 'prix non fourni' : 'no price returned')}`
+          ? ` — ${imported.images.length} ${fr ? 'photo(s)' : 'photo(s)'} · ${imported.videos.length} ${fr ? 'vidéo(s)' : 'video(s)'
+          } · ${imported.priceMinor !== null ? `${(imported.priceMinor / 100).toFixed(2)} ${imported.currency}` : (fr ? 'prix non fourni' : 'no price returned')}`
           : '';
-        toast('success', fr ? `Brouillon créé${where}${media}.` : `Draft created${where}${media}.`);
+        const variants = res.variants as { created?: number } | undefined;
+        const shipping = res.shipping as { created?: boolean; zone?: string | null } | undefined;
+        const extra = [
+          variants?.created ? (fr ? `${variants.created} variante(s) ajoutée(s)` : `${variants.created} variant(s) added`) : '',
+          shipping?.created ? (fr ? `règle de livraison « ${shipping.zone} » créée` : `shipping rule « ${shipping.zone} » created`) : '',
+        ].filter(Boolean).join(' · ');
+        toast('success', fr
+          ? `Brouillon créé${where}${media}${extra ? ` — ${extra}` : ''}.`
+          : `Draft created${where}${media}${extra ? ` — ${extra}` : ''}.`);
         onCreated();
         onClose();
         return;
@@ -237,6 +253,20 @@ export function SupplierImportModal({
                     : 'No price in the supplier response: set the selling price on the product.'}
                 </span>
               )}
+              {(() => {
+                const facts = [
+                  preview.product.weightGrams ? `${preview.product.weightGrams} g` : '',
+                  preview.product.lengthMm && preview.product.widthMm && preview.product.heightMm
+                    ? `${preview.product.lengthMm}×${preview.product.widthMm}×${preview.product.heightMm} mm`
+                    : '',
+                  preview.product.originCountry ? (fr ? `expédié depuis ${preview.product.originCountry}` : `ships from ${preview.product.originCountry}`) : '',
+                  preview.product.processingDays != null ? (fr ? `préparation ${preview.product.processingDays} j` : `handling ${preview.product.processingDays} d`) : '',
+                  preview.product.warrantyMonths ? (fr ? `garantie ${preview.product.warrantyMonths} mois` : `warranty ${preview.product.warrantyMonths} mo`) : '',
+                  preview.product.hsCode ? `HS ${preview.product.hsCode}` : '',
+                ].filter(Boolean);
+                if (!facts.length) return null;
+                return <span className="hint">{fr ? 'Expédition' : 'Shipping'} : {facts.join(' · ')}</span>;
+              })()}
               {preview.product.categoryHints?.length > 0 && (
                 <span className="hint">{fr ? 'Catégorie fournisseur' : 'Supplier category'} : {preview.product.categoryHints.join(' › ')}</span>
               )}

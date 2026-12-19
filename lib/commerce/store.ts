@@ -59,7 +59,7 @@ export interface CatalogProduct extends ProductRow {
 }
 
 const PUBLISHED_SELECT =
-  'id,slug,sku,title_en,title_fr,description_en,description_fr,short_description_en,short_description_fr,product_type,kind,status,active,visible,b2b_only,category_id,base_price_minor,compare_at_price_minor,base_currency,unit_label,allow_fractional,min_order_quantity,order_multiple,max_order_quantity,pack_size,tier_mode,track_inventory,backorder_allowed,inventory_count,supplier_id,weight_grams,cost_price_minor,image_url,gallery,video_urls,tags,tax_class,publish_at,unpublish_at,specs,metadata,created_at,updated_at,categories(slug,name_en,name_fr)';
+  'id,slug,sku,title_en,title_fr,description_en,description_fr,short_description_en,short_description_fr,product_type,kind,status,active,visible,b2b_only,category_id,base_price_minor,compare_at_price_minor,base_currency,unit_label,allow_fractional,min_order_quantity,order_multiple,max_order_quantity,pack_size,tier_mode,track_inventory,backorder_allowed,inventory_count,supplier_id,weight_grams,length_mm,width_mm,height_mm,origin_country,warranty_months,processing_days,hs_code,cost_price_minor,image_url,gallery,video_urls,tags,tax_class,publish_at,unpublish_at,specs,metadata,created_at,updated_at,categories(slug,name_en,name_fr)';
 
 /** Loads published products with active variants, quantity tiers and live availability. */
 async function loadPublishedCatalog(): Promise<CatalogProduct[]> {
@@ -213,6 +213,19 @@ export function publicProduct(p: CatalogProduct, locale: string) {
     tierMode: p.tier_mode,
     tiers,
     variants,
+    /* Shipping facts: the buyer must see the weight, the size, where it ships from and how long
+       handling takes before choosing the delivery country. */
+    supplierId: p.supplier_id,
+    weightGrams: p.weight_grams ?? null,
+    dimensions: p.length_mm || p.width_mm || p.height_mm
+      ? { lengthMm: p.length_mm ?? null, widthMm: p.width_mm ?? null, heightMm: p.height_mm ?? null }
+      : null,
+    originCountry: p.origin_country ?? null,
+    shippingOrigins: Array.isArray((p.metadata ?? {}).supplier_shipping_origins)
+      ? ((p.metadata as Record<string, unknown>).supplier_shipping_origins as unknown[]).filter((code): code is string => typeof code === 'string' && /^[A-Z]{2}$/.test(code))
+      : [],
+    warrantyMonths: p.warranty_months ?? null,
+    processingDays: p.processing_days ?? null,
     trackInventory: p.track_inventory,
     availableQuantity: p.availableQuantity,
     backorderAllowed: p.backorder_allowed,
@@ -724,3 +737,47 @@ export function displayToBaseMinor(displayMinor: number, currency: string, baseC
   const expDiff = 10 ** (currencyExponent(baseCurrency) - currencyExponent(currency));
   return appliedRate > 0 ? Math.round((displayMinor * expDiff) / appliedRate) : 0;
 }
+
+export interface StoreShippingZone {
+  id: string;
+  supplier_id: string;
+  name: string;
+  country_codes: string[] | null;
+  amount_minor: number;
+  base_currency: string;
+  min_delivery_days: number | null;
+  max_delivery_days: number | null;
+  free_shipping_threshold_minor: number | null;
+}
+
+/**
+ * Active shipping rules, per supplier. The product page shows the delivery windows a buyer can
+ * actually get: without this the listing promised nothing and a destination with no rule failed
+ * at checkout instead of being announced beforehand.
+ */
+async function loadShippingZones(): Promise<StoreShippingZone[]> {
+  if (!isSupabaseConfigured()) return [];
+  try {
+    const sb = createPublicClient();
+    const { data, error } = await sb
+      .from('shipping_zones')
+      .select('id,supplier_id,name,country_codes,amount_minor,base_currency,min_delivery_days,max_delivery_days,free_shipping_threshold_minor')
+      .eq('active', true)
+      .order('amount_minor');
+    if (error || !data) return [];
+    return (data as unknown as StoreShippingZone[]).map((zone) => ({
+      ...zone,
+      amount_minor: Number(zone.amount_minor),
+      min_delivery_days: zone.min_delivery_days === null ? null : Number(zone.min_delivery_days),
+      max_delivery_days: zone.max_delivery_days === null ? null : Number(zone.max_delivery_days),
+      free_shipping_threshold_minor: zone.free_shipping_threshold_minor === null ? null : Number(zone.free_shipping_threshold_minor),
+    }));
+  } catch {
+    return [];
+  }
+}
+
+export const getShippingZones = unstable_cache(loadShippingZones, ['store:zones:v1'], {
+  revalidate: 60,
+  tags: ['shipping'],
+});
