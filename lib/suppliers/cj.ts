@@ -1,5 +1,6 @@
 import { cleanImage, dedupeImages, dedupeLabels, extractVideos, SupplierImportError, toMinor, type ImportedProduct, type ImportedVariant } from './types';
 import { measurementsFromSpecs, parseDeliveryCycle, parseWarrantyMonths } from './measurements';
+import { variantLabel } from './variant-label';
 
 /**
  * CJ Dropshipping API v2 adapter.
@@ -190,6 +191,24 @@ export interface CjWarehouseStock {
   name: string;
   quantity: number | null;
   variantId: string | null;
+}
+
+/**
+ * The supplier names a variant after the product itself; the shop needs the model instead.
+ * `variantStandard` / `variantKey` carry the structured « Color:Red;Size:M » description, which is
+ * a far better label than the repeated title.
+ */
+function variantNameOf(variant: Record<string, unknown>, title: string): { name: string; options?: Record<string, string> } {
+  const raw =
+    str(variant, 'variantNameEn') ||
+    str(variant, 'variantName') ||
+    str(variant, 'variantStandard') ||
+    str(variant, 'variantKey') ||
+    '';
+  const parsed = variantLabel(raw, title);
+  return parsed.options && Object.keys(parsed.options).length
+    ? { name: parsed.label, options: parsed.options }
+    : { name: parsed.label };
 }
 
 const QUANTITY_KEYS = ['totalInventoryNum', 'totalInventory', 'inventory', 'stock', 'quantity', 'inventoryNum'];
@@ -461,7 +480,7 @@ export async function importFromCj(url: string, timeoutMs = 20_000): Promise<Imp
     variants.push({
       sku: str(variant, 'variantSku') || null,
       vid: str(variant, 'vid') || null,
-      name: str(variant, 'variantNameEn') || str(variant, 'variantStandard') || str(variant, 'variantName') || 'Default',
+      ...variantNameOf(variant, title),
       priceMinor: toMinor(str(variant, 'variantSellPrice') || str(variant, 'variantPrice') || str(variant, 'sellPrice')),
       stock: inventory ?? (Number.isFinite(declared) ? declared : null),
     });

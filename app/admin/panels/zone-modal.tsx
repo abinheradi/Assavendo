@@ -12,6 +12,10 @@ export interface ZoneForm {
   supplier_id: string;
   country_codes: string;
   amount: string;
+  /** Price per started billing step of shipped weight (empty or 0 = flat fee rule). */
+  price_per_kg: string;
+  /** Billing step in grams (1000 = per kg). */
+  billing_step_grams: string;
   free_shipping_threshold: string;
   min_delivery_days: string;
   max_delivery_days: string;
@@ -20,7 +24,7 @@ export interface ZoneForm {
 
 export function blankZone(supplierId: string): ZoneForm {
   return {
-    id: '', name: '', supplier_id: supplierId, country_codes: 'FR, BE', amount: '', free_shipping_threshold: '',
+    id: '', name: '', supplier_id: supplierId, country_codes: 'FR, BE', amount: '', price_per_kg: '', billing_step_grams: '1000', free_shipping_threshold: '',
     min_delivery_days: '3', max_delivery_days: '10', active: true,
   };
 }
@@ -107,6 +111,18 @@ export function ZoneModal({
             <div className="field">
               <label htmlFor="zm-amount">{fr ? `Frais de port (${baseCurrency})` : `Shipping fee (${baseCurrency})`}</label>
               <input id="zm-amount" className="input" required type="number" min="0" step="0.01" value={form.amount} onChange={(e) => set({ amount: e.target.value })} />
+            </div>
+            <div className="field">
+              <label htmlFor="zm-kg">{fr ? `Prix par kg (${baseCurrency})` : `Price per kg (${baseCurrency})`}</label>
+              <input id="zm-kg" className="input" type="number" min="0" step="0.01" value={form.price_per_kg} onChange={(e) => set({ price_per_kg: e.target.value })} placeholder={fr ? '0 = forfait' : '0 = flat fee'} />
+              <span className="hint">{fr
+                ? 'Ajouté aux frais de port pour chaque kilo (ou tranche) expédié. Le poids total du panier compte les quantités : deux fois le même produit pèse deux fois plus.'
+                : 'Added to the shipping fee for every started kilogram (or step) shipped. The cart weight counts quantities: the same product twice weighs twice as much.'}</span>
+            </div>
+            <div className="field">
+              <label htmlFor="zm-step">{fr ? 'Tranche de facturation (grammes)' : 'Billing step (grams)'}</label>
+              <input id="zm-step" className="input" type="number" min="1" max="100000" step="1" value={form.billing_step_grams} onChange={(e) => set({ billing_step_grams: e.target.value })} placeholder="1000" />
+              <span className="hint">{fr ? '1000 = facturation au kilo entamé.' : '1000 = billed per started kilogram.'}</span>
             </div>
             <div className="field">
               <label htmlFor="zm-free">{fr ? `Port gratuit dès (${baseCurrency})` : `Free shipping from (${baseCurrency})`}</label>

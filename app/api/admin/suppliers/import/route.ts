@@ -11,6 +11,7 @@ import {
 import { enrichSupplierMedia } from '../../../../../lib/suppliers/media';
 import { ensureCategory } from '../../../../../lib/commerce/category-tree';
 import { cleanSpecValue, stripSupplierIdentity } from '../../../../../lib/suppliers/sanitize';
+import { looksLikeProductTitle } from '../../../../../lib/suppliers/variant-label';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -245,19 +246,42 @@ async function syncSupplierVariants(
   sb: ReturnType<typeof createAdminClient>,
   productId: string,
   product: ImportedProduct,
-): Promise<{ created: number; total: number }> {
+): Promise<{ created: number; total: number; renamed: number }> {
   const rows = product.variants.filter((variant) => variant.sku);
-  if (!rows.length) return { created: 0, total: 0 };
-  const { data: current } = await sb.from('product_variants').select('sku').eq('product_id', productId);
-  const known = new Set((current ?? []).map((row) => String((row as { sku: string | null }).sku ?? '')).filter(Boolean));
+  if (!rows.length) return { created: 0, total: 0, renamed: 0 };
+  const { data: current } = await sb.from('product_variants').select('id,sku,name_en,name_fr').eq('product_id', productId);
+  const existing = (current ?? []) as Array<{ id: string; sku: string | null; name_en: string | null; name_fr: string | null }>;
+  const known = new Set(existing.map((row) => String(row.sku ?? '')).filter(Boolean));
+
+  /* A variant used to be stored under the supplier string — the product title repeated once per
+     option. Rewrite those rows as the model label, keeping any name the operator edited. */
+  const bySku = new Map(existing.map((row) => [String(row.sku ?? ''), row]));
+  let renamed = 0;
+  for (const variant of rows) {
+    const row = bySku.get(String(variant.sku));
+    if (!row) continue;
+    const storedName = String(row.name_en ?? '').trim();
+    const desired = variant.name.slice(0, 160).trim();
+    if (!desired || desired === 'Default' || storedName === desired) continue;
+    /* Only a placeholder or the repeated product title is overwritten: a label the operator
+       renamed by hand stays untouched. */
+    const placeholder = !storedName || /^(default|model|mod[eè]le\s*\d*|variante?\s*\d*)$/i.test(storedName);
+    if (!placeholder && !looksLikeProductTitle(storedName, product.title)) continue;
+    const { error } = await sb
+      .from('product_variants')
+      .update({ name_en: desired, name_fr: desired })
+      .eq('id', row.id);
+    if (!error) renamed += 1;
+  }
+
   const missing = rows.filter((variant) => variant.sku && !known.has(variant.sku)).slice(0, 40);
-  if (!missing.length) return { created: 0, total: rows.length };
+  if (!missing.length) return { created: 0, total: rows.length, renamed };
   const base = known.size;
   const { error } = await sb.from('product_variants').insert(
     missing.map((variant, index) => ({
       product_id: productId,
-      name_en: variant.name.slice(0, 120),
-      name_fr: variant.name.slice(0, 120),
+      name_en: variant.name.slice(0, 160),
+      name_fr: variant.name.slice(0, 160),
       sku: variant.sku,
       price_override_minor: null,
       active: true,
@@ -267,11 +291,12 @@ async function syncSupplierVariants(
         supplier_sku: variant.sku,
         supplier_price_minor: variant.priceMinor,
         supplier_stock: variant.stock,
+        supplier_options: variant.options ?? null,
       },
     })),
   );
-  if (error) return { created: 0, total: rows.length };
-  return { created: missing.length, total: rows.length };
+  if (error) return { created: 0, total: rows.length, renamed };
+  return { created: missing.length, total: rows.length, renamed };
 }
 
 /**

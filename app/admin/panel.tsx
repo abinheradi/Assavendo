@@ -838,6 +838,7 @@ export default function AdminConsole() {
       warehouse_country: form.warehouse_country.trim().toUpperCase(),
       handling_days: numberOrNull(form.handling_days),
       sync_enabled: form.sync_enabled,
+      auto_order_enabled: form.auto_order_enabled,
       sync_interval_minutes: numberOrNull(form.sync_interval_minutes),
       payment_terms: form.payment_terms.trim(),
       returns_policy: form.returns_policy.trim(),
@@ -933,6 +934,8 @@ export default function AdminConsole() {
       name: form.name.trim(),
       country_codes: normalizeCountryCodes(form.country_codes),
       amount_minor: majorToMinor(form.amount === '' ? 0 : form.amount, baseCurrency),
+      price_per_kg_minor: form.price_per_kg === '' ? 0 : majorToMinor(form.price_per_kg, baseCurrency),
+      billing_step_grams: form.billing_step_grams === '' ? 1000 : Math.max(1, Math.round(Number(form.billing_step_grams))),
       base_currency: baseCurrency,
       free_shipping_threshold_minor: form.free_shipping_threshold === '' ? null : majorToMinor(form.free_shipping_threshold, baseCurrency),
       min_delivery_days: Number(form.min_delivery_days),
@@ -1475,7 +1478,7 @@ export default function AdminConsole() {
                         {data.suppliers.map((s: any) => (
                           <tr key={s.id}>
                             <td><span className="cell-main">{s.name}</span><span className="cell-sub">{s.contact_email || (lang === 'fr' ? 'contact non renseigné' : 'no contact')} · {lang === 'fr' ? 'Secret : ' : 'Secret: '}{s.api_secret_ref || s.api_key_ref ? (lang === 'fr' ? 'configuré côté serveur' : 'configured server-side') : (lang === 'fr' ? 'non configuré' : 'not configured')}</span></td>
-                            <td><span className="cell-main">{s.adapter || 'manual'}</span><span className="cell-sub">{s.auth_type || 'api_key'}{s.warehouse_country ? ` · ${s.warehouse_country}` : ''}</span></td>
+                            <td><span className="cell-main">{s.adapter || 'manual'}</span><span className="cell-sub">{s.auth_type || 'api_key'}{s.warehouse_country ? ` · ${s.warehouse_country}` : ''}{s.auto_order_enabled ? (lang === 'fr' ? ' · commandes auto' : ' · auto orders') : ''}</span></td>
                             <td>
                               <span className="cell-sub">{[s.currency && `${lang === 'fr' ? 'devise' : 'currency'} ${s.currency}`, s.default_margin_percent != null && `${lang === 'fr' ? 'marge' : 'margin'} ${s.default_margin_percent}%`, s.default_moq != null && `MOQ ${s.default_moq}`, s.handling_days != null && (lang === 'fr' ? `prépa ${s.handling_days} j` : `handling ${s.handling_days} d`), s.sync_enabled && (lang === 'fr' ? 'synchro active' : 'sync on')].filter(Boolean).join(' · ') || '—'}</span>
                               {s.last_sync_at && <span className="cell-sub">{lang === 'fr' ? 'Synchro : ' : 'Synced: '}{fmtDate(s.last_sync_at, lang)}</span>}
@@ -1581,6 +1584,7 @@ export default function AdminConsole() {
                             <td title={(z.country_codes || []).join(', ')}>{describeCountries(z.country_codes, lang)}</td>
                             <td className="cell-num">
                               {formatMoney(z.amount_minor, z.base_currency)}
+                              {Number(z.price_per_kg_minor || 0) > 0 ? <span className="cell-sub">{lang === 'fr' ? '+' : '+'}{formatMoney(z.price_per_kg_minor, z.base_currency)}{lang === 'fr' ? ` / ${Number(z.billing_step_grams || 1000) === 1000 ? 'kg' : `${z.billing_step_grams} g`}` : ` / ${Number(z.billing_step_grams || 1000) === 1000 ? 'kg' : `${z.billing_step_grams} g`}`}</span> : null}
                               {z.free_shipping_threshold_minor ? <span className="cell-sub">{lang === 'fr' ? `Gratuit dès ${formatMoney(z.free_shipping_threshold_minor, z.base_currency)}` : `Free from ${formatMoney(z.free_shipping_threshold_minor, z.base_currency)}`}</span> : null}
                             </td>
                             <td>{lang === 'fr' ? `${z.min_delivery_days}–${z.max_delivery_days} jours` : `${z.min_delivery_days}–${z.max_delivery_days} days`}</td>
@@ -1591,6 +1595,8 @@ export default function AdminConsole() {
                                   id: z.id, name: z.name || '', supplier_id: z.supplier_id || '',
                                   country_codes: (z.country_codes || []).join(', '),
                                   amount: minorToMajor(z.amount_minor, z.base_currency).toFixed(2),
+                                  price_per_kg: Number(z.price_per_kg_minor || 0) > 0 ? minorToMajor(z.price_per_kg_minor, z.base_currency).toFixed(2) : '',
+                                  billing_step_grams: String(z.billing_step_grams ?? 1000),
                                   free_shipping_threshold: z.free_shipping_threshold_minor ? minorToMajor(z.free_shipping_threshold_minor, z.base_currency).toFixed(2) : '',
                                   min_delivery_days: String(z.min_delivery_days ?? 0), max_delivery_days: String(z.max_delivery_days ?? 0), active: z.active !== false,
                                 })}>{lang === 'fr' ? 'Modifier' : 'Edit'}</button>

@@ -1,7 +1,8 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ChevronRight } from 'lucide-react';
-import { getPublishedCatalog, getShippingZones, getStoreCategories, publicProduct } from '../../../../lib/commerce/store';
+import { getPublishedCatalog, getStoreCategories, publicProduct } from '../../../../lib/commerce/store';
+import { expressZones } from '../../../../lib/shipping/express';
 import { countryName, isWorldwide } from '../../../../lib/commerce/regions';
 import { absoluteUrl } from '../../../../lib/media/public-image';
 import { formatMoney } from '../../../../lib/money';
@@ -51,11 +52,9 @@ export default async function ProductPage({ params }: { params: Promise<{ locale
   const role = categoryRole(categories as unknown as CategoryNode[], product.categoryId ?? null);
   const specRows = attributeRows(product.specs, role.attributes, locale);
 
-  /* Delivery facts: the rules of the supplier that actually ships this item, so the buyer sees
-     the real windows and prices per region instead of a generic promise. */
-  const zones = product.type === 'physical_dropship'
-    ? (await getShippingZones()).filter((zone) => !product.supplierId || zone.supplier_id === product.supplierId)
-    : [];
+  /* Delivery facts: the shop's express rules (per country, billed by weight). The supplier's own
+     carriers are quoted live at checkout, for the address the buyer actually types. */
+  const zones = product.type === 'physical_dropship' ? await expressZones() : [];
   const jsonLd = {
     '@context': 'https://schema.org',
     '@type': 'Product',
@@ -100,8 +99,12 @@ export default async function ProductPage({ params }: { params: Promise<{ locale
             </h2>
             <p className="muted" style={{ marginBottom: 14, fontSize: '0.9rem' }}>
               {locale === 'fr'
-                ? `Délai total estimé, préparation${product.processingDays ? ` (${product.processingDays} j)` : ''} incluse. Le montant exact est confirmé avant le paiement.`
-                : `Estimated total time, handling${product.processingDays ? ` (${product.processingDays} d)` : ''} included. The exact amount is confirmed before payment.`}
+                ? `Express, facturé au poids du colis (prix par kilo). Délai total estimé, préparation${product.processingDays ? ` (${product.processingDays} j)` : ''} incluse.`
+                : `Express, billed on the parcel weight (price per kg). Estimated total time, handling${product.processingDays ? ` (${product.processingDays} d)` : ''} included.`}
+              {' '}
+              {locale === 'fr'
+                ? 'Au paiement, vous pouvez aussi choisir le transporteur réel du fournisseur : son prix et ses délais sont alors calculés pour votre adresse exacte.'
+                : 'At checkout you may also choose the supplier’s real carrier: its price and transit time are then quoted for your exact address.'}
             </p>
             {zones.length > 0 && (
               <div className="adm-table-wrap" style={{ boxShadow: 'none' }}>
@@ -124,11 +127,23 @@ export default async function ProductPage({ params }: { params: Promise<{ locale
                       const destination = isWorldwide(zone.country_codes)
                         ? (locale === 'fr' ? 'Monde entier' : 'Worldwide')
                         : (zone.country_codes ?? []).map((code) => countryName(code, locale)).join(', ');
+                      /* Express rules are billed on the parcel weight: show the price of one unit,
+                         and say so, instead of a flat fee that the checkout would then exceed. */
+                      const stepGrams = zone.billing_step_grams || 1000;
+                      const perKg = Number(zone.price_per_kg_minor || 0);
+                      const unitGrams = product.weightGrams ?? 0;
+                      const steps = Math.max(1, Math.ceil((unitGrams || 0) / stepGrams));
+                      const unitAmount = perKg > 0 ? zone.amount_minor + steps * perKg : zone.amount_minor;
+                      const rateNote = perKg > 0
+                        ? (locale === 'fr'
+                          ? ` (${formatMoney(perKg, zone.base_currency)}/${stepGrams === 1000 ? 'kg' : `${stepGrams} g`}${unitGrams ? `, ${unitGrams >= 1000 ? `${(unitGrams / 1000).toFixed(2).replace('.', ',')} kg` : `${unitGrams} g`}` : ''} pour 1 unité)`
+                          : ` (${formatMoney(perKg, zone.base_currency)}/${stepGrams === 1000 ? 'kg' : `${stepGrams} g`}${unitGrams ? `, ${unitGrams >= 1000 ? `${(unitGrams / 1000).toFixed(2)} kg` : `${unitGrams} g`}` : ''} for 1 unit)`)
+                        : '';
                       const free = zone.free_shipping_threshold_minor
                         ? (locale === 'fr'
                           ? `${formatMoney(zone.amount_minor, zone.base_currency)} · gratuit dès ${formatMoney(zone.free_shipping_threshold_minor, zone.base_currency)}`
                           : `${formatMoney(zone.amount_minor, zone.base_currency)} · free from ${formatMoney(zone.free_shipping_threshold_minor, zone.base_currency)}`)
-                        : formatMoney(zone.amount_minor, zone.base_currency);
+                        : `${formatMoney(unitAmount, zone.base_currency)}${rateNote}`;
                       return (
                         <tr key={zone.id}>
                           <td>{destination || zone.name}</td>

@@ -68,6 +68,9 @@ function buildSettings(b: Record<string, unknown>): { row?: Record<string, unkno
     if (country && !/^[A-Z]{2}$/.test(country)) return { error: 'Warehouse country must be a 2-letter ISO code.' };
     row.warehouse_country = country || null;
   }
+  if (b.auto_order_enabled !== undefined) {
+    row.auto_order_enabled = b.auto_order_enabled === true;
+  }
   if (b.status !== undefined) {
     const status = String(b.status);
     if (!['pending', 'active', 'paused'].includes(status)) return { error: 'Invalid status.' };

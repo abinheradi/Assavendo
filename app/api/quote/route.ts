@@ -3,8 +3,8 @@ import { cartMutation, getCartWithPricing, isUuid, type ShippingOverride } from 
 import { attachCartCookie, tokenFromRequest } from '../../../lib/commerce/cookies';
 import { createPublicClient } from '../../../lib/supabase/admin';
 import { quoteShipments, type ShipmentOptions } from '../../../lib/shipping/options';
-import { getShippingZones } from '../../../lib/commerce/store';
-import { pickZoneForCountry } from '../../../lib/commerce/regions';
+import { expressRateMinor, normalizeStepGrams, shippedWeightGrams } from '../../../lib/shipping/rates';
+import { expressZonesForCountry } from '../../../lib/shipping/express';
 
 export const dynamic = 'force-dynamic';
 
@@ -55,13 +55,24 @@ export async function POST(request: NextRequest) {
   if (requestedMethod && physical.length && baseResult.pricing.countryCode) {
     if (requestedMethod === 'express') {
       /* Express never calls the supplier: the shop's own rules already carry the price. */
-      const zones = (await getShippingZones()).filter((zone) => !supplierId || zone.supplier_id === supplierId);
-      const matches = pickZoneForCountry(zones, baseResult.pricing.countryCode);
+      /* Express is the shop's own manual service: its carriers are listed for this destination. */
+      const matches = await expressZonesForCountry(baseResult.pricing.countryCode);
       const zone = matches.find((entry) => entry.name === requestedCarrier) ?? matches[0] ?? null;
       if (zone) {
+        /* Express rules bill the real parcel weight, counted with every cart quantity. */
+        const weight = shippedWeightGrams(
+          physical.map((line) => ({ weightGrams: line.weightGrams, quantity: line.quantity })),
+        );
         shippingOverride = {
           supplierId,
-          amountMinor: Number(zone.amount_minor),
+          amountMinor: expressRateMinor(
+            {
+              baseMinor: Number(zone.amount_minor),
+              pricePerKgMinor: Number(zone.price_per_kg_minor ?? 0),
+              stepGrams: normalizeStepGrams(zone.billing_step_grams),
+            },
+            weight.grams,
+          ),
           minDays: zone.min_delivery_days,
           maxDays: zone.max_delivery_days,
           carrier: zone.name,

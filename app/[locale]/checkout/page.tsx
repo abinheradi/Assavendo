@@ -38,12 +38,19 @@ interface ShipCarrier {
   aging: string | null;
   auto: boolean;
   note: string | null;
+  /** Local taxes announced by the supplier carrier. */
+  taxesMinor?: number | null;
+  /** Express rules: parcel weight, fixed fee and price per started billing step. */
+  weightGrams?: number | null;
+  baseMinor?: number;
+  perKgMinor?: number;
+  stepGrams?: number;
 }
 
 interface ShipOptions {
   country: string | null;
   method: 'supplier' | 'express';
-  supplier: { available: boolean; automated: boolean; balance: number | null; currency: string; carriers: ShipCarrier[]; reason: string | null };
+  supplier: { available: boolean; automated: boolean; autoEnabled?: boolean; balance: number | null; currency: string; carriers: ShipCarrier[]; reason: string | null };
   express: { available: boolean; carriers: ShipCarrier[]; reason: string | null };
 }
 
@@ -139,6 +146,8 @@ export default function CheckoutPage() {
   const [shipMethod, setShipMethod] = useState<'supplier' | 'express'>('supplier');
   const [shipCarrier, setShipCarrier] = useState('');
   const [shipBusy, setShipBusy] = useState(false);
+  /* Bumped by « Réessayer »: the carrier lookup is the only network call that can fail here. */
+  const [shipNonce, setShipNonce] = useState(0);
   const [now, setNow] = useState(() => Date.now());
   const [stepTimer, setStepTimer] = useState(0);
   const emailRef = useRef<HTMLInputElement>(null);
@@ -158,6 +167,8 @@ export default function CheckoutPage() {
   const hasPhysical = Boolean(Array.isArray(pricing?.lines) && pricing.lines.some((l) => l.physical));
   const blockingErrors = pricing?.issues.filter((i) => i.severity === 'error') ?? [];
   const canQuote = Boolean(pricing && pricing.lines.length > 0 && blockingErrors.length === 0);
+  /* A physical parcel needs an explicit shipping choice: the supplier's carrier or an express one. */
+  const shippingChosen = !hasPhysical || Boolean(shipMethod && shipCarrier);
 
   const quoteExpired = quote ? new Date(quote.expiresAt).getTime() <= now : false;
   const quoteRemaining = quote ? new Date(quote.expiresAt).getTime() - now : 0;
@@ -217,14 +228,14 @@ export default function CheckoutPage() {
         setShipMethod(method);
         setShipCarrier((method === 'supplier' ? options.supplier.carriers[0]?.name : options.express.carriers[0]?.name) ?? '');
       } catch {
-        // keep the previous options: the buyer can still retry by changing the country
+        if (!cancelled) setShipOptions(null);
       } finally {
         if (!cancelled) setShipBusy(false);
       }
     })();
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shipping.country, cartSignature, hasPhysical, locale]);
+  }, [shipping.country, cartSignature, hasPhysical, locale, shipNonce]);
 
   /* A different carrier changes the price, so the frozen quote no longer applies. */
   useEffect(() => {
@@ -273,6 +284,12 @@ export default function CheckoutPage() {
     if (!email.match(/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/)) {
       setPayError(fr ? 'Indiquez une adresse e-mail valide : c’est là que partent le reçu et le suivi de commande.' : 'Enter a valid e-mail address: that is where the receipt and the order updates go.');
       emailRef.current?.focus();
+      return;
+    }
+    if (hasPhysical && !shippingChosen) {
+      setPayError(fr
+        ? 'Choisissez d’abord un mode de livraison (fournisseur ou express), puis recalculez le prix.'
+        : 'Choose a delivery method first (supplier or express), then recalculate the price.');
       return;
     }
     if (hasPhysical && !addressValid(shipping)) {
@@ -494,7 +511,36 @@ export default function CheckoutPage() {
                   ? 'Deux services : le transport du fournisseur (tarifs et délais réels) ou notre express, expédié par un transporteur tiers.'
                   : 'Two services: the supplier’s own shipping (real rates and transit times) or our express, handled by a third-party carrier.'}
               </p>
+              {!shipping.country && (
+                <div className="field" style={{ maxWidth: 320 }}>
+                  <label htmlFor="ship-country">{fr ? 'Pays de livraison' : 'Delivery country'}</label>
+                  <CountryPicker
+                    id="ship-country"
+                    countries={destinations}
+                    locale={locale}
+                    placeholder={t('countryChoose')}
+                    emptyLabel={fr ? 'Aucun pays trouvé.' : 'No country found.'}
+                    value={shipping.country}
+                    onChange={(next) => setShipping((prev) => ({ ...prev, country: next }))}
+                  />
+                  <span className="hint">{fr
+                    ? 'Les tarifs et délais dépendent de la destination : ils s’actualisent dès que vous changez de pays.'
+                    : 'Rates and transit times depend on the destination: they refresh as soon as you change country.'}</span>
+                </div>
+              )}
               {shipBusy && <p className="muted">{fr ? 'Recherche des transporteurs…' : 'Looking up carriers…'}</p>}
+              {!shipBusy && !shipOptions && shipping.country && (
+                <div className="alert alert-warning" role="status">
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
+                    <span>{fr
+                      ? 'Les transporteurs n’ont pas pu être chargés pour cette destination.'
+                      : 'Carriers could not be loaded for this destination.'}</span>
+                    <button type="button" className="text-btn" onClick={() => setShipNonce((value) => value + 1)}>
+                      {fr ? 'Réessayer' : 'Try again'}
+                    </button>
+                  </div>
+                </div>
+              )}
               {!shipBusy && shipOptions && (
                 <>
                   <div className="shipping-choice">
@@ -518,9 +564,9 @@ export default function CheckoutPage() {
                         </small>
                         {shipOptions.supplier.available && (
                           <small className="muted">
-                            {shipOptions.supplier.automated
+                            {shipOptions.supplier.autoEnabled
                               ? fr ? 'Commande transmise automatiquement quand le crédit le permet' : 'Sent automatically whenever credit allows'
-                              : fr ? 'Commande transmise à la main' : 'Order placed manually'}
+                              : fr ? 'Automatisation désactivée : commande transmise à la main' : 'Automation off: order placed manually'}
                           </small>
                         )}
                       </span>
@@ -540,7 +586,7 @@ export default function CheckoutPage() {
                         <b>{fr ? 'Express (transporteur tiers)' : 'Express (third-party carrier)'}</b>
                         <small>
                           {shipOptions.express.available
-                            ? fr ? 'Expédié et suivi par nos transporteurs, commande traitée à la main' : 'Shipped and tracked by our carriers, handled manually'
+                            ? fr ? 'Nos transporteurs, tarif au poids du colis (par kilo), commande traitée à la main' : 'Our carriers, priced on the parcel weight (per kg), handled manually'
                             : shipOptions.express.reason ?? (fr ? 'Aucun tarif express pour ce pays' : 'No express rate for this country')}
                         </small>
                       </span>
@@ -567,6 +613,23 @@ export default function CheckoutPage() {
                                   ? (fr ? `${carrier.minDays}–${carrier.maxDays} jours ouvrés` : `${carrier.minDays}–${carrier.maxDays} business days`)
                                   : carrier.aging ?? (fr ? 'Délai communiqué' : 'Transit time on request')}
                               </small>
+                              {typeof carrier.weightGrams === 'number' && carrier.weightGrams > 0 && carrier.perKgMinor ? (
+                                <small className="muted">
+                                  {fr ? 'Colis ' : 'Parcel '}
+                                  {carrier.weightGrams >= 1000
+                                    ? `${(carrier.weightGrams / 1000).toFixed(carrier.weightGrams % 1000 === 0 ? 0 : 2).replace('.', fr ? ',' : '.')} kg`
+                                    : `${carrier.weightGrams} g`}
+                                  {' · '}
+                                  {Math.max(1, Math.ceil(carrier.weightGrams / (carrier.stepGrams || 1000)))} × {store.formatPrice(carrier.perKgMinor)}
+                                  {' '}{fr ? `par ${(carrier.stepGrams || 1000) === 1000 ? 'kg' : `${carrier.stepGrams} g`}` : `per ${(carrier.stepGrams || 1000) === 1000 ? 'kg' : `${carrier.stepGrams} g`}`}
+                                  {typeof carrier.baseMinor === 'number' && carrier.baseMinor > 0 ? ` + ${store.formatPrice(carrier.baseMinor)}` : ''}
+                                </small>
+                              ) : null}
+                              {typeof carrier.taxesMinor === 'number' && carrier.taxesMinor > 0 ? (
+                                <small className="muted">
+                                  {fr ? 'Taxes locales annoncées : ' : 'Announced local taxes: '}{store.formatPrice(carrier.taxesMinor)}
+                                </small>
+                              ) : null}
                               {carrier.note && <small className="muted">{carrier.note}</small>}
                             </span>
                             <span className="carrier-price">{store.formatPrice(carrier.priceMinor)}</span>
@@ -584,7 +647,7 @@ export default function CheckoutPage() {
             <h2><span className="step-num">{hasPhysical ? '4' : '2'}</span> {fr ? 'Prix et conditions' : 'Price & terms'}</h2>
             <p className="muted" style={{ fontSize: '0.88rem' }}>{t('quoteRequired')}</p>
             {!quote && (
-              <button className="btn btn-outline" onClick={requestQuote} disabled={quoteBusy || store.countryBusy || !canQuote}>
+              <button className="btn btn-outline" onClick={requestQuote} disabled={quoteBusy || store.countryBusy || !canQuote || !shippingChosen}>
                 {quoteBusy ? <><span className="spinner" /> …</> : <><Lock size={15} /> {t('prepareQuote')}</>}
               </button>
             )}
