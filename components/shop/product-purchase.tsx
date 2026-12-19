@@ -42,16 +42,39 @@ function previewTier(base: number, tiers: CatalogCard['tiers'], qty: number, mod
   return { unit, total: unit * qty };
 }
 
+/**
+ * A supplier sometimes names its variant after the product itself. Showing that would print the
+ * title once per option, so such a name falls back to a numbered model.
+ */
+function variantDisplayName(name: string, title: string, index: number, locale: 'fr' | 'en'): string {
+  const key = (value: string) => value.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '');
+  const clean = String(name ?? '').trim();
+  if (!clean || /^(default|model|mod[eè]le|variant|variante)$/i.test(clean)) {
+    return `${locale === 'fr' ? 'Modèle' : 'Model'} ${index + 1}`;
+  }
+  const nameKey = key(clean);
+  const titleKey = key(String(title ?? ''));
+  if (titleKey && nameKey && (nameKey === titleKey || (titleKey.length > 8 && nameKey.startsWith(titleKey)))) {
+    const rest = clean.slice(String(title).length).replace(/^[\s\-–—:;,/|·()]+/, '').trim();
+    return rest || `${locale === 'fr' ? 'Modèle' : 'Model'} ${index + 1}`;
+  }
+  return clean;
+}
+
 export function ProductPurchase({ product, locale }: { product: CatalogCard; locale: 'fr' | 'en' }) {
   const store = useStore();
   const t = createTranslator(locale);
-  const [variantId, setVariantId] = useState<string>(product.variants.length === 1 ? product.variants[0].id : '');
+  const variants = useMemo(() => (Array.isArray(product.variants) ? product.variants : []), [product.variants]);
+  const multiVariant = variants.length > 1;
+  const [variantId, setVariantId] = useState<string>(variants.length === 1 ? variants[0].id : '');
+  /* One quantity per model: a buyer can take « Noir × 2 » and « Blanc × 1 » in the same order. */
+  const [picks, setPicks] = useState<Record<string, number>>({});
   const [quantity, setQuantity] = useState<number>(Math.max(1, product.minOrderQuantity));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [added, setAdded] = useState(false);
 
-  const variant = product.variants.find((v) => v.id === variantId) ?? null;
+  const variant = variants.find((v) => v.id === variantId) ?? null;
   const baseUnit = variant?.priceMinor ?? product.basePriceMinor;
   const multiple = Math.max(1, product.orderMultiple);
   const min = Math.max(1, product.minOrderQuantity);
@@ -94,10 +117,34 @@ export function ProductPurchase({ product, locale }: { product: CatalogCard; loc
     setAdded(false);
   };
 
+  const setPick = (id: string, value: number) => {
+    const next = Number.isFinite(value) ? Math.max(0, Math.round(value)) : 0;
+    setPicks((prev) => ({ ...prev, [id]: next }));
+    setVariantId(id);
+    setAdded(false);
+  };
+
   const handleAdd = async () => {
     setError(null);
-    if (product.variants.length > 1 && !variantId) {
-      setError(t('chooseVariant'));
+    if (multiVariant) {
+      /* Every chosen model becomes its own cart line, with its own quantity. */
+      const chosen = variants.filter((entry) => (picks[entry.id] ?? 0) > 0);
+      if (!chosen.length) {
+        setError(t('chooseVariant'));
+        return;
+      }
+      setBusy(true);
+      for (const entry of chosen) {
+        const result = await store.addToCart(product.id, normalize(picks[entry.id] ?? 0), entry.id);
+        if (!result.ok) {
+          setBusy(false);
+          setError(result.error || t('errorGeneric'));
+          return;
+        }
+      }
+      setBusy(false);
+      setPicks({});
+      setAdded(true);
       return;
     }
     setBusy(true);
@@ -187,17 +234,57 @@ export function ProductPurchase({ product, locale }: { product: CatalogCard; loc
         {saved > 0 && <span className="saving-pill">{t('tierSave')} {store.formatPrice(saved, product.baseCurrency)}</span>}
       </div>
 
-      {(Array.isArray(product.variants) ? product.variants : []).length > 1 && (
+      {multiVariant && (
         <div className="field">
-          <label htmlFor="variant-select">{t('variant')}</label>
-          <select id="variant-select" className="select" value={variantId} onChange={(e) => { setVariantId(e.target.value); setAdded(false); }}>
-            <option value="">{t('chooseVariant')}</option>
-            {(Array.isArray(product.variants) ? product.variants : []).map((v) => (
-              <option key={v.id} value={v.id}>
-                {v.name} {v.priceMinor !== null ? `— ${store.formatPrice(v.priceMinor, v.currency)}` : ''}
-              </option>
-            ))}
-          </select>
+          <span className="variant-title">{locale === 'fr' ? 'Choisissez vos modèles' : 'Choose your models'}</span>
+          <p className="field-hint" style={{ marginTop: 0 }}>
+            {locale === 'fr'
+              ? 'Un modèle par ligne, avec sa quantité : vous pouvez commander plusieurs modèles, tailles ou couleurs dans la même commande.'
+              : 'One model per line with its own quantity: order several models, sizes or colours in a single order.'}
+          </p>
+          <div className="variant-list" role="group" aria-label={t('variant')}>
+            {variants.map((entry, index) => {
+              const picked = picks[entry.id] ?? 0;
+              const label = variantDisplayName(entry.name, product.title, index, locale);
+              return (
+                <div key={entry.id} className={`variant-row${picked > 0 ? ' is-selected' : ''}`}>
+                  <span className="variant-name">
+                    <b>{label}</b>
+                    {entry.priceMinor !== null && (
+                      <small className="muted">{store.formatPrice(entry.priceMinor, entry.currency)}</small>
+                    )}
+                  </span>
+                  <div className="qty-picker sm">
+                    <button
+                      type="button"
+                      aria-label={`− ${label}`}
+                      disabled={picked <= 0}
+                      onClick={() => setPick(entry.id, Math.max(0, picked - Math.max(1, multiple)))}
+                    >
+                      <Minus size={14} />
+                    </button>
+                    <input
+                      type="number"
+                      aria-label={`${locale === 'fr' ? 'Quantité' : 'Quantity'} ${label}`}
+                      value={picked}
+                      min={0}
+                      max={effectiveMax ?? undefined}
+                      step={Math.max(1, multiple)}
+                      onChange={(e) => setPick(entry.id, Number(e.target.value))}
+                    />
+                    <button
+                      type="button"
+                      aria-label={`+ ${label}`}
+                      disabled={effectiveMax !== null && picked + Math.max(1, multiple) > effectiveMax}
+                      onClick={() => setPick(entry.id, picked + Math.max(1, multiple))}
+                    >
+                      <Plus size={14} />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
         </div>
       )}
 
@@ -242,7 +329,7 @@ export function ProductPurchase({ product, locale }: { product: CatalogCard; loc
       </div>
 
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center' }}>
-        <div className="qty-picker">
+        {!multiVariant && <div className="qty-picker">
           <button type="button" aria-label="−" disabled={quantity <= min} onClick={() => changeQuantity(quantity - multiple)}><Minus size={15} /></button>
           <input
             type="number"
@@ -254,7 +341,7 @@ export function ProductPurchase({ product, locale }: { product: CatalogCard; loc
             onChange={(e) => changeQuantity(Number(e.target.value))}
           />
           <button type="button" aria-label="+" disabled={effectiveMax !== null && quantity + multiple > effectiveMax} onClick={() => changeQuantity(quantity + multiple)}><Plus size={15} /></button>
-        </div>
+        </div>}
         <button className="btn btn-primary btn-lg" onClick={handleAdd} disabled={busy || outOfStock} aria-busy={busy}>
           {outOfStock
             ? t('outOfStock')

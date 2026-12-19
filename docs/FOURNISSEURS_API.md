@@ -93,8 +93,17 @@ la catégorie et le fournisseur d'expédition, puis publiez-le depuis **Produits
 
 Les **variantes** du fournisseur sont créées comme vraies variantes du produit (SKU, nom, `vid`
 dans `attributes.supplier_vid`) : la fiche offre alors les couleurs/tailles réellement stockées,
-et la commande fournisseur retrouve chaque option. Les variantes existantes ne sont jamais
-modifiées, et leur prix reste hérité du produit tant qu'aucun prix spécifique n'est saisi.
+et la commande fournisseur retrouve chaque option. Leur prix reste hérité du produit tant
+qu'aucun prix spécifique n'est saisi.
+
+**Noms de modèles** (`lib/suppliers/variant-label.ts`) : CJ nomme une variante avec le nom du
+produit suivi du modèle (« *Titre complet* White M »). L'import retire ce préfixe, lit les clés
+structurées (`Color:Red;Size:M`), traduit les dimensions (`long=225,width=185,height=75` →
+`225 × 185 × 75 mm`) et ne stocke que le modèle (`White M`). Un ré-import corrige les anciennes
+variantes tant que leur nom est resté un simple copier-coller du titre (une étiquette modifiée à
+la main n'est jamais écrasée). La fiche produit affiche une **ligne par modèle avec sa quantité** :
+le client peut commander plusieurs modèles, tailles ou couleurs dans le même ajout au panier, et
+chaque modèle devient une ligne de panier distincte.
 
 ### Livraison : une règle par fournisseur
 
@@ -110,22 +119,55 @@ Le checkout propose deux services, et le choix est enregistré sur la commande
 
 | Mode | Tarifs | Délais | Commande fournisseur |
 | --- | --- | --- | --- |
-| **Fournisseur (défaut)** | `logistic/freightCalculate` pour le pays du client | `logisticAging` du transporteur | automatique si le crédit couvre marchandise + transport |
-| **Express** | vos règles `shipping_zones` | `min/max_delivery_days` de la règle | toujours manuelle (transporteur tiers) |
+| **Fournisseur (défaut)** | `logistic/freightCalculate` pour le pays du client : nom réel du transporteur, prix, taxes annoncées | `logisticAging` du transporteur | automatique **si l'interrupteur est activé** et si le crédit couvre marchandise + transport |
+| **Express** | vos règles `shipping_zones`, **facturées au poids** : forfait + prix par kilo entamé | `min/max_delivery_days` de la règle | toujours manuelle (transporteur tiers) |
 
-`GET /api/shipping/options` (POST, panier courant) renvoie les deux listes avec leur prix en devise
-de base, le délai, et pour chaque transporteur fournisseur la mention « automatique » ou
-« à valider à la main » selon le solde CJ.
+`POST /api/shipping/options` (panier courant) renvoie les deux listes avec leur prix en devise de
+base, le délai, et pour chaque transporteur fournisseur la mention « automatique » ou « à valider
+à la main ». Les tarifs sont recalculés à chaque changement de pays et à chaque modification du
+panier.
+
+**L'express est facturé sur le poids réel du colis** (`lib/shipping/rates.ts`) :
+
+```
+poids = Σ (poids unitaire du produit × quantité du panier)      // le même produit ×2 pèse deux fois
+étapes = max(1, ceil(poids / billing_step_grams))               // 1000 g = par kilo entamé
+prix   = amount_minor + étapes × price_per_kg_minor             // amount_minor = forfait fixe
+```
+
+Le poids, le nombre d'étapes et le prix au kilo sont affichés au client sous le transporteur
+express ; la fiche produit annonce le prix d'une unité dans le tableau par destination. Les règles
+express listées sont celles des fournisseurs **manuels** (sans API de commande) : elles
+s'appliquent à tous les produits, quel que soit leur fournisseur ; une règle par pays gagne sur
+la règle « monde entier ».
+
+Les colonnes sont créées par la migration `20261219170000_shipping_per_kg_and_auto_orders.sql` :
+
+| Colonne | Rôle |
+| --- | --- |
+| `shipping_zones.amount_minor` | forfait fixe de la règle (devise de base) |
+| `shipping_zones.price_per_kg_minor` | prix par kilo entamé (`0` = tarif forfaitaire) |
+| `shipping_zones.billing_step_grams` | tranche de facturation (1000 = par kilo) |
+| `suppliers.auto_order_enabled` | interrupteur « passer les commandes automatiquement » |
+
+Le client **doit choisir** un mode (et un transporteur) avant de calculer le prix : sans choix
+explicite, le bouton « Préparer le devis » et le paiement restent bloqués.
+
+**Interrupteur d'automatisation** : *Réglages → Fournisseurs → Modifier → « Passer les commandes
+automatiquement »* (`suppliers.auto_order_enabled`, désactivé par défaut). Tant qu'il est éteint,
+le checkout annonce « Commande transmise à la main » et le webhook ne crée rien chez CJ.
 
 **Commande automatique** (`lib/suppliers/auto-order.ts`, déclenchée par le webhook Stripe après
-paiement) — quatre garde-fous :
+paiement) — cinq garde-fous :
 
 1. uniquement si le client a choisi un transporteur **du fournisseur** ;
-2. uniquement si l'API du fournisseur est configurée (`CJ_API_EMAIL`, `CJ_API_KEY`) ;
-3. uniquement si le **solde couvre** la marchandise + le transport ; sinon **aucune commande n'est
+2. uniquement si **l'interrupteur du fournisseur est activé** ; sinon tâche `manual_required`
+   (`automation_disabled`) et événement de commande ;
+3. uniquement si l'API du fournisseur est configurée (`CJ_API_EMAIL`, `CJ_API_KEY`) ;
+4. uniquement si le **solde couvre** la marchandise + le transport ; sinon **aucune commande n'est
    créée chez CJ** — une tâche `fulfillment_jobs` (`manual_required`) et un événement de commande
    expliquent le motif, à vous de la passer à la main ;
-4. jamais deux fois : une tâche déjà `placed` pour cette commande arrête le traitement.
+5. jamais deux fois : une tâche déjà `placed` pour cette commande arrête le traitement.
 
 ### Le client ne doit pas voir d'où vient le produit
 

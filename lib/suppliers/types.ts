@@ -7,6 +7,8 @@ export interface ImportedVariant {
   /** Supplier-side variant id (CJ `vid`); required to quote freight and place an order. */
   vid?: string | null;
   name: string;
+  /** Parsed supplier options (colour, size…) when the supplier names them explicitly. */
+  options?: Record<string, string>;
   priceMinor: number | null;
   stock: number | null;
 }

@@ -138,8 +138,11 @@ export async function cjVariantBySku(token: string, sku: string): Promise<CjVari
 
 export interface CjFreightOption {
   logisticName: string;
+  /** Freight price in USD, as quoted by the supplier. */
   price: number;
   aging: string;
+  /** Local taxes the carrier collects on delivery, when CJ announces them (USD). */
+  taxesFee: number | null;
 }
 
 /** Carrier options for a parcel, cheapest first. */
@@ -163,7 +166,8 @@ export async function cjFreightQuote(
     const logisticName = text(row, 'logisticName', 'logisticNameEn');
     const price = number(row, 'logisticPrice', 'totalPostageFee');
     if (!logisticName || price === null) continue;
-    options.push({ logisticName, price, aging: text(row, 'logisticAging', 'aging') });
+    const taxes = number(row, 'taxesFee', 'taxFee');
+    options.push({ logisticName, price, aging: text(row, 'logisticAging', 'aging'), taxesFee: taxes && taxes > 0 ? taxes : null });
   }
   return options.sort((a, b) => a.price - b.price);
 }

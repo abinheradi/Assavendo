@@ -3,6 +3,7 @@ import { createPublicClient, isSupabaseConfigured } from '../supabase/admin';
 import { createClient as createCookieClient } from '../supabase/server';
 import { getFxRate } from '../rates';
 import { pickZoneForCountry } from './regions';
+import { expressRateMinor, normalizeStepGrams, shippedWeightGrams } from '../shipping/rates';
 import { publicImageUrl } from '../media/public-image';
 import { currencyExponent } from '../money';
 import {
@@ -267,6 +268,8 @@ export interface PricedLine {
   currency: string;
   availableQuantity: number | null;
   physical: boolean;
+  /** Unit weight in grams (parcel weight = weight × quantity). */
+  weightGrams: number | null;
   supplierId: string | null;
   serviceRequiresBrief: boolean;
   issues: Issue[];
@@ -420,6 +423,7 @@ export async function priceCart(input: PricedCartInput): Promise<CartPricing> {
       currency: product.base_currency.toUpperCase(),
       availableQuantity: product.availableQuantity,
       physical: isPhysicalType(product.product_type),
+      weightGrams: product.weight_grams ?? null,
       supplierId: product.supplier_id,
       serviceRequiresBrief: isServiceType(product.product_type),
       issues: lineIssues,
@@ -540,7 +544,7 @@ export async function priceCart(input: PricedCartInput): Promise<CartPricing> {
       const [{ data: zones }, { data: suppliers }] = await Promise.all([
         sb
           .from('shipping_zones')
-          .select('id,supplier_id,name,country_codes,amount_minor,base_currency,min_delivery_days,max_delivery_days,free_shipping_threshold_minor')
+          .select('id,supplier_id,name,country_codes,amount_minor,price_per_kg_minor,billing_step_grams,base_currency,min_delivery_days,max_delivery_days,free_shipping_threshold_minor')
           .eq('active', true)
           .in('supplier_id', supplierIds.length ? supplierIds : ['00000000-0000-0000-0000-000000000000']),
         sb.from('suppliers').select('id,name,status').in('id', supplierIds.length ? supplierIds : ['00000000-0000-0000-0000-000000000000']),
@@ -553,6 +557,7 @@ export async function priceCart(input: PricedCartInput): Promise<CartPricing> {
            next to "ALL $9", and ALL only serves the destinations nobody priced. */
         const matches = pickZoneForCountry(((zones ?? []) as Array<{
           id: string; supplier_id: string; name: string; country_codes: string[]; amount_minor: number | string;
+          price_per_kg_minor: number | string | null; billing_step_grams: number | string | null;
           base_currency: string; min_delivery_days: number; max_delivery_days: number; free_shipping_threshold_minor: number | string | null;
         }>).filter((z) => z.supplier_id === supplierId), countryCode);
         if (matches.length !== 1) {
@@ -577,7 +582,18 @@ export async function priceCart(input: PricedCartInput): Promise<CartPricing> {
           continue;
         }
         const zone = matches[0];
-        const zoneAmount = Number(zone.amount_minor);
+        /* Express rules are billed on the real parcel weight: every line counts its quantity. */
+        const weight = shippedWeightGrams(
+          linesForSupplier.map((line) => ({ weightGrams: line.weightGrams, quantity: line.quantity })),
+        );
+        const zoneAmount = expressRateMinor(
+          {
+            baseMinor: Number(zone.amount_minor),
+            pricePerKgMinor: Number(zone.price_per_kg_minor ?? 0),
+            stepGrams: normalizeStepGrams(zone.billing_step_grams),
+          },
+          weight.grams,
+        );
         const threshold = zone.free_shipping_threshold_minor === null ? null : Number(zone.free_shipping_threshold_minor);
         const freeShipping = threshold !== null && supplierSubtotal >= threshold;
         const zoneShipping = freeShipping ? 0 : zoneAmount;
@@ -792,6 +808,8 @@ export interface StoreShippingZone {
   name: string;
   country_codes: string[] | null;
   amount_minor: number;
+  price_per_kg_minor: number;
+  billing_step_grams: number;
   base_currency: string;
   min_delivery_days: number | null;
   max_delivery_days: number | null;
@@ -809,13 +827,15 @@ async function loadShippingZones(): Promise<StoreShippingZone[]> {
     const sb = createPublicClient();
     const { data, error } = await sb
       .from('shipping_zones')
-      .select('id,supplier_id,name,country_codes,amount_minor,base_currency,min_delivery_days,max_delivery_days,free_shipping_threshold_minor')
+      .select('id,supplier_id,name,country_codes,amount_minor,price_per_kg_minor,billing_step_grams,base_currency,min_delivery_days,max_delivery_days,free_shipping_threshold_minor')
       .eq('active', true)
       .order('amount_minor');
     if (error || !data) return [];
     return (data as unknown as StoreShippingZone[]).map((zone) => ({
       ...zone,
       amount_minor: Number(zone.amount_minor),
+      price_per_kg_minor: Number(zone.price_per_kg_minor ?? 0),
+      billing_step_grams: normalizeStepGrams(zone.billing_step_grams),
       min_delivery_days: zone.min_delivery_days === null ? null : Number(zone.min_delivery_days),
       max_delivery_days: zone.max_delivery_days === null ? null : Number(zone.max_delivery_days),
       free_shipping_threshold_minor: zone.free_shipping_threshold_minor === null ? null : Number(zone.free_shipping_threshold_minor),

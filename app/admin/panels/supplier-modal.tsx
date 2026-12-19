@@ -2,7 +2,7 @@
 
 import { Save } from 'lucide-react';
 import type { AdminLang } from '../i18n';
-import { Btn, Modal } from '../ui';
+import { Btn, Modal, Switch } from '../ui';
 
 export interface SupplierForm {
   id: string;
@@ -25,6 +25,8 @@ export interface SupplierForm {
   warehouse_country: string;
   handling_days: string;
   sync_enabled: boolean;
+  /** Paid supplier orders are placed by the API without a human. */
+  auto_order_enabled: boolean;
   sync_interval_minutes: string;
   payment_terms: string;
   returns_policy: string;
@@ -56,6 +58,7 @@ export function blankSupplier(): SupplierForm {
     warehouse_country: '',
     handling_days: '',
     sync_enabled: false,
+    auto_order_enabled: false,
     sync_interval_minutes: '',
     payment_terms: '',
     returns_policy: '',
@@ -134,6 +137,7 @@ export function supplierToForm(row: Record<string, unknown>): SupplierForm {
     warehouse_country: text(row.warehouse_country),
     handling_days: text(row.handling_days),
     sync_enabled: row.sync_enabled === true,
+    auto_order_enabled: row.auto_order_enabled === true,
     sync_interval_minutes: text(row.sync_interval_minutes),
     payment_terms: text(row.payment_terms),
     returns_policy: text(row.returns_policy),
@@ -293,6 +297,23 @@ export function SupplierModal({
               <label htmlFor="sm-handling">{fr ? 'Préparation (jours)' : 'Handling time (days)'}</label>
               <input id="sm-handling" className="input" type="number" min="0" max="60" step="1" value={form.handling_days} onChange={(e) => set({ handling_days: e.target.value })} />
             </div>
+          </div>
+          <div className="field">
+            <Switch
+              checked={form.auto_order_enabled}
+              onChange={(value) => set({ auto_order_enabled: value })}
+              ariaLabel={fr ? 'Automatiser les commandes fournisseur' : 'Automate supplier orders'}
+              label={
+                <span>
+                  <strong>{fr ? 'Passer les commandes automatiquement' : 'Place supplier orders automatically'}</strong>
+                  <span className="hint" style={{ display: 'block' }}>
+                    {fr
+                      ? 'Une commande payée avec l’option « transporteur fournisseur » est transmise et payée chez le fournisseur sans intervention. Nécessite l’API configurée et un crédit suffisant ; les expéditions express restent manuelles.'
+                      : 'A paid order using the “supplier carrier” option is created and paid at the supplier without a human. Requires a configured API and enough credit; express shipments stay manual.'}
+                  </span>
+                </span>
+              }
+            />
           </div>
           <div className="adm-form-grid">
             <div className="field">

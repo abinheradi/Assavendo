@@ -1,8 +1,8 @@
 import { createPublicClient } from '../supabase/admin';
 import { getFxRate } from '../rates';
-import { getShippingZones } from '../commerce/store';
-import { pickZoneForCountry } from '../commerce/regions';
 import { cjFreightQuote, cjGetBalance, cjOrderingMissingEnv, cjToken } from '../suppliers/cj-orders';
+import { expressRateMinor, normalizeStepGrams, shippedWeightGrams } from './rates';
+import { expressZonesForCountry } from './express';
 
 /**
  * The two ways a parcel can leave the warehouse.
@@ -29,6 +29,13 @@ export interface ShipmentCarrier {
   auto: boolean;
   /** Set when the carrier is bookable but the account cannot pay for it right now. */
   note: string | null;
+  /** Supplier carriers: the local taxes CJ announces on delivery, in base currency minor units. */
+  taxesMinor?: number | null;
+  /** Express rules: the parcel weight the rate was computed on, and its price per started step. */
+  weightGrams?: number | null;
+  baseMinor?: number;
+  perKgMinor?: number;
+  stepGrams?: number;
 }
 
 export interface ShipmentOptions {
@@ -36,7 +43,10 @@ export interface ShipmentOptions {
   method: 'supplier' | 'express';
   supplier: {
     available: boolean;
+    /** The supplier order can be placed without a human (API configured *and* switch on). */
     automated: boolean;
+    /** The operator switched automatic ordering on for this supplier. */
+    autoEnabled: boolean;
     balance: number | null;
     currency: string;
     carriers: ShipmentCarrier[];
@@ -59,6 +69,7 @@ interface PreparedLine {
   vid: string | null;
   sku: string | null;
   quantity: number;
+  weightGrams: number | null;
 }
 
 /** « 7-12 » / « 7~12 » / « 7-12 days » → [7, 12] */
@@ -79,6 +90,22 @@ function vidForSku(metadata: Record<string, unknown>, sku: string | null): strin
   }
   if (variants.length === 1 && String(variants[0].vid ?? '').trim()) return String(variants[0].vid).trim();
   return null;
+}
+
+/**
+ * What the supplier row says about automation: its warehouse country and whether the operator
+ * enabled automatic ordering. Both are needed before a paid order may be sent to the supplier.
+ */
+async function supplierFacts(supplierId: string | null): Promise<{ warehouseCountry: string | null; autoOrderEnabled: boolean }> {
+  if (!supplierId) return { warehouseCountry: null, autoOrderEnabled: false };
+  const sb = createPublicClient();
+  const { data } = await sb.from('suppliers').select('warehouse_country,auto_order_enabled').eq('id', supplierId).maybeSingle();
+  const row = (data ?? {}) as { warehouse_country?: string | null; auto_order_enabled?: boolean | null };
+  const country = String(row.warehouse_country ?? '').trim().toUpperCase();
+  return {
+    warehouseCountry: /^[A-Z]{2}$/.test(country) ? country : null,
+    autoOrderEnabled: row.auto_order_enabled === true,
+  };
 }
 
 /** Where the supplier ships from: its own warehouse, else the product's first origin. */
@@ -106,7 +133,7 @@ async function prepareLines(lines: ShipmentLine[]): Promise<PreparedLine[]> {
   const ids = Array.from(new Set(lines.map((line) => line.productId).filter(Boolean)));
   if (!ids.length) return [];
   const sb = createPublicClient();
-  const { data } = await sb.from('products').select('id,metadata,sku').in('id', ids);
+  const { data } = await sb.from('products').select('id,metadata,sku,weight_grams').in('id', ids);
   const rows = new Map<string, Record<string, unknown>>(
     ((data ?? []) as Array<Record<string, unknown>>).map((row) => [String(row.id), row]),
   );
@@ -114,7 +141,13 @@ async function prepareLines(lines: ShipmentLine[]): Promise<PreparedLine[]> {
     const row = rows.get(line.productId);
     const metadata = (row?.metadata ?? {}) as Record<string, unknown>;
     const sku = line.sku ?? (row?.sku ? String(row.sku) : null);
-    return { vid: vidForSku(metadata, sku), sku, quantity: Math.max(1, Math.trunc(line.quantity)) };
+    const weight = Number(row?.weight_grams);
+    return {
+      vid: vidForSku(metadata, sku),
+      sku,
+      quantity: Math.max(1, Math.trunc(line.quantity)),
+      weightGrams: Number.isFinite(weight) && weight > 0 ? weight : null,
+    };
   });
 }
 
@@ -138,6 +171,7 @@ export async function quoteShipments(input: {
     supplier: {
       available: false,
       automated: false,
+      autoEnabled: false,
       balance: null,
       currency: 'USD',
       carriers: [],
@@ -146,20 +180,37 @@ export async function quoteShipments(input: {
     express: { available: false, carriers: [], reason: null },
   };
 
-  /* Express = the shop's own rules (shipping_zones), exactly as before. */
+  /* Cart lines carry the variant id CJ needs and the real unit weight the express rules bill. */
+  const prepared = await prepareLines(input.lines);
+  const weight = shippedWeightGrams(prepared.map((line) => ({ weightGrams: line.weightGrams, quantity: line.quantity })));
+
+  /* Express = the shop's own rules (shipping_zones): fixed fee + price per started kg of parcel. */
   if (input.country) {
-    const zones = (await getShippingZones()).filter((zone) => !input.supplierId || zone.supplier_id === input.supplierId);
-    const matches = pickZoneForCountry(zones, input.country);
+    /* Express carriers are the shop's own manual services, listed for this destination. */
+    const matches = await expressZonesForCountry(input.country);
     for (const zone of matches) {
+      const stepGrams = normalizeStepGrams(zone.billing_step_grams);
+      const perKgMinor = Number(zone.price_per_kg_minor ?? 0);
+      const baseMinor = Number(zone.amount_minor);
+      const priceMinor = expressRateMinor({ baseMinor, pricePerKgMinor: perKgMinor, stepGrams }, weight.grams);
       options.express.carriers.push({
         name: zone.name,
-        priceMinor: Number(zone.amount_minor),
+        priceMinor,
         currency: (zone.base_currency || input.baseCurrency).toUpperCase(),
         minDays: zone.min_delivery_days,
         maxDays: zone.max_delivery_days,
         aging: null,
         auto: false,
-        note: fr ? 'Expédition manuelle (transporteur tiers)' : 'Manual shipping (third-party carrier)',
+        weightGrams: weight.grams,
+        baseMinor,
+        perKgMinor,
+        stepGrams,
+        note:
+          perKgMinor > 0
+            ? fr
+              ? `Tarif au poids : ${Math.max(1, Math.ceil(weight.grams / stepGrams))} × ${(perKgMinor / 100).toFixed(2)} ${(zone.base_currency || input.baseCurrency).toUpperCase()}${weight.unknownLines ? ' (poids partiel)' : ''}`
+              : `Weight rate: ${Math.max(1, Math.ceil(weight.grams / stepGrams))} × ${(perKgMinor / 100).toFixed(2)} ${(zone.base_currency || input.baseCurrency).toUpperCase()}${weight.unknownLines ? ' (partial weight)' : ''}`
+            : fr ? 'Expédition manuelle (transporteur tiers)' : 'Manual shipping (third-party carrier)',
       });
     }
     options.express.available = options.express.carriers.length > 0;
@@ -170,6 +221,8 @@ export async function quoteShipments(input: {
     }
   }
 
+  const facts = await supplierFacts(input.supplierId);
+  options.supplier.autoEnabled = facts.autoOrderEnabled;
   const missingEnv = cjOrderingMissingEnv();
   const automatedAccount = missingEnv.length === 0;
   if (!automatedAccount) {
@@ -180,7 +233,6 @@ export async function quoteShipments(input: {
   }
   if (!input.country) return options;
 
-  const prepared = await prepareLines(input.lines);
   const quotable = prepared.filter((line) => line.vid);
   if (!quotable.length) {
     options.supplier.reason = fr
@@ -202,7 +254,8 @@ export async function quoteShipments(input: {
 
   try {
     const token = await cjToken();
-    const fromCountry = await shippingOrigin(input.supplierId, input.lines.map((line) => line.productId));
+    const fromCountry = facts.warehouseCountry
+      ?? (await shippingOrigin(input.supplierId, input.lines.map((line) => line.productId)));
     const freight = await cjFreightQuote(token, {
       fromCountry,
       toCountry: input.country,
@@ -215,7 +268,8 @@ export async function quoteShipments(input: {
       balance = null;
     }
     options.supplier.balance = balance;
-    options.supplier.automated = true;
+    /* The rates are live, but orders only flow by themselves when the operator said so. */
+    options.supplier.automated = facts.autoOrderEnabled;
     for (const option of freight) {
       const priceMinor = Math.round(option.price * toBase * 100);
       const { minDays, maxDays } = parseAging(option.aging);
@@ -226,14 +280,17 @@ export async function quoteShipments(input: {
         minDays,
         maxDays,
         aging: option.aging || null,
+        taxesMinor: option.taxesFee ? Math.round(option.taxesFee * toBase * 100) : null,
         /* Bookable automatically only when the balance clearly covers the shipping alone. */
-        auto: balance === null ? false : balance >= option.price,
+        auto: facts.autoOrderEnabled && balance !== null && balance >= option.price,
         note:
-          balance === null
-            ? fr ? 'Crédit fournisseur inconnu : commande à valider à la main.' : 'Supplier credit unknown: order confirmed manually.'
-            : balance >= option.price
-              ? fr ? 'Commande passée automatiquement chez le fournisseur' : 'Placed automatically with the supplier'
-              : fr ? 'Crédit insuffisant : commande à valider à la main' : 'Insufficient credit: order confirmed manually',
+          !facts.autoOrderEnabled
+            ? fr ? 'Automatisation désactivée : la commande fournisseur sera préparée à la main.' : 'Automation off: the supplier order is prepared manually.'
+            : balance === null
+              ? fr ? 'Crédit fournisseur inconnu : commande à valider à la main.' : 'Supplier credit unknown: order confirmed manually.'
+              : balance >= option.price
+                ? fr ? 'Commande passée automatiquement chez le fournisseur' : 'Placed automatically with the supplier'
+                : fr ? 'Crédit insuffisant : commande à valider à la main' : 'Insufficient credit: order confirmed manually',
       });
     }
     options.supplier.available = options.supplier.carriers.length > 0;

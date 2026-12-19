@@ -127,11 +127,26 @@ export async function autoPlaceSupplierOrder(orderId: string): Promise<AutoOrder
     await recordJob({ orderId, supplierId: null, status: 'manual_required', error: 'Aucun fournisseur sur ces articles.' });
     return { ...fallback, status: 'manual_required', reason: 'no_supplier' };
   }
-  const { data: supplierRow } = await sb.from('suppliers').select('id,adapter,status,warehouse_country').eq('id', supplierId).maybeSingle();
+  const { data: supplierRow } = await sb.from('suppliers').select('id,adapter,status,warehouse_country,auto_order_enabled').eq('id', supplierId).maybeSingle();
   const supplier = asRecord(supplierRow);
   if (!supplier || text(supplier.adapter) !== 'cj') {
     await recordJob({ orderId, supplierId, status: 'manual_required', error: 'Ce fournisseur n’expose pas d’API de commande.' });
     return { ...fallback, status: 'manual_required', reason: 'supplier_not_automatable' };
+  }
+
+  /* The operator's switch wins over everything: off means the order is prepared by hand. */
+  if (supplier.auto_order_enabled !== true) {
+    await recordJob({
+      orderId,
+      supplierId,
+      status: 'manual_required',
+      error: 'Automatisation désactivée pour ce fournisseur : commande à passer à la main.',
+    });
+    await logEvent(orderId, 'Automatisation désactivée : commande fournisseur à préparer à la main.', {
+      supplier_id: supplierId,
+      reason: 'automation_disabled',
+    });
+    return { ...fallback, status: 'manual_required', reason: 'automation_disabled' };
   }
 
   const address = (asRecord(order.shipping_address) ?? {}) as Record<string, unknown>;
