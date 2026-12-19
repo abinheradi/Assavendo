@@ -1,3 +1,5 @@
+import { encodeRef } from './ref';
+
 /**
  * Serving supplier pictures without telling the buyer where they come from.
  *
@@ -32,7 +34,7 @@ export function publicImageUrl(url: string | null | undefined): string | undefin
   if (!url) return undefined;
   if (!/^https?:\/\//i.test(url)) return url;
   if (!isSupplierImageUrl(url)) return url;
-  return `/api/media/image?src=${encodeURIComponent(url)}`;
+  return `/api/media/image?id=${encodeRef(url)}`;
 }
 
 /** Absolute URL for `og:image` and JSON-LD, where a relative path is not allowed. */
