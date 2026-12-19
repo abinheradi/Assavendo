@@ -7,6 +7,7 @@ import { collapseRepeatedParagraphs } from '../../lib/text';
 import { PRODUCT_TYPE_LABELS, createTranslator, isNeutralUnit, issueMessage, unitLabel } from '../../lib/i18n';
 import { formatMinor, formatQuantity } from '../../lib/format';
 import type { CatalogCard } from './shell';
+import { countryName } from '../../lib/commerce/regions';
 
 /** Pure client-side preview of tier pricing. The authoritative amount is always recomputed server-side. */
 function previewTier(base: number, tiers: CatalogCard['tiers'], qty: number, mode: string) {
@@ -129,6 +130,31 @@ export function ProductPurchase({ product, locale }: { product: CatalogCard; loc
           <span className="badge badge-info">{locale === 'fr' ? 'Précommande possible' : 'Backorder available'}</span>
         ) : null}
       </div>
+
+      {/* Shipping facts at a glance: weight and size decide the carrier price, the origin and the
+          handling time decide the delay the buyer is promised. */}
+      {(product.weightGrams || product.dimensions || product.originCountry || product.warrantyMonths || product.processingDays) && (
+        <ul className="detail-facts">
+          {product.originCountry && (
+            <li><b>{locale === 'fr' ? 'Expédié depuis' : 'Ships from'}</b><span>{countryName(product.originCountry, locale)}</span></li>
+          )}
+          {product.weightGrams ? (
+            <li><b>{locale === 'fr' ? 'Poids' : 'Weight'}</b><span>{product.weightGrams >= 1000 ? `${(product.weightGrams / 1000).toFixed(2)} kg` : `${product.weightGrams} g`}</span></li>
+          ) : null}
+          {product.dimensions?.lengthMm && product.dimensions?.widthMm && product.dimensions?.heightMm ? (
+            <li>
+              <b>{locale === 'fr' ? 'Dimensions' : 'Size'}</b>
+              <span>{`${product.dimensions.lengthMm}×${product.dimensions.widthMm}×${product.dimensions.heightMm} mm`}</span>
+            </li>
+          ) : null}
+          {product.processingDays ? (
+            <li><b>{locale === 'fr' ? 'Préparation' : 'Handling'}</b><span>{locale === 'fr' ? `${product.processingDays} j` : `${product.processingDays} d`}</span></li>
+          ) : null}
+          {product.warrantyMonths ? (
+            <li><b>{locale === 'fr' ? 'Garantie' : 'Warranty'}</b><span>{locale === 'fr' ? `${product.warrantyMonths} mois` : `${product.warrantyMonths} mo`}</span></li>
+          ) : null}
+        </ul>
+      )}
 
       <h1 className="detail-title">{product.title}</h1>
       {product.shortDescription && <p className="lede" style={{ fontSize: '1rem' }}>{product.shortDescription}</p>}

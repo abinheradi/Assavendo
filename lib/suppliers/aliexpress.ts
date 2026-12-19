@@ -1,5 +1,6 @@
 import { createHash } from 'crypto';
 import { cleanImage, dedupeImages, dedupeLabels, extractVideos, SupplierImportError, toMinor, type ImportedProduct, type ImportedVariant } from './types';
+import { measurementsFromSpecs, parseDeliveryCycle, parseWarrantyMonths, parseDimensionsMm, parseWeightGrams, weightFromBareNumber } from './measurements';
 
 /**
  * AliExpress Open Platform (TOP) adapter.
@@ -193,6 +194,23 @@ export async function importFromAliexpress(url: string, timeoutMs = 20_000): Pro
   const minDays = Number(pickString(logistics, ['delivery_time_min', 'shipping_time_min']));
   const maxDays = Number(pickString(logistics, ['delivery_time_max', 'shipping_time_max']));
 
+  /* Logistics facts: the DS payload exposes a package DTO whose unit is undocumented, plus the
+     supplier's own specification rows (« Weight: 200g », « Package Size: 15*14cm »). The rows win
+     because they carry their unit. */
+  const packageInfo = asRecord(result.ae_package_info_dto) ?? asRecord(baseInfo.ae_package_info_dto) ?? asRecord(result.package_info_dto) ?? {};
+  const specsMeasurements = measurementsFromSpecs(specs, { assumeCm: true });
+  const packageDims = parseDimensionsMm(
+    [pickString(packageInfo, ['package_length', 'length']), pickString(packageInfo, ['package_width', 'width']), pickString(packageInfo, ['package_height', 'height'])].join('x'),
+    true,
+  );
+  const packageWeight = parseWeightGrams(pickString(packageInfo, ['gross_weight', 'package_weight', 'weight']))
+    ?? weightFromBareNumber(pickString(packageInfo, ['gross_weight', 'package_weight', 'weight']))
+    ?? weightFromBareNumber(pickString(baseInfo, ['product_weight', 'gross_weight', 'weight']));
+  const descriptionText = pickString(baseInfo, ['detail', 'description']);
+  const warranty = parseWarrantyMonths(descriptionText) ?? parseWarrantyMonths(specs.map((row) => `${row.label} ${row.value}`).join(' '));
+  const deliveryCycle = parseDeliveryCycle(pickString(baseInfo, ['delivery_time', 'processing_time', 'delivery_cycle']))
+    ?? (Number.isFinite(minDays) && minDays > 0 ? { min: Math.round(minDays), max: Math.round(Number.isFinite(maxDays) && maxDays > 0 ? maxDays : minDays) } : null);
+
   return {
     provider: 'aliexpress',
     providerLabel: 'AliExpress',
@@ -211,5 +229,22 @@ export async function importFromAliexpress(url: string, timeoutMs = 20_000): Pro
     shippingDays: Number.isFinite(minDays) && Number.isFinite(maxDays) && maxDays > 0 ? { min: Math.max(1, minDays), max: Math.max(minDays, maxDays) } : null,
     stock,
     fetchedAt: new Date().toISOString(),
+    weightGrams: specsMeasurements.weightGrams ?? packageWeight,
+    lengthMm: specsMeasurements.lengthMm ?? packageDims.lengthMm,
+    widthMm: specsMeasurements.widthMm ?? packageDims.widthMm,
+    heightMm: specsMeasurements.heightMm ?? packageDims.heightMm,
+    /* AliExpress DS does not state the warehouse country; China is the only honest default. */
+    originCountry: pickString(logistics, ['ship_from_country', 'country_code', 'ship_country']).toUpperCase() || 'CN',
+    shippingOrigins: [],
+    hsCode: pickString(baseInfo, ['hs_code', 'entry_code']) || null,
+    supplierSku: pickString(baseInfo, ['product_sku', 'sku']) || productId,
+    supplierName: pickString(result.ae_store_info as Record<string, unknown> ?? {}, ['store_name', 'company_name']) || null,
+    customsName: pickString(baseInfo, ['customs_name', 'product_title_en']) || null,
+    material: pickString(baseInfo, ['material', 'material_name']) || null,
+    packing: pickString(packageInfo, ['package_type', 'packing']) || null,
+    logistics: pickString(baseInfo, ['product_property', 'logistics_property']).split(/[,;]/).map((part) => part.trim()).filter(Boolean).slice(0, 6),
+    warrantyMonths: warranty,
+    processingDays: deliveryCycle ? deliveryCycle.min : null,
+    categoryPath: pickString(baseInfo, ['category_path', 'category_name']) || null,
   };
 }

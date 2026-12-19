@@ -57,23 +57,23 @@ export async function importSupplierProduct(rawUrl: string): Promise<ImportedPro
   return supplier === 'aliexpress' ? importFromAliexpress(url) : importFromCj(url);
 }
 
-/** Turns the imported record into the notes block appended to a product description. */
+/**
+ * Turns the imported record into the notes block appended to a product description.
+ *
+ * The supplier's own name and page used to be written here, which invited the buyer to purchase
+ * the item cheaper at the source. The record is still traceable: the link and the import date
+ * live in `products.metadata` and in the admin product screen, never in the public description.
+ */
 export function specsToText(product: ImportedProduct, fr: boolean): string {
   const lines: string[] = [];
   if (product.specs.length) {
-    lines.push(fr ? 'Caractéristiques (fiche fournisseur) :' : 'Specifications (supplier sheet):');
+    lines.push(fr ? 'Caractéristiques :' : 'Specifications:');
     for (const spec of product.specs) lines.push(`• ${spec.label} : ${spec.value}`);
   }
-  if (product.variants.length) {
+  if (product.variants.length > 1) {
     lines.push('');
     lines.push(fr ? 'Variantes disponibles :' : 'Available variants:');
-    for (const variant of product.variants.slice(0, 20)) lines.push(`• ${variant.name}${variant.sku ? ` (${variant.sku})` : ''}`);
+    for (const variant of product.variants.slice(0, 20)) lines.push(`• ${variant.name}`);
   }
-  lines.push('');
-  lines.push(
-    fr
-      ? `Source vérifiée : ${product.providerLabel} · ${product.sourceUrl} (importée le ${new Date(product.fetchedAt).toLocaleString('fr-FR')}).`
-      : `Verified source: ${product.providerLabel} · ${product.sourceUrl} (imported ${new Date(product.fetchedAt).toLocaleString('en-GB')}).`,
-  );
   return lines.join('\n');
 }

@@ -74,6 +74,14 @@ export interface ProductRow {
   unpublish_at: string | null;
   /** Category attributes and supplier parameters, key → value. */
   specs?: Record<string, unknown> | null;
+  /** Supplier shipping facts: written at import, shown on the product page. */
+  length_mm?: number | null;
+  width_mm?: number | null;
+  height_mm?: number | null;
+  origin_country?: string | null;
+  warranty_months?: number | null;
+  processing_days?: number | null;
+  hs_code?: string | null;
   metadata: Record<string, unknown>;
   created_at: string;
   updated_at: string;

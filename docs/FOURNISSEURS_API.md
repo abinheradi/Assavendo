@@ -75,6 +75,42 @@ Le produit est créé en **Brouillon**, `visible = false`, sans prix de vente ca
 vérifiez le prix (le coût fournisseur est conservé dans `metadata.supplier_*`), la marge,
 la catégorie et le fournisseur d'expédition, puis publiez-le depuis **Produits**.
 
+### Ce que l'import écrit désormais sur la fiche produit
+
+| Colonne | Source fournisseur |
+| --- | --- |
+| `weight_grams` | CJ `productWeight` / `variantWeight` (g) ; AliExpress `gross_weight` ou bloc « Weight » de la fiche |
+| `length_mm` `width_mm` `height_mm` | CJ `variantLength/Width/Height` (mm) ; sinon « Package Size: 167*77*66(mm) » de la fiche |
+| `origin_country` | pays des entrepôts CJ (`variants[].inventories[].countryCode`) |
+| `hs_code` | CJ `entryCode` |
+| `supplier_sku` / `supplier_url` | `productSku` / lien de la fiche (jamais affichés en boutique) |
+| `processing_days` | `deliveryCycle` CJ (« 3-5 » → 3) ou délai AliExpress |
+| `warranty_months` | uniquement si la fiche fournisseur l'écrit (« Warranty: 12 months ») |
+| `specs` | lignes de la fiche fournisseur (« Material », « Package Size »…), publiées en **Fiche technique** |
+| `metadata.supplier_shipping_origins` | tous les entrepôts capables d'expédier (liste de pays) |
+| `metadata.supplier_logistics` | classe logistique (COMMON, BATTERY…) utile au transporteur |
+| `metadata.supplier_material`, `supplier_packing`, `supplier_customs_name` | matière, emballage, nom douanier |
+
+Les **variantes** du fournisseur sont créées comme vraies variantes du produit (SKU, nom, `vid`
+dans `attributes.supplier_vid`) : la fiche offre alors les couleurs/tailles réellement stockées,
+et la commande fournisseur retrouve chaque option. Les variantes existantes ne sont jamais
+modifiées, et leur prix reste hérité du produit tant qu'aucun prix spécifique n'est saisi.
+
+### Livraison : une règle par fournisseur
+
+Le checkout refuse une ligne physique dont le fournisseur n'a **aucune** règle de livraison
+active. Un import crée donc automatiquement une règle pour le fournisseur concerné en recopiant
+la règle « monde entier » existante (aucun tarif inventé), et le signale dans le message de
+confirmation. La fiche produit affiche ensuite les **délais et frais par destination** réels.
+
+### Rien du fournisseur ne doit être lisible par le client
+
+Le bloc « Source vérifiée : CJ Dropshipping · https://… » qui terminait chaque description a été
+supprimé : il invitait l'acheteur à commander moins cher à la source. Sont également retirés des
+textes publics les liens vers `cjdropshipping`/`aliexpress`, les noms de ces plateformes et les
+SKU fournisseur (`CJYD373829907GT`). La traçabilité reste dans `products.metadata`
+(`supplier_source_url`, `supplier_imported_at`) et dans la fiche admin.
+
 ## 5. Commandes fournisseur : automatique *ou* manuel
 
 La fiche commande de l'admin (**Commandes → ouvrir une commande**) affiche désormais

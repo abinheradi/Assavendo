@@ -5,7 +5,7 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 const CJ_REFERER = 'https://developers.cjdropshipping.com';
-const PASSTHROUGH = ['content-type', 'content-length', 'accept-ranges', 'content-range', 'etag', 'last-modified'];
+const PASSTHROUGH = ['content-type', 'accept-ranges', 'content-range', 'etag', 'last-modified'];
 
 /**
  * Streams a supplier-hosted video to the storefront.
@@ -34,16 +34,22 @@ export async function GET(request: NextRequest) {
   };
   if (range) headers.Range = range;
 
+  /* The timeout only covers the handshake. A total timeout used to abort the body of a long
+     download halfway, which is what a half-played / cropped clip in the shop looked like. */
+  const controller = new AbortController();
+  const handshake = setTimeout(() => controller.abort(), 15_000);
   let upstream: Response;
   try {
     upstream = await fetch(target.toString(), {
       headers,
       redirect: 'follow',
       cache: 'no-store',
-      signal: AbortSignal.timeout(25_000),
+      signal: controller.signal,
     });
   } catch {
     return new Response('Video source unreachable.', { status: 502 });
+  } finally {
+    clearTimeout(handshake);
   }
 
   if (!upstream.ok && upstream.status !== 206) {
@@ -56,6 +62,10 @@ export async function GET(request: NextRequest) {
     if (value) out.set(key, value);
   }
   if (!out.has('content-type')) out.set('content-type', 'video/mp4');
+  /* `fetch` decompresses the body but keeps the compressed length: forwarding it would truncate
+     the stream, so the accurate length is only passed when no encoding was in play. */
+  const length = upstream.headers.get('content-length');
+  if (length && !upstream.headers.has('content-encoding')) out.set('content-length', length);
   out.set('cache-control', 'public, max-age=3600');
 
   return new Response(upstream.body, { status: upstream.status, headers: out });
