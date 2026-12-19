@@ -1,0 +1,259 @@
+import { createPublicClient } from '../supabase/admin';
+import { getFxRate } from '../rates';
+import { getShippingZones } from '../commerce/store';
+import { pickZoneForCountry } from '../commerce/regions';
+import { cjFreightQuote, cjGetBalance, cjOrderingMissingEnv, cjToken } from '../suppliers/cj-orders';
+
+/**
+ * The two ways a parcel can leave the warehouse.
+ *
+ *  - `supplier` — the supplier's own carriers, quoted live for the destination with their real
+ *    rates and transit times. When the supplier exposes an order API (and the account has the
+ *    credit), the order is placed automatically once the customer has paid.
+ *  - `express` — the carriers the shop adds itself in Réglages → Livraison. They are third-party
+ *    services, so those orders stay manual.
+ *
+ * Prices always leave this module in the **store base currency** (minor units): the supplier
+ * quotes in USD, the shop may sell in anything.
+ */
+
+export interface ShipmentCarrier {
+  /** Carrier name for the supplier API, or the shipping-zone name for express. */
+  name: string;
+  priceMinor: number;
+  currency: string;
+  minDays: number | null;
+  maxDays: number | null;
+  aging: string | null;
+  /** True when this carrier can be booked without a human. */
+  auto: boolean;
+  /** Set when the carrier is bookable but the account cannot pay for it right now. */
+  note: string | null;
+}
+
+export interface ShipmentOptions {
+  country: string | null;
+  method: 'supplier' | 'express';
+  supplier: {
+    available: boolean;
+    automated: boolean;
+    balance: number | null;
+    currency: string;
+    carriers: ShipmentCarrier[];
+    reason: string | null;
+  };
+  express: {
+    available: boolean;
+    carriers: ShipmentCarrier[];
+    reason: string | null;
+  };
+}
+
+export interface ShipmentLine {
+  productId: string;
+  sku: string | null;
+  quantity: number;
+}
+
+interface PreparedLine {
+  vid: string | null;
+  sku: string | null;
+  quantity: number;
+}
+
+/** « 7-12 » / « 7~12 » / « 7-12 days » → [7, 12] */
+export function parseAging(aging: string | null | undefined): { minDays: number | null; maxDays: number | null } {
+  const match = String(aging ?? '').match(/(\d{1,2})\s*[-~à]\s*(\d{1,2})/);
+  if (match) return { minDays: Number(match[1]), maxDays: Number(match[2]) };
+  const single = String(aging ?? '').match(/(\d{1,2})/);
+  return single ? { minDays: Number(single[1]), maxDays: Number(single[1]) } : { minDays: null, maxDays: null };
+}
+
+/** The supplier variant id (vid) CJ needs for a freight quote, read from the imported product. */
+function vidForSku(metadata: Record<string, unknown>, sku: string | null): string | null {
+  const variants = Array.isArray(metadata.supplier_variants) ? (metadata.supplier_variants as Array<Record<string, unknown>>) : [];
+  if (!variants.length) return null;
+  if (sku) {
+    const exact = variants.find((entry) => String(entry.sku ?? '').trim() === sku.trim());
+    if (exact && String(exact.vid ?? '').trim()) return String(exact.vid).trim();
+  }
+  if (variants.length === 1 && String(variants[0].vid ?? '').trim()) return String(variants[0].vid).trim();
+  return null;
+}
+
+/** Where the supplier ships from: its own warehouse, else the product's first origin. */
+async function shippingOrigin(supplierId: string | null, productIds: string[]): Promise<string> {
+  const sb = createPublicClient();
+  if (supplierId) {
+    const { data } = await sb.from('suppliers').select('warehouse_country').eq('id', supplierId).maybeSingle();
+    const country = String((data as { warehouse_country?: string } | null)?.warehouse_country ?? '').trim().toUpperCase();
+    if (/^[A-Z]{2}$/.test(country)) return country;
+  }
+  if (productIds.length) {
+    const { data } = await sb.from('products').select('metadata').in('id', productIds.slice(0, 10));
+    for (const row of (data ?? []) as Array<{ metadata?: Record<string, unknown> }>) {
+      const origins = row.metadata?.supplier_shipping_origins;
+      if (Array.isArray(origins)) {
+        const first = origins.find((code) => typeof code === 'string' && /^[A-Z]{2}$/.test(code));
+        if (first) return String(first);
+      }
+    }
+  }
+  return 'CN';
+}
+
+async function prepareLines(lines: ShipmentLine[]): Promise<PreparedLine[]> {
+  const ids = Array.from(new Set(lines.map((line) => line.productId).filter(Boolean)));
+  if (!ids.length) return [];
+  const sb = createPublicClient();
+  const { data } = await sb.from('products').select('id,metadata,sku').in('id', ids);
+  const rows = new Map<string, Record<string, unknown>>(
+    ((data ?? []) as Array<Record<string, unknown>>).map((row) => [String(row.id), row]),
+  );
+  return lines.map((line) => {
+    const row = rows.get(line.productId);
+    const metadata = (row?.metadata ?? {}) as Record<string, unknown>;
+    const sku = line.sku ?? (row?.sku ? String(row.sku) : null);
+    return { vid: vidForSku(metadata, sku), sku, quantity: Math.max(1, Math.trunc(line.quantity)) };
+  });
+}
+
+/**
+ * Carrier options for a cart and a destination.
+ *
+ * Never throws: a supplier outage must degrade to "express only" instead of blocking the
+ * checkout — the buyer can still pay, and the operator can ship manually.
+ */
+export async function quoteShipments(input: {
+  lines: ShipmentLine[];
+  country: string | null;
+  baseCurrency: string;
+  supplierId: string | null;
+  locale: 'fr' | 'en';
+}): Promise<ShipmentOptions> {
+  const fr = input.locale === 'fr';
+  const options: ShipmentOptions = {
+    country: input.country,
+    method: 'supplier',
+    supplier: {
+      available: false,
+      automated: false,
+      balance: null,
+      currency: 'USD',
+      carriers: [],
+      reason: fr ? 'Destinataire inconnu : choisissez un pays de livraison.' : 'No destination yet: choose a delivery country.',
+    },
+    express: { available: false, carriers: [], reason: null },
+  };
+
+  /* Express = the shop's own rules (shipping_zones), exactly as before. */
+  if (input.country) {
+    const zones = (await getShippingZones()).filter((zone) => !input.supplierId || zone.supplier_id === input.supplierId);
+    const matches = pickZoneForCountry(zones, input.country);
+    for (const zone of matches) {
+      options.express.carriers.push({
+        name: zone.name,
+        priceMinor: Number(zone.amount_minor),
+        currency: (zone.base_currency || input.baseCurrency).toUpperCase(),
+        minDays: zone.min_delivery_days,
+        maxDays: zone.max_delivery_days,
+        aging: null,
+        auto: false,
+        note: fr ? 'Expédition manuelle (transporteur tiers)' : 'Manual shipping (third-party carrier)',
+      });
+    }
+    options.express.available = options.express.carriers.length > 0;
+    if (!options.express.available) {
+      options.express.reason = fr
+        ? 'Aucun tarif express n’est configuré pour cette destination.'
+        : 'No express rate is configured for this destination.';
+    }
+  }
+
+  const missingEnv = cjOrderingMissingEnv();
+  const automatedAccount = missingEnv.length === 0;
+  if (!automatedAccount) {
+    options.supplier.reason = fr
+      ? 'API du fournisseur non configurée : les tarifs fournisseur ne peuvent pas être interrogés.'
+      : 'Supplier API not configured: supplier rates cannot be quoted.';
+    return options;
+  }
+  if (!input.country) return options;
+
+  const prepared = await prepareLines(input.lines);
+  const quotable = prepared.filter((line) => line.vid);
+  if (!quotable.length) {
+    options.supplier.reason = fr
+      ? 'Aucune variante fournisseur exploitable sur ce panier.'
+      : 'This cart has no usable supplier variant.';
+    return options;
+  }
+  const missingVariants = prepared.length - quotable.length;
+
+  /* Supplier rates are quoted in USD; the shop may sell in another currency. */
+  let toBase = 1;
+  if (input.baseCurrency.toUpperCase() !== 'USD') {
+    try {
+      toBase = (await getFxRate('USD', input.baseCurrency)).rate;
+    } catch {
+      toBase = 1;
+    }
+  }
+
+  try {
+    const token = await cjToken();
+    const fromCountry = await shippingOrigin(input.supplierId, input.lines.map((line) => line.productId));
+    const freight = await cjFreightQuote(token, {
+      fromCountry,
+      toCountry: input.country,
+      items: quotable.map((line) => ({ vid: line.vid as string, quantity: line.quantity })),
+    });
+    let balance: number | null = null;
+    try {
+      balance = (await cjGetBalance(token)).amount;
+    } catch {
+      balance = null;
+    }
+    options.supplier.balance = balance;
+    options.supplier.automated = true;
+    for (const option of freight) {
+      const priceMinor = Math.round(option.price * toBase * 100);
+      const { minDays, maxDays } = parseAging(option.aging);
+      options.supplier.carriers.push({
+        name: option.logisticName,
+        priceMinor,
+        currency: input.baseCurrency.toUpperCase(),
+        minDays,
+        maxDays,
+        aging: option.aging || null,
+        /* Bookable automatically only when the balance clearly covers the shipping alone. */
+        auto: balance === null ? false : balance >= option.price,
+        note:
+          balance === null
+            ? fr ? 'Crédit fournisseur inconnu : commande à valider à la main.' : 'Supplier credit unknown: order confirmed manually.'
+            : balance >= option.price
+              ? fr ? 'Commande passée automatiquement chez le fournisseur' : 'Placed automatically with the supplier'
+              : fr ? 'Crédit insuffisant : commande à valider à la main' : 'Insufficient credit: order confirmed manually',
+      });
+    }
+    options.supplier.available = options.supplier.carriers.length > 0;
+    if (!options.supplier.available) {
+      options.supplier.reason = fr
+        ? 'Aucun transporteur du fournisseur ne dessert cette destination.'
+        : 'No supplier carrier serves this destination.';
+    }
+    if (missingVariants > 0) {
+      options.supplier.reason = fr
+        ? `${missingVariants} article(s) sans variante fournisseur : ils partiront en express.`
+        : `${missingVariants} item(s) have no supplier variant: they will ship express.`;
+    }
+  } catch {
+    options.supplier.available = false;
+    options.supplier.reason = fr
+      ? 'Le fournisseur n’a pas répondu : choisissez l’express, ou réessayez dans un instant.'
+      : 'The supplier did not answer: choose express, or try again in a moment.';
+  }
+
+  options.method = options.supplier.available ? 'supplier' : 'express';
+  return options;
+}

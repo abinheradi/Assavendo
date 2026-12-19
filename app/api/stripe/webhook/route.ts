@@ -8,9 +8,11 @@ import {
   recordStripeEvent,
   type OrderAddress,
 } from '../../../../lib/commerce/orders';
+import { autoPlaceSupplierOrder } from '../../../../lib/suppliers/auto-order';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+export const maxDuration = 60;
 
 function toAddress(address: Stripe.Address | null | undefined, fullName?: string | null, phone?: string | null): OrderAddress | null {
   if (!address) return null;
@@ -87,8 +89,16 @@ export async function POST(request: NextRequest) {
           stripeEventId: event.id,
           stripeEventType: event.type,
         });
+        /* A supplier-shipped order is bought here, once the money is in. It never throws and
+           never blocks the answer: without credit it leaves a task for the operator instead. */
+        let supplier: Awaited<ReturnType<typeof autoPlaceSupplierOrder>> | null = null;
+        try {
+          supplier = await autoPlaceSupplierOrder(orderId);
+        } catch {
+          supplier = null;
+        }
         await recordStripeEvent(event.id, event.type, orderId);
-        return NextResponse.json({ received: true, alreadyPaid: result.alreadyPaid });
+        return NextResponse.json({ received: true, alreadyPaid: result.alreadyPaid, supplier });
       }
       case 'checkout.session.expired':
       case 'checkout.session.async_payment_failed': {

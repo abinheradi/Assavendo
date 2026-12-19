@@ -4,6 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { Locale } from '../../lib/i18n';
 import { formatMinor } from '../../lib/format';
 import { DEFAULT_PUBLIC_SETTINGS, type PublicSettings } from '../../lib/commerce/types';
+import { detectCountry } from '../../lib/geo-detect';
 
 export interface CartLineClient {
   key: string;
@@ -117,7 +118,21 @@ export function useStore(): StoreContextValue {
 
 const COUNTRY_LOCALE_KEY = 'av_country';
 const CURRENCY_LOCALE_KEY = 'av_currency';
+/* The currency is stored together with the country it was chosen for: a euro choice made six
+   months ago must not survive a move to another country. */
+const CURRENCY_COUNTRY_KEY = 'av_currency_country';
 const THEME_KEY = 'av_theme';
+
+/** One year cookie so the *next* server render already knows the visitor's country. */
+function writeCountryCookie(country: string | null): void {
+  try {
+    document.cookie = country
+      ? `av_country=${country}; path=/; max-age=31536000; samesite=lax`
+      : 'av_country=; path=/; max-age=0; samesite=lax';
+  } catch {
+    // cookie blocked: the client-side detection still applies for this visit
+  }
+}
 
 function readStored(key: string): string | null {
   try {
@@ -201,9 +216,16 @@ export function StoreProvider({
     const nextTheme = storedTheme === 'dark' || storedTheme === 'light' ? storedTheme : prefersDark ? 'dark' : 'light';
     setThemeState(nextTheme);
     document.documentElement.dataset.theme = nextTheme;
-    const storedCurrency = readStored(CURRENCY_LOCALE_KEY);
     const storedCountry = readStored(COUNTRY_LOCALE_KEY);
-    void loadConfig(storedCurrency, storedCountry ?? initialCountry ?? null);
+    const storedCurrency = readStored(CURRENCY_LOCALE_KEY);
+    const storedCurrencyCountry = readStored(CURRENCY_COUNTRY_KEY);
+    /* Time zone first: a carrier or VPN can make the IP say "France" to a buyer in Tanzania. */
+    const detected = detectCountry();
+    const country = storedCountry ?? detected ?? initialCountry ?? null;
+    writeCountryCookie(country);
+    /* A currency chosen for another country is ignored, so prices follow the real location. */
+    const keepCurrency = storedCurrency && storedCurrencyCountry === (country ?? '') ? storedCurrency : null;
+    void loadConfig(keepCurrency, country);
     void refreshCart();
   }, [initialCountry, loadConfig, refreshCart]);
 
@@ -250,6 +272,7 @@ export function StoreProvider({
     setCurrencyState(next);
     try {
       window.localStorage.setItem(CURRENCY_LOCALE_KEY, next);
+      window.localStorage.setItem(CURRENCY_COUNTRY_KEY, country ?? '');
     } catch {
       // ignore
     }
@@ -266,6 +289,7 @@ export function StoreProvider({
     try {
       if (next) window.localStorage.setItem(COUNTRY_LOCALE_KEY, next);
       else window.localStorage.removeItem(COUNTRY_LOCALE_KEY);
+      writeCountryCookie(next);
     } catch {
       // ignore
     }
@@ -273,6 +297,16 @@ export function StoreProvider({
     if (!result.ok) setCountryState(previous);
     setCountryBusy(false);
   }, [cartAction, country]);
+
+  /* The detected country also becomes the cart's delivery country (shipping zones and prices
+     depend on it). Runs once, and only when the cart has no country yet. */
+  const countrySynced = useRef(false);
+  useEffect(() => {
+    if (countrySynced.current || !pricing || !country) return;
+    countrySynced.current = true;
+    if (pricing.countryCode) return;
+    void setCountry(country);
+  }, [pricing, country, setCountry]);
 
   const addToCart = useCallback(async (productId: string, quantity: number, variantId: string | null = null) => {
     const result = await cartAction({ action: 'add', productId, variantId, quantity });

@@ -318,6 +318,17 @@ export interface CartPricing {
   itemCount: number;
 }
 
+/** A carrier the buyer picked at checkout, already quoted (supplier rate or express zone). */
+export interface ShippingOverride {
+  supplierId: string | null;
+  amountMinor: number;
+  minDays: number | null;
+  maxDays: number | null;
+  /** Carrier name, kept on the shipping group and the order. */
+  carrier: string | null;
+  method: 'supplier' | 'express';
+}
+
 interface PricedCartInput {
   cart: CartState;
   catalog: CatalogProduct[];
@@ -326,6 +337,7 @@ interface PricedCartInput {
   coupon?: CouponLike | null;
   couponContext?: { customerRedemptions?: number; hasPriorPaidOrder?: boolean };
   precomputedFx?: { rate: number; source: string; rateAt: string | null } | null;
+  shippingOverride?: ShippingOverride | null;
 }
 
 /**
@@ -495,7 +507,28 @@ export async function priceCart(input: PricedCartInput): Promise<CartPricing> {
   }
 
   let shippingMinor = 0;
-  if (physicalLines.length) {
+  const override = input.shippingOverride ?? null;
+  if (physicalLines.length && override) {
+    /* The buyer chose a carrier: its quoted price replaces the zone rule, and the group keeps the
+       transit times and the carrier name the checkout displays and the order stores. */
+    const overridden = physicalLines.filter((line) => !override.supplierId || line.supplierId === override.supplierId);
+    const supplierId = override.supplierId;
+    const lines = overridden.length ? overridden : physicalLines;
+    shippingMinor += override.amountMinor;
+    addGroup({
+      key: `physical:${supplierId ?? 'any'}`,
+      type: 'physical',
+      supplierId,
+      supplierName: null,
+      lineKeys: lines.map((l) => l.key),
+      subtotalMinor: lines.reduce((sum, l) => sum + l.lineTotalMinor, 0),
+      shippingMinor: override.amountMinor,
+      freeShipping: override.amountMinor === 0,
+      minDays: override.minDays,
+      maxDays: override.maxDays,
+      destinationCountry: countryCode,
+    });
+  } else if (physicalLines.length) {
     if (!countryCode) {
       issues.push({ code: 'shipping_country_required', severity: 'error' });
     } else {
@@ -706,7 +739,11 @@ export interface CartWithPricing {
 }
 
 /** Loads a cart from the database and prices it entirely server-side. */
-export async function getCartWithPricing(token: string | null, locale: string): Promise<CartWithPricing | null> {
+export async function getCartWithPricing(
+  token: string | null,
+  locale: string,
+  options?: { shippingOverride?: ShippingOverride | null },
+): Promise<CartWithPricing | null> {
   const [cart, settings] = await Promise.all([readCart(token), getPublicSettings()]);
   if (!cart) return null;
   const [catalog, coupon] = await Promise.all([getPublishedCatalog(), loadCoupon(cart.coupon_code)]);
@@ -730,7 +767,15 @@ export async function getCartWithPricing(token: string | null, locale: string): 
       couponContext = undefined;
     }
   }
-  const pricing = await priceCart({ cart, catalog, locale, settings, coupon, couponContext });
+  const pricing = await priceCart({
+    cart,
+    catalog,
+    locale,
+    settings,
+    coupon,
+    couponContext,
+    shippingOverride: options?.shippingOverride ?? null,
+  });
   return { cart, pricing, settings };
 }
 

@@ -64,6 +64,16 @@ export interface QuotePayload {
   currency: string;
   baseCurrency: string;
   taxMode: string;
+  /** Carrier the buyer chose, with the price it was quoted at and whether it can be automated. */
+  shipping?: {
+    method: 'supplier' | 'express';
+    carrier: string | null;
+    priceMinor: number;
+    minDays: number | null;
+    maxDays: number | null;
+    auto: boolean;
+    note: string | null;
+  } | null;
 }
 
 export interface StoredQuote {
@@ -193,6 +203,15 @@ export async function createPendingOrder(input: CreateOrderInput): Promise<{ ord
         fx_margin_percent: payload.fxMarginPercent,
         coupon_code: payload.couponCode,
         shipping_groups: payload.shippingGroups,
+        /* The carrier choice drives fulfilment: supplier carriers may be booked automatically,
+           express ones are always a manual, third-party shipment. */
+        shipping_method: payload.shipping?.method ?? null,
+        shipping_carrier: payload.shipping?.carrier ?? null,
+        shipping_auto: payload.shipping?.auto ?? false,
+        shipping_note: payload.shipping?.note ?? null,
+        shipping_eta: payload.shipping
+          ? { min_days: payload.shipping.minDays, max_days: payload.shipping.maxDays }
+          : null,
         customer_name: input.customerName ?? null,
       },
     })
