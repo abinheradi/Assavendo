@@ -1,4 +1,4 @@
-import { getShippingZones, type StoreShippingZone } from '../commerce/store';
+import { getShippingZonesLive, type StoreShippingZone } from '../commerce/store';
 import { pickZoneForCountry } from '../commerce/regions';
 import { createAdminClient, createPublicClient } from '../supabase/admin';
 
@@ -12,7 +12,7 @@ import { createAdminClient, createPublicClient } from '../supabase/admin';
  * wins) so the checkout can key the buyer's choice on the carrier name.
  */
 async function manualZones(): Promise<StoreShippingZone[]> {
-  const zones = await getShippingZones();
+  const zones = await getShippingZonesLive();
   if (!zones.length) return [];
   const supplierIds = Array.from(new Set(zones.map((zone) => zone.supplier_id).filter(Boolean)));
   const manual = new Set<string>();

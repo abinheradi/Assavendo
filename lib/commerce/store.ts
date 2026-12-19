@@ -845,6 +845,16 @@ async function loadShippingZones(): Promise<StoreShippingZone[]> {
   }
 }
 
+/**
+ * Shipping rules, uncached.
+ *
+ * A price change must reach the checkout immediately: a carrier edited by the operator, or a
+ * weight rate, cannot wait for a cache entry to expire — the buyer would be quoted the old price.
+ */
+export async function getShippingZonesLive(): Promise<StoreShippingZone[]> {
+  return loadShippingZones();
+}
+
 export const getShippingZones = unstable_cache(loadShippingZones, ['store:zones:v1'], {
   revalidate: 60,
   tags: ['shipping'],
