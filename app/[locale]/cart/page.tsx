@@ -8,6 +8,7 @@ import { countLabel, createTranslator, issueMessage, PRODUCT_TYPE_LABELS, unitLa
 import { formatMinor, formatQuantity } from '../../../lib/format';
 import { useDestinationCountries } from '../../../components/shop/use-destinations';
 import { CountryPicker } from '../../../components/shop/country-picker';
+import { ShippingChooser } from '../../../components/shop/shipping-chooser';
 
 /**
  * Shipping groups are optional in a cart payload (an empty cart, an older cached
@@ -39,6 +40,13 @@ export default function CartPage({ params }: { params: Promise<{ locale: string 
   const currency = pricing?.currency || store.currency;
   const blocking = pricing?.issues.filter((i) => i.severity === 'error' && !i.lineKey) ?? [];
   const canCheckout = Boolean(pricing && pricing.lines.length > 0 && !pricing.issues.some((i) => i.severity === 'error'));
+  /* The buyer's carrier decides the shipping line: preview it here instead of the fallback rule. */
+  const choice = store.shippingChoice;
+  const choicePriceMinor = choice && typeof choice.priceMinor === 'number' && (!choice.currency || choice.currency.toUpperCase() === store.baseCurrency.toUpperCase())
+    ? store.convertFromBase(choice.priceMinor)
+    : null;
+  const shippingPreviewMinor = choicePriceMinor !== null ? choicePriceMinor : pricing?.display.shippingMinor ?? 0;
+  const totalPreviewMinor = pricing ? pricing.display.totalMinor - pricing.display.shippingMinor + shippingPreviewMinor : 0;
 
   return (
     <div className="container">
@@ -154,6 +162,9 @@ export default function CartPage({ params }: { params: Promise<{ locale: string 
 
           <aside className="summary-card">
             <h2 style={{ fontSize: '1.05rem', fontWeight: 700 }}>{t('orderSummary')}</h2>
+            {physicalGroups(pricing).length > 0 && (
+              <ShippingChooser title={t('shippingGroups')} />
+            )}
             <div className="field">
               <label htmlFor="cart-country">
                 {t('country')}
@@ -216,9 +227,11 @@ export default function CartPage({ params }: { params: Promise<{ locale: string 
             <div className="summary-row">
               <span>{t('shipping')}</span>
               <span>
-                {physicalGroups(pricing).length > 0
-                  ? pricing.countryCode ? formatMinor(pricing.display.shippingMinor, currency, locale) : t('calculatedAtCheckout')
-                  : pricing.display.shippingMinor === 0 ? t('free') : formatMinor(pricing.display.shippingMinor, currency, locale)}
+                {choicePriceMinor !== null
+                  ? <>{formatMinor(shippingPreviewMinor, currency, locale)}<span className="summary-note" style={{ display: 'block', margin: 0, fontSize: '0.72rem' }}>{choice?.carrier}</span></>
+                  : physicalGroups(pricing).length > 0
+                    ? pricing.countryCode ? formatMinor(pricing.display.shippingMinor, currency, locale) : t('calculatedAtCheckout')
+                    : pricing.display.shippingMinor === 0 ? t('free') : formatMinor(pricing.display.shippingMinor, currency, locale)}
               </span>
             </div>
             <div className="summary-row">
@@ -227,7 +240,7 @@ export default function CartPage({ params }: { params: Promise<{ locale: string 
             </div>
             <div className="summary-row total">
               <span>{t('total')}</span>
-              <strong>{formatMinor(pricing.display.totalMinor, currency, locale)}</strong>
+              <strong>{formatMinor(totalPreviewMinor, currency, locale)}</strong>
             </div>
 
             {blocking.length > 0 && (

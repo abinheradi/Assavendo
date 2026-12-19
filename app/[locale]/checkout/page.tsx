@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Clock, Lock, ShieldCheck, TriangleAlert } from 'lucide-react';
+import type { ShipCarrier, ShipOptions, ShippingChoice } from '../../../lib/shipping/types';
 import { useStore } from '../../../components/shop/store-provider';
 import { createTranslator, isLocale, issueMessage, type Locale } from '../../../lib/i18n';
 import { formatMinor, formatCountdown } from '../../../lib/format';
@@ -26,32 +27,6 @@ interface QuoteState {
     auto: boolean;
     note: string | null;
   } | null;
-}
-
-/** Same shape as the server answer of /api/shipping/options (kept local: no server module here). */
-interface ShipCarrier {
-  name: string;
-  priceMinor: number;
-  currency: string;
-  minDays: number | null;
-  maxDays: number | null;
-  aging: string | null;
-  auto: boolean;
-  note: string | null;
-  /** Local taxes announced by the supplier carrier. */
-  taxesMinor?: number | null;
-  /** Express rules: parcel weight, fixed fee and price per started billing step. */
-  weightGrams?: number | null;
-  baseMinor?: number;
-  perKgMinor?: number;
-  stepGrams?: number;
-}
-
-interface ShipOptions {
-  country: string | null;
-  method: 'supplier' | 'express';
-  supplier: { available: boolean; automated: boolean; autoEnabled?: boolean; balance: number | null; currency: string; carriers: ShipCarrier[]; reason: string | null };
-  express: { available: boolean; carriers: ShipCarrier[]; reason: string | null };
 }
 
 interface AddressForm {
@@ -148,6 +123,8 @@ export default function CheckoutPage() {
   const [shipBusy, setShipBusy] = useState(false);
   /* Bumped by « Réessayer »: the carrier lookup is the only network call that can fail here. */
   const [shipNonce, setShipNonce] = useState(0);
+  const chosenRef = useRef<ShippingChoice | null>(null);
+  chosenRef.current = store.shippingChoice;
   const [now, setNow] = useState(() => Date.now());
   const [stepTimer, setStepTimer] = useState(0);
   const emailRef = useRef<HTMLInputElement>(null);
@@ -224,6 +201,17 @@ export default function CheckoutPage() {
         if (cancelled || !res.ok) return;
         const options = data.options as ShipOptions;
         setShipOptions(options);
+        /* The service picked on the product page or in the cart wins when it still applies. */
+        const remembered = chosenRef.current;
+        const rememberedList = remembered?.method === 'express' ? options.express.carriers : options.supplier.carriers;
+        const rememberedCarrier = remembered && rememberedList.some((carrier) => carrier.name === remembered.carrier)
+          ? remembered
+          : null;
+        if (rememberedCarrier) {
+          setShipMethod(rememberedCarrier.method);
+          setShipCarrier(rememberedCarrier.carrier);
+          return;
+        }
         const method = options.method;
         setShipMethod(method);
         setShipCarrier((method === 'supplier' ? options.supplier.carriers[0]?.name : options.express.carriers[0]?.name) ?? '');
@@ -596,45 +584,44 @@ export default function CheckoutPage() {
                   {(() => {
                     const carriers = shipMethod === 'supplier' ? shipOptions.supplier.carriers : shipOptions.express.carriers;
                     if (!carriers.length) return null;
+                    const current = carriers.find((carrier) => carrier.name === shipCarrier) ?? carriers[0];
+                    const days = current.minDays !== null && current.maxDays !== null
+                      ? (fr ? `${current.minDays}–${current.maxDays} jours ouvrés` : `${current.minDays}–${current.maxDays} business days`)
+                      : current.aging;
+                    const steps = current.weightGrams && current.perKgMinor
+                      ? Math.max(1, Math.ceil(current.weightGrams / (current.stepGrams || 1000)))
+                      : null;
                     return (
-                      <div className="carrier-list" role="radiogroup" aria-label={fr ? 'Transporteur' : 'Carrier'}>
-                        {carriers.map((carrier) => (
-                          <label key={carrier.name} className={`carrier-row${shipCarrier === carrier.name ? ' is-selected' : ''}`}>
-                            <input
-                              type="radio"
-                              name="ship-carrier"
-                              checked={shipCarrier === carrier.name}
-                              onChange={() => setShipCarrier(carrier.name)}
-                            />
-                            <span className="carrier-name">
-                              <b>{carrier.name}</b>
-                              <small>
-                                {carrier.minDays !== null && carrier.maxDays !== null
-                                  ? (fr ? `${carrier.minDays}–${carrier.maxDays} jours ouvrés` : `${carrier.minDays}–${carrier.maxDays} business days`)
-                                  : carrier.aging ?? (fr ? 'Délai communiqué' : 'Transit time on request')}
-                              </small>
-                              {typeof carrier.weightGrams === 'number' && carrier.weightGrams > 0 && carrier.perKgMinor ? (
-                                <small className="muted">
-                                  {fr ? 'Colis ' : 'Parcel '}
-                                  {carrier.weightGrams >= 1000
-                                    ? `${(carrier.weightGrams / 1000).toFixed(carrier.weightGrams % 1000 === 0 ? 0 : 2).replace('.', fr ? ',' : '.')} kg`
-                                    : `${carrier.weightGrams} g`}
-                                  {' · '}
-                                  {Math.max(1, Math.ceil(carrier.weightGrams / (carrier.stepGrams || 1000)))} × {store.formatPrice(carrier.perKgMinor)}
-                                  {' '}{fr ? `par ${(carrier.stepGrams || 1000) === 1000 ? 'kg' : `${carrier.stepGrams} g`}` : `per ${(carrier.stepGrams || 1000) === 1000 ? 'kg' : `${carrier.stepGrams} g`}`}
-                                  {typeof carrier.baseMinor === 'number' && carrier.baseMinor > 0 ? ` + ${store.formatPrice(carrier.baseMinor)}` : ''}
-                                </small>
-                              ) : null}
-                              {typeof carrier.taxesMinor === 'number' && carrier.taxesMinor > 0 ? (
-                                <small className="muted">
-                                  {fr ? 'Taxes locales annoncées : ' : 'Announced local taxes: '}{store.formatPrice(carrier.taxesMinor)}
-                                </small>
-                              ) : null}
-                              {carrier.note && <small className="muted">{carrier.note}</small>}
-                            </span>
-                            <span className="carrier-price">{store.formatPrice(carrier.priceMinor)}</span>
-                          </label>
-                        ))}
+                      <div className="ship-detail">
+                        <label className="sr-only" htmlFor="ship-carrier-select">{fr ? 'Transporteur' : 'Carrier'}</label>
+                        <select
+                          id="ship-carrier-select"
+                          className="select select-sm ship-select"
+                          value={current.name}
+                          onChange={(event) => setShipCarrier(event.target.value)}
+                        >
+                          {carriers.map((carrier) => (
+                            <option key={carrier.name} value={carrier.name}>
+                              {carrier.name}
+                              {carrier.minDays !== null && carrier.maxDays !== null ? ` · ${carrier.minDays}–${carrier.maxDays} j` : ''}
+                              {' — '}
+                              {store.formatPrice(carrier.priceMinor, carrier.currency)}
+                            </option>
+                          ))}
+                        </select>
+                        <span className="ship-price">{store.formatPrice(current.priceMinor, current.currency)}</span>
+                        <p className="ship-hint">
+                          {[
+                            days,
+                            steps && current.weightGrams
+                              ? `${fr ? 'colis' : 'parcel'} ${current.weightGrams >= 1000 ? `${(current.weightGrams / 1000).toFixed(2).replace('.', fr ? ',' : '.')} kg` : `${current.weightGrams} g`} · ${steps} × ${store.formatPrice(current.perKgMinor ?? 0, current.currency)}`
+                              : null,
+                            typeof current.taxesMinor === 'number' && current.taxesMinor > 0
+                              ? (fr ? `taxes locales ${store.formatPrice(current.taxesMinor, current.currency)}` : `local taxes ${store.formatPrice(current.taxesMinor, current.currency)}`)
+                              : null,
+                            current.note,
+                          ].filter(Boolean).join(' · ')}
+                        </p>
                       </div>
                     );
                   })()}

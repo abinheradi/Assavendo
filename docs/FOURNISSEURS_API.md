@@ -153,6 +153,12 @@ Les colonnes sont créées par la migration `20261219170000_shipping_per_kg_and_
 Le client **doit choisir** un mode (et un transporteur) avant de calculer le prix : sans choix
 explicite, le bouton « Préparer le devis » et le paiement restent bloqués.
 
+Ce choix est visible **dès la fiche produit** et **dans le panier** (voir `docs/INTERFACE_ADMIN.md`) :
+le sélecteur interroge les mêmes transporteurs, pour le pays détecté, et mémorise la sélection
+(avec son prix) jusqu'au paiement. Sur la fiche produit, l'appel `POST /api/shipping/options`
+utilise `preview: { productId, variantId, quantity }` pour chiffrer un produit qui n'est pas encore
+dans le panier ; le panier, lui, chiffre le poids total (quantités comprises).
+
 **Interrupteur d'automatisation** : *Réglages → Fournisseurs → Modifier → « Passer les commandes
 automatiquement »* (`suppliers.auto_order_enabled`, désactivé par défaut). Tant qu'il est éteint,
 le checkout annonce « Commande transmise à la main » et le webhook ne crée rien chez CJ.
