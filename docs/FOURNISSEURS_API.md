@@ -103,6 +103,32 @@ active. Un import crée donc automatiquement une règle pour le fournisseur conc
 la règle « monde entier » existante (aucun tarif inventé), et le signale dans le message de
 confirmation. La fiche produit affiche ensuite les **délais et frais par destination** réels.
 
+### Deux modes de livraison au paiement
+
+Le checkout propose deux services, et le choix est enregistré sur la commande
+(`orders.metadata.shipping_method`, `shipping_carrier`) :
+
+| Mode | Tarifs | Délais | Commande fournisseur |
+| --- | --- | --- | --- |
+| **Fournisseur (défaut)** | `logistic/freightCalculate` pour le pays du client | `logisticAging` du transporteur | automatique si le crédit couvre marchandise + transport |
+| **Express** | vos règles `shipping_zones` | `min/max_delivery_days` de la règle | toujours manuelle (transporteur tiers) |
+
+`GET /api/shipping/options` (POST, panier courant) renvoie les deux listes avec leur prix en devise
+de base, le délai, et pour chaque transporteur fournisseur la mention « automatique » ou
+« à valider à la main » selon le solde CJ.
+
+**Commande automatique** (`lib/suppliers/auto-order.ts`, déclenchée par le webhook Stripe après
+paiement) — quatre garde-fous :
+
+1. uniquement si le client a choisi un transporteur **du fournisseur** ;
+2. uniquement si l'API du fournisseur est configurée (`CJ_API_EMAIL`, `CJ_API_KEY`) ;
+3. uniquement si le **solde couvre** la marchandise + le transport ; sinon **aucune commande n'est
+   créée chez CJ** — une tâche `fulfillment_jobs` (`manual_required`) et un événement de commande
+   expliquent le motif, à vous de la passer à la main ;
+4. jamais deux fois : une tâche déjà `placed` pour cette commande arrête le traitement.
+
+### Le client ne doit pas voir d'où vient le produit
+
 ### Rien du fournisseur ne doit être lisible par le client
 
 Le bloc « Source vérifiée : CJ Dropshipping · https://… » qui terminait chaque description a été
@@ -110,6 +136,12 @@ supprimé : il invitait l'acheteur à commander moins cher à la source. Sont é
 textes publics les liens vers `cjdropshipping`/`aliexpress`, les noms de ces plateformes et les
 SKU fournisseur (`CJYD373829907GT`). La traçabilité reste dans `products.metadata`
 (`supplier_source_url`, `supplier_imported_at`) et dans la fiche admin.
+
+Les **pays d'origine** viennent des endpoints de stock : `/product/query` ne renvoie aucun
+inventaire (`inventories` toujours vide), donc `lib/suppliers/cj.ts` interroge
+`/product/stock/getInventoryByPid` (repli `/product/stock/queryByVid` sur quatre variantes) et
+récolte chaque entrepôt (`countryCode`). La fiche produit affiche tous les points de départ
+possibles, et le premier sert de pays d'expédition pour les devis transport.
 
 Les **médias** suivent la même règle : une photo encore hébergée chez le fournisseur est servie par
 `/api/media/image?id=…`, une vidéo par `/api/media/video?id=…`. La référence est opaque
