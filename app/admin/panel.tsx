@@ -1557,6 +1557,13 @@ export default function AdminConsole() {
                       ? `Les règles sont enregistrées dans la devise comptable (${settings.base_currency}). Les pays sans règle active correspondante sont refusés au paiement des produits physiques.`
                       : `Rules are stored in the accounting currency (${settings.base_currency}). Countries without an active matching rule are rejected at physical checkout.`}</Alert>
                   </div>
+                  {!data.shippingZones.some((z: any) => z.active) && (
+                    <div style={{ marginBottom: 14 }}>
+                      <Alert kind="warn">{lang === 'fr'
+                        ? 'Aucune règle active : l’express ne peut chiffrer aucune destination et les produits physiques ne pourront pas être réglés. Ajoutez au moins une zone (monde entier) avec un tarif.'
+                        : 'No active rule: express cannot quote any destination and physical products cannot be paid. Add at least one worldwide zone with a rate.'}</Alert>
+                    </div>
+                  )}
                   <div className="adm-table-wrap">
                     <table className="adm-table">
                       <thead><tr><th>{lang === 'fr' ? 'Zone' : 'Zone'}</th><th>{lang === 'fr' ? 'Fournisseur' : 'Supplier'}</th><th>{lang === 'fr' ? 'Pays' : 'Countries'}</th><th className="cell-num">{lang === 'fr' ? 'Tarif' : 'Rate'}</th><th>{lang === 'fr' ? 'Livraison' : 'Delivery'}</th><th>{lang === 'fr' ? 'Statut' : 'Status'}</th><th><span className="sr-only">{lang === 'fr' ? 'Actions' : 'Actions'}</span></th></tr></thead>
@@ -1787,6 +1794,14 @@ function OverviewTab({
       title: fr ? 'Fournisseur d’expédition actif' : 'Active fulfilment supplier',
       text: activeSuppliers > 0 ? (fr ? 'Les commandes physiques peuvent être routées.' : 'Physical orders can be routed.') : (fr ? 'Requis avant de publier des produits physiques.' : 'Required before publishing physical products.'),
       action: activeSuppliers === 0 ? { label: fr ? 'Fournisseurs' : 'Suppliers', fn: () => onGo('suppliers') } : undefined,
+    },
+    {
+      ok: stats.activeZones > 0,
+      title: stats.activeZones > 0 ? (fr ? 'Règles de livraison actives' : 'Shipping rules active') : (fr ? 'Aucune règle de livraison active' : 'No active shipping rule'),
+      text: stats.activeZones > 0
+        ? (fr ? `${stats.activeZones} règle${stats.activeZones === 1 ? '' : 's'} chiffre${stats.activeZones === 1 ? '' : 'nt'} l’express.` : `${stats.activeZones} rule${stats.activeZones === 1 ? '' : 's'} price express delivery.`)
+        : (fr ? 'Sans règle active, les produits physiques ne peuvent pas être réglés.' : 'Without an active rule, physical products cannot be paid.'),
+      action: stats.activeZones === 0 ? { label: fr ? 'Zones' : 'Zones', fn: () => onGo('shipping') } : undefined,
     },
     {
       ok: paidAny,

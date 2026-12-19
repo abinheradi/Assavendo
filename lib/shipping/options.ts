@@ -312,7 +312,10 @@ export async function quoteShipments(input: {
       });
     }
     options.supplier.available = options.supplier.carriers.length > 0;
-    if (!options.supplier.available) {
+    if (options.supplier.available) {
+      /* Rates came back: the "unknown destination" placeholder is no longer true. */
+      options.supplier.reason = null;
+    } else {
       options.supplier.reason = fr
         ? 'Aucun transporteur du fournisseur ne dessert cette destination.'
         : 'No supplier carrier serves this destination.';
