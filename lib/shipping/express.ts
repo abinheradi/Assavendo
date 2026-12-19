@@ -1,6 +1,6 @@
 import { getShippingZones, type StoreShippingZone } from '../commerce/store';
 import { pickZoneForCountry } from '../commerce/regions';
-import { createPublicClient } from '../supabase/admin';
+import { createAdminClient, createPublicClient } from '../supabase/admin';
 
 /**
  * The shop's own express carriers.
@@ -16,17 +16,23 @@ async function manualZones(): Promise<StoreShippingZone[]> {
   if (!zones.length) return [];
   const supplierIds = Array.from(new Set(zones.map((zone) => zone.supplier_id).filter(Boolean)));
   const manual = new Set<string>();
-  try {
-    const sb = createPublicClient();
-    const { data } = await sb.from('suppliers').select('id,adapter,status').in('id', supplierIds);
-    for (const row of (data ?? []) as Array<{ id: string; adapter: string | null; status: string | null }>) {
-      if (row.status === 'active' && String(row.adapter ?? 'manual') !== 'cj') manual.add(row.id);
+  /* `suppliers` is administrator-only under RLS: the anon client sees nothing, which used to hide
+     every express carrier. The service client answers, and an unreadable table falls back to all
+     rules rather than an empty express list. */
+  for (const client of [createAdminClient, createPublicClient]) {
+    try {
+      const { data } = await client().from('suppliers').select('id,adapter,status').in('id', supplierIds);
+      const rows = (data ?? []) as Array<{ id: string; adapter: string | null; status: string | null }>;
+      if (!rows.length) continue;
+      for (const row of rows) {
+        if (row.status === 'active' && String(row.adapter ?? 'manual') !== 'cj') manual.add(row.id);
+      }
+      break;
+    } catch {
+      continue;
     }
-  } catch {
-    /* Suppliers unreachable: fall back to every rule rather than hiding express entirely. */
-    for (const id of supplierIds) manual.add(id);
   }
-  if (!manual.size) return [];
+  if (!manual.size) return zones;
   return zones.filter((zone) => manual.has(zone.supplier_id));
 }
 
