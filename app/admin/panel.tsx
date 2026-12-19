@@ -27,6 +27,8 @@ import { CategoriesPanel } from './panels/categories';
 import { PaymentDiagnostics } from './panels/payment-diagnostics';
 import { CouponModal, blankCoupon, couponToForm, type CouponForm } from './panels/coupon-modal';
 import { ZoneModal, blankZone, type ZoneForm } from './panels/zone-modal';
+import { SectionNav } from './panels/section-nav';
+import { ProductStatusBlocks } from './panels/product-blocks';
 import { SupplierModal, blankSupplier, parseColumnMapping, parseParameterMapping, supplierToForm, type SupplierForm } from './panels/supplier-modal';
 import { FulfillmentModal, type FulfillmentForm } from './panels/fulfillment-modal';
 import { SettingsPanel } from './panels/settings';
@@ -233,6 +235,7 @@ export default function AdminConsole() {
   const [supplierImportRequest, setSupplierImportRequest] = useState(false);
   const [copyingImages, setCopyingImages] = useState(false);
   const [zoneOpen, setZoneOpen] = useState<ZoneForm | null>(null);
+  const [productStatusJump, setProductStatusJump] = useState<string | null>(null);
   const [fulfillmentEdit, setFulfillmentEdit] = useState<FulfillmentForm | null>(null);
   const [categoryOpen, setCategoryOpen] = useState(false);
   const [auditOpen, setAuditOpen] = useState(false);
@@ -1328,57 +1331,26 @@ export default function AdminConsole() {
                     </label>
                     <span className="adm-count-label">{lang === 'fr' ? `${filteredProducts.length} produit${filteredProducts.length === 1 ? '' : 's'}` : `${filteredProducts.length} item${filteredProducts.length === 1 ? '' : 's'}`}</span>
                   </div>
-                  <div className="adm-table-wrap">
-                    <table className="adm-table">
-                      <thead>
-                        <tr><th>{lang === 'fr' ? 'Produit' : 'Product'}</th><th>{lang === 'fr' ? 'Type' : 'Type'}</th><th className="cell-num">{lang === 'fr' ? 'Prix de base' : 'Base price'}</th><th className="cell-num">Stock</th><th>{lang === 'fr' ? 'Statut' : 'Status'}</th><th><span className="sr-only">{lang === 'fr' ? 'Actions' : 'Actions'}</span></th></tr>
-                      </thead>
-                      <tbody>
-                        {filteredProducts.map((p) => (
-                          <tr key={p.id}>
-                            <td>
-                              <span className="cell-main">{p.title_en}</span>
-                              <span className="cell-sub">{p.title_fr} · /{p.slug}{p.sku ? ` · ${p.sku}` : ''}</span>
-                            </td>
-                            <td>
-                              <Chip tone="info">{statusLabel(p.product_type || p.kind, lang)}</Chip>
-                              {p.b2b_only && (
-                                <span className="cell-sub">
-                                  {p.status === 'published'
-                                    ? (lang === 'fr' ? 'B2B uniquement — absent de la boutique publique' : 'B2B only — hidden from the public storefront')
-                                    : (lang === 'fr' ? 'B2B uniquement' : 'B2B only')}
-                                </span>
-                              )}
-                            </td>
-                            <td className="cell-num">{formatMoney(p.base_price_minor, p.base_currency)}</td>
-                            <td className="cell-num">{p.track_inventory ? (p.inventory_count ?? 0) : '∞'}</td>
-                            <td>
-                              <Chip tone={statusChipClass(p.status) as any}>{statusLabel(p.status, lang)}</Chip>
-                              {!p.visible && <span className="cell-sub">{lang === 'fr' ? 'Masqué' : 'Hidden'}</span>}
-                            </td>
-                            <td>
-                              <div className="adm-row-actions">
-                                <button type="button" className="adm-link-btn" onClick={() => setProduct(productToForm(p))}>{lang === 'fr' ? 'Modifier' : 'Edit'}</button>
-                                {p.id && <button type="button" className="adm-link-btn" onClick={() => setCatalogFor(p)}>{lang === 'fr' ? 'Catalogue' : 'Catalog'}</button>}
-                              </div>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                    {filteredProducts.length === 0 && (
-                      <Empty
-                        icon={<Package size={20} />}
-                        title={query
-                          ? (lang === 'fr' ? 'Aucun produit ne correspond à votre recherche' : 'No products match your search')
-                          : (lang === 'fr' ? 'Votre catalogue est prêt pour sa première annonce.' : 'Your catalogue is ready for its first listing.')}
-                        text={query
-                          ? (lang === 'fr' ? 'Essayez un autre titre, slug ou SKU.' : 'Try another title, slug or SKU.')
-                          : (lang === 'fr' ? 'Ajoutez un vrai produit ou service ; aucun exemple n’est préchargé.' : 'Add a real product or service; no sample listings are preloaded.')}
-                        action={!query ? <Btn variant="accent" size="sm" icon={<Plus size={14} aria-hidden="true" />} onClick={() => setProduct(blankProduct(settings.base_currency))}>{lang === 'fr' ? 'Ajouter un produit' : 'Add product'}</Btn> : undefined}
-                      />
-                    )}
-                  </div>
+                  <SectionNav
+                    ariaLabel={lang === 'fr' ? 'Statuts du catalogue' : 'Catalogue statuses'}
+                    label={lang === 'fr' ? 'Statuts' : 'Statuses'}
+                    onSelect={(id) => setProductStatusJump(id.replace(/^prod-/, ''))}
+                    items={(['published', 'draft', 'pending_review', 'suspended', 'archived'] as const).map((status) => ({
+                      id: `prod-${status}`,
+                      label: statusLabel(status, lang),
+                      hint: filteredProducts.filter((product) => (product.status || 'draft') === status).length,
+                    }))}
+                  />
+                  <ProductStatusBlocks
+                    lang={lang}
+                    products={filteredProducts}
+                    query={query}
+                    openStatus={productStatusJump}
+                    onOpenStatusChange={setProductStatusJump}
+                    onEdit={(product) => setProduct(productToForm(product))}
+                    onCatalog={(product) => setCatalogFor(product)}
+                    onAdd={() => setProduct(blankProduct(settings.base_currency))}
+                  />
                 </>
               )}
 
@@ -1388,14 +1360,26 @@ export default function AdminConsole() {
                     <div><div className="adm-eyebrow">{meta.eyebrow}</div><h1>{meta.title}</h1><p>{meta.lede}</p></div>
                     <div className="adm-head-actions"><Btn variant="secondary" icon={<RefreshCw size={15} aria-hidden="true" />} onClick={() => void reload()} loading={loading}>{lang === 'fr' ? 'Actualiser' : 'Refresh'}</Btn></div>
                   </div>
-                  <PaymentDiagnostics lang={lang} />
-                  <OrdersSection
-                    lang={lang}
-                    orders={paidOrders}
-                    busy={busy}
-                    onUpdate={updateOrder}
-                    onOpen={(o) => setOrderDetail(o)}
+                  <SectionNav
+                    ariaLabel={lang === 'fr' ? 'Blocs des commandes' : 'Order blocks'}
+                    label={lang === 'fr' ? 'Aller à' : 'Jump to'}
+                    items={[
+                      { id: 'ord-list', label: lang === 'fr' ? 'Commandes' : 'Orders', hint: paidOrders.length },
+                      { id: 'ord-diagnostics', label: lang === 'fr' ? 'Diagnostic des paiements' : 'Payment diagnostics' },
+                    ]}
                   />
+                  <div id="ord-list" className="adm-anchor-target">
+                    <OrdersSection
+                      lang={lang}
+                      orders={paidOrders}
+                      busy={busy}
+                      onUpdate={updateOrder}
+                      onOpen={(o) => setOrderDetail(o)}
+                    />
+                  </div>
+                  <div id="ord-diagnostics" className="adm-anchor-target">
+                    <PaymentDiagnostics lang={lang} />
+                  </div>
                 </>
               )}
 
@@ -1825,6 +1809,17 @@ function OverviewTab({
         </div>
       </div>
 
+      <SectionNav
+        ariaLabel={fr ? 'Blocs de l’aperçu' : 'Overview blocks'}
+        label={fr ? 'Aller à' : 'Jump to'}
+        items={[
+          { id: 'ov-orders', label: fr ? 'Commandes récentes' : 'Recent orders', hint: data.orders.length },
+          { id: 'ov-checklist', label: fr ? 'Checklist de préparation' : 'Readiness checklist', hint: checklist.filter((item) => !item.ok).length || null, tone: checklist.some((item) => !item.ok) ? 'warn' : 'default' },
+          { id: 'ov-pulse', label: fr ? 'Pouls opérationnel' : 'Operational pulse', hint: stats.newMessages > 0 ? stats.newMessages : null },
+          { id: 'ov-payments', label: fr ? 'Intégration des paiements' : 'Payment integration', hint: paidAny ? '✓' : null },
+        ]}
+      />
+
       <div className="adm-stats">
         <div className="adm-stat">
           <div className="adm-stat-top">{fr ? 'Revenus payés (30 j)' : 'Paid revenue (30d)'} <TrendingUp size={16} aria-hidden="true" /></div>
@@ -1849,12 +1844,12 @@ function OverviewTab({
       </div>
 
       <div className="adm-grid-main">
-        <section className="adm-card">
+        <section className="adm-card adm-anchor-target" id="ov-orders">
           <div className="adm-card-head">
             <div><h2>{fr ? 'Commandes récentes' : 'Recent orders'}</h2><p>{fr ? 'Dernières activités de paiement.' : 'The latest checkout activity.'}</p></div>
             <button type="button" className="adm-link-btn" onClick={() => onGo('orders')}>{fr ? 'Toutes les commandes' : 'All orders'} <ArrowRight size={14} aria-hidden="true" /></button>
           </div>
-          <div className="adm-card-section">
+          <div className="adm-card-section is-scroll-tall">
             {data.orders.slice(0, 6).length ? (
               data.orders.slice(0, 6).map((o) => (
                 <button key={o.id} type="button" className="adm-recent-row" style={{ width: '100%', textAlign: 'left' }} onClick={() => onOpenOrder(o)}>
@@ -1872,7 +1867,7 @@ function OverviewTab({
           </div>
         </section>
 
-        <section className="adm-card">
+        <section className="adm-card adm-anchor-target" id="ov-checklist">
           <div className="adm-card-head">
             <div><h2>{fr ? 'Checklist de préparation' : 'Readiness checklist'}</h2><p>{fr ? 'Points clés avant de recevoir des commandes en direct.' : 'Key items before taking live orders.'}</p></div>
             <ShieldCheck size={18} aria-hidden="true" style={{ color: '#89769b' }} />
@@ -1892,7 +1887,7 @@ function OverviewTab({
       <div style={{ height: 16 }} />
 
       <div className="adm-grid-2">
-        <section className="adm-card">
+        <section className="adm-card adm-anchor-target" id="ov-pulse">
           <div className="adm-card-head"><div><h2>{fr ? 'Pouls opérationnel' : 'Operational pulse'}</h2><p>{fr ? 'État en direct des messages, fournisseurs et livraisons.' : 'Live status across messages, suppliers and shipping.'}</p></div></div>
           <div className="adm-card-section">
             <dl className="adm-kv">
@@ -1913,7 +1908,7 @@ function OverviewTab({
           </div>
         </section>
 
-        <section className="adm-card">
+        <section className="adm-card adm-anchor-target" id="ov-payments">
           <div className="adm-card-head">
             <div><h2>{fr ? 'Intégration des paiements' : 'Payment integration'}</h2><p>{fr ? 'Le paiement reste sécurisé tant que les clés en direct ne sont pas configurées.' : 'Checkout remains safe until live keys are configured.'}</p></div>
             <Globe2 size={18} aria-hidden="true" style={{ color: '#89769b' }} />

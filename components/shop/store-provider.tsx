@@ -5,6 +5,7 @@ import type { Locale } from '../../lib/i18n';
 import { formatMinor } from '../../lib/format';
 import { DEFAULT_PUBLIC_SETTINGS, type PublicSettings } from '../../lib/commerce/types';
 import { detectCountry } from '../../lib/geo-detect';
+import type { ShippingChoice } from '../../lib/shipping/types';
 
 export interface CartLineClient {
   key: string;
@@ -104,6 +105,11 @@ interface StoreContextValue {
   applyCoupon: (code: string | null) => Promise<void>;
   refreshCart: () => Promise<void>;
   formatPrice: (baseMinor: number | null | undefined, currency?: string) => string;
+  /** Converts a base-currency amount into the display currency (minor units). */
+  convertFromBase: (baseMinor: number | null | undefined) => number;
+  /** The shipping service the buyer picked, kept across pages until checkout. */
+  shippingChoice: ShippingChoice | null;
+  setShippingChoice: (choice: ShippingChoice | null) => void;
   onCurrencyChange?: (currency: string) => void;
   settings: PublicSettings;
 }
@@ -122,6 +128,8 @@ const CURRENCY_LOCALE_KEY = 'av_currency';
    months ago must not survive a move to another country. */
 const CURRENCY_COUNTRY_KEY = 'av_currency_country';
 const THEME_KEY = 'av_theme';
+const SHIPPING_KEY = 'av_shipping_choice';
+const SHIPPING_COUNTRY_KEY = 'av_shipping_choice_country';
 
 /** One year cookie so the *next* server render already knows the visitor's country. */
 function writeCountryCookie(country: string | null): void {
@@ -169,6 +177,7 @@ export function StoreProvider({
   const [cartBusy, setCartBusy] = useState(false);
   const [cartOpen, setCartOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [shippingChoice, setShippingChoiceState] = useState<ShippingChoice | null>(null);
   const bootstrapped = useRef(false);
 
   const applyConfig = useCallback((cfg: {
@@ -183,6 +192,38 @@ export function StoreProvider({
     if (typeof cfg.fxAvailable === 'boolean') setFxAvailable(cfg.fxAvailable);
     if (cfg.country !== undefined) setCountryState(cfg.country);
   }, []);
+
+  /* A shipping choice belongs to a destination: the same carrier name does not mean the same
+     service (or the same price) for another country, so it is dropped when the country changes. */
+  useEffect(() => {
+    try {
+      const raw = readStored(SHIPPING_KEY);
+      const storedFor = readStored(SHIPPING_COUNTRY_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as { method?: string; carrier?: string } | null;
+      if (!parsed || (parsed.method !== 'supplier' && parsed.method !== 'express') || typeof parsed.carrier !== 'string') return;
+      if (storedFor && country && storedFor !== country) return;
+      setShippingChoiceState({ method: parsed.method, carrier: parsed.carrier });
+    } catch {
+      // ignore malformed storage
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const setShippingChoice = useCallback((choice: ShippingChoice | null) => {
+    setShippingChoiceState(choice);
+    try {
+      if (!choice) {
+        window.localStorage.removeItem(SHIPPING_KEY);
+        window.localStorage.removeItem(SHIPPING_COUNTRY_KEY);
+        return;
+      }
+      window.localStorage.setItem(SHIPPING_KEY, JSON.stringify(choice));
+      window.localStorage.setItem(SHIPPING_COUNTRY_KEY, country ?? '');
+    } catch {
+      // ignore storage failure
+    }
+  }, [country]);
 
   const loadConfig = useCallback(async (nextCurrency: string | null, nextCountry: string | null) => {
     const params = new URLSearchParams();
@@ -341,6 +382,13 @@ export function StoreProvider({
     clearCart: async () => { await cartAction({ action: 'clear' }); },
     applyCoupon: async (code) => { await cartAction({ action: 'coupon', code }); },
     refreshCart,
+    convertFromBase: (baseMinor) => {
+      const valueMinor = Number(baseMinor ?? 0);
+      if (baseCurrency === currency) return valueMinor;
+      return Math.round(valueMinor * appliedRate * 10 ** (currencyExponentSafe(currency) - currencyExponentSafe(baseCurrency)));
+    },
+    shippingChoice,
+    setShippingChoice,
     formatPrice: (baseMinor, currencyOverride) => {
       const from = (currencyOverride || baseCurrency).toUpperCase();
       const valueMinor = Number(baseMinor ?? 0);
@@ -351,6 +399,7 @@ export function StoreProvider({
   }), [
     locale, settings, currency, baseCurrency, country, rate, appliedRate, rateAt, fxAvailable, theme, pricing,
     cartBusy, cartOpen, searchOpen, setTheme, setCurrency, setCountry, addToCart, cartAction, refreshCart,
+    shippingChoice, setShippingChoice,
   ]);
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;

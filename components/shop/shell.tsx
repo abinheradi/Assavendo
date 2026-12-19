@@ -396,6 +396,17 @@ export function CartDrawer() {
                 <strong>−{formatMinor(pricing.display.discountMinor, currency, locale)}</strong>
               </div>
             )}
+            {store.shippingChoice && (
+              <div className="summary-row" style={{ fontSize: '0.82rem' }}>
+                <span>{locale === 'fr' ? 'Livraison' : 'Shipping'}</span>
+                <span style={{ textAlign: 'right' }}>
+                  <b style={{ fontWeight: 600 }}>{store.shippingChoice.carrier}</b>
+                  {typeof store.shippingChoice.priceMinor === 'number' && (
+                    <> · {store.formatPrice(store.shippingChoice.priceMinor, store.shippingChoice.currency)}</>
+                  )}
+                </span>
+              </div>
+            )}
             <p className="summary-note">{t('calculatedAtCheckout')}</p>
             <Link href={`/${locale}/cart`} className="btn btn-outline btn-block" onClick={() => store.setCartOpen(false)}>{t('viewCart')}</Link>
             <Link href={`/${locale}/checkout`} className="btn btn-primary btn-block" onClick={() => store.setCartOpen(false)}>

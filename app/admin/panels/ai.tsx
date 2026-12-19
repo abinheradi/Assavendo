@@ -12,6 +12,7 @@ import { Alert, Btn, Chip, Empty, Modal, fmtDate } from '../ui';
 import { statusLabel } from '../labels';
 import { SupplierImportModal } from './supplier-import';
 import { AI_TEXT, type AiTextKey } from './ai-i18n';
+import { SectionNav } from './section-nav';
 
 /* -------------------------------------------------------------------------- */
 /* Local types (mirror the API responses)                                     */
@@ -706,6 +707,18 @@ export function AiPanel({ lang, onOpenProducts, openSupplierImport, onSupplierIm
         </div>
       </div>
 
+      <SectionNav
+        ariaLabel={fr ? 'Blocs de l’automatisation' : 'Automation blocks'}
+        label={fr ? 'Aller à' : 'Jump to'}
+        items={[
+          { id: 'ai-providers', label: uiText('providersTitle'), hint: providers.length || null },
+          { id: 'ai-routing', label: uiText('orderResearch') },
+          { id: 'ai-drafting', label: uiText('orderDrafting') },
+          { id: 'ai-new-run', label: uiText('runNewTitle') },
+          { id: 'ai-runs', label: uiText('runsTitle'), hint: runs.length || null },
+        ]}
+      />
+
       {loadError && <Alert kind="error">{loadError}</Alert>}
       {loading && !data && <Alert kind="info">{fr ? 'Chargement…' : 'Loading…'}</Alert>}
 
@@ -753,7 +766,7 @@ export function AiPanel({ lang, onOpenProducts, openSupplierImport, onSupplierIm
           </div>
 
           {/* ------------------------------ Providers ------------------------------ */}
-          <div className="adm-card">
+          <div className="adm-card adm-anchor-target" id="ai-providers">
             <div className="adm-card-head">
               <div>
                 <h2>{uiText('providersTitle')}</h2>
@@ -869,7 +882,7 @@ export function AiPanel({ lang, onOpenProducts, openSupplierImport, onSupplierIm
 
           {/* ------------------------------ Failover order ------------------------------ */}
           <div className="adm-grid-2">
-            <div className="adm-card">
+            <div className="adm-card adm-anchor-target" id="ai-routing">
               <div className="adm-card-head">
                 <div>
                   <h2>{uiText('orderResearch')}</h2>
@@ -889,7 +902,7 @@ export function AiPanel({ lang, onOpenProducts, openSupplierImport, onSupplierIm
                 )}
               </div>
             </div>
-            <div className="adm-card">
+            <div className="adm-card adm-anchor-target" id="ai-drafting">
               <div className="adm-card-head">
                 <div>
                   <h2>{uiText('orderDrafting')}</h2>
@@ -912,7 +925,7 @@ export function AiPanel({ lang, onOpenProducts, openSupplierImport, onSupplierIm
           </div>
 
           {/* ------------------------------ New run ------------------------------ */}
-          <div className="adm-card">
+          <div className="adm-card adm-anchor-target" id="ai-new-run">
             <div className="adm-card-head">
               <div>
                 <h2>{uiText('runNewTitle')}</h2>
@@ -1031,7 +1044,7 @@ export function AiPanel({ lang, onOpenProducts, openSupplierImport, onSupplierIm
           </div>
 
           {/* ------------------------------ Runs ------------------------------ */}
-          <div className="adm-card">
+          <div className="adm-card adm-anchor-target" id="ai-runs">
             <div className="adm-card-head">
               <div>
                 <h2>{uiText('runsTitle')}</h2>

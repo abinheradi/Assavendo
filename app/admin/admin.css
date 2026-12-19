@@ -608,3 +608,57 @@
 .adm-details > summary::-webkit-details-marker { display: none; }
 .adm-details > summary::before { content: '▸'; font-size: 11px; color: var(--adm-ink-3, #8a8378); display: inline-block; transition: transform 0.15s ease; }
 .adm-details[open] > summary::before { transform: rotate(90deg); }
+
+/* ---------- Floating section menu (long admin pages) ---------- */
+.adm-anchor-nav {
+  position: sticky; top: 60px; z-index: 25;
+  display: flex; align-items: center; gap: 10px;
+  margin: 0 0 16px; padding: 8px 10px;
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(10px);
+  border: 1px solid var(--adm-line);
+  border-radius: 12px;
+  box-shadow: var(--adm-shadow);
+}
+.adm-anchor-label { font-size: 10px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: var(--adm-ink-3); white-space: nowrap; }
+.adm-anchor-track { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; flex: 1; min-width: 0; }
+.adm-anchor-track::-webkit-scrollbar { display: none; }
+.adm-anchor {
+  display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
+  padding: 6px 11px; border-radius: 999px; border: 1px solid transparent;
+  font-size: 12.5px; font-weight: 550; color: var(--adm-ink-2); background: transparent; cursor: pointer;
+  transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+.adm-anchor:hover { background: var(--adm-panel-2); color: var(--adm-ink); }
+.adm-anchor.is-on { background: var(--adm-ink); color: #fbf8f2; border-color: var(--adm-ink); }
+.adm-anchor.is-warn { color: #9a3412; }
+.adm-anchor.is-warn.is-on { background: #9a3412; border-color: #9a3412; color: #fff7ed; }
+.adm-anchor-count {
+  display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px;
+  border-radius: 999px; font-size: 10.5px; font-weight: 700;
+  background: rgba(0, 0, 0, 0.08); color: inherit;
+}
+.adm-anchor.is-on .adm-anchor-count { background: rgba(255, 255, 255, 0.22); }
+.adm-anchor-target { scroll-margin-top: 120px; }
+
+/* Scrollable block bodies: a long list never pushes the next block out of reach. */
+.adm-card-section.is-scroll { max-height: 320px; overflow-y: auto; scrollbar-width: thin; }
+.adm-card-section.is-scroll-tall { max-height: 460px; overflow-y: auto; scrollbar-width: thin; }
+
+/* ---------- Products grouped by status ---------- */
+.adm-status-block { border: 1px solid var(--adm-line); border-radius: var(--adm-radius); background: var(--adm-panel); box-shadow: var(--adm-shadow); margin-bottom: 12px; overflow: hidden; }
+.adm-status-block > summary {
+  display: flex; align-items: center; gap: 10px; padding: 12px 16px; cursor: pointer; list-style: none;
+}
+.adm-status-block > summary::-webkit-details-marker { display: none; }
+.adm-status-block > summary:hover { background: var(--adm-panel-2); }
+.adm-status-block .adm-status-title { font-size: 13.5px; font-weight: 650; }
+.adm-status-block .adm-status-sub { font-size: 11.5px; color: var(--adm-ink-3); }
+.adm-status-block .adm-status-spacer { margin-left: auto; }
+.adm-status-block .adm-status-chev { color: var(--adm-ink-3); transition: transform 140ms ease; }
+.adm-status-block[open] .adm-status-chev { transform: rotate(180deg); }
+.adm-status-block .adm-table-wrap { border: 0; border-top: 1px solid var(--adm-line); border-radius: 0; box-shadow: none; }
+@media (max-width: 720px) {
+  .adm-anchor-nav { top: 56px; border-radius: 10px; }
+  .adm-anchor-label { display: none; }
+}

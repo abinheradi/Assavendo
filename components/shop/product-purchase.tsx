@@ -1,13 +1,14 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { Check, Download, Minus, Plus, ShieldCheck, Truck, Wrench } from 'lucide-react';
+import { Check, ChevronDown, Download, Minus, Plus, ShieldCheck, Truck, Wrench } from 'lucide-react';
 import { useStore } from './store-provider';
 import { collapseRepeatedParagraphs } from '../../lib/text';
 import { PRODUCT_TYPE_LABELS, createTranslator, isNeutralUnit, issueMessage, unitLabel } from '../../lib/i18n';
 import { formatMinor, formatQuantity } from '../../lib/format';
 import type { CatalogCard } from './shell';
 import { countryName } from '../../lib/commerce/regions';
+import { ShippingChooser } from './shipping-chooser';
 
 /** Pure client-side preview of tier pricing. The authoritative amount is always recomputed server-side. */
 function previewTier(base: number, tiers: CatalogCard['tiers'], qty: number, mode: string) {
@@ -69,12 +70,28 @@ export function ProductPurchase({ product, locale }: { product: CatalogCard; loc
   const [variantId, setVariantId] = useState<string>(variants.length === 1 ? variants[0].id : '');
   /* One quantity per model: a buyer can take « Noir × 2 » and « Blanc × 1 » in the same order. */
   const [picks, setPicks] = useState<Record<string, number>>({});
+  const [variantQuery, setVariantQuery] = useState('');
+  const [modelsOpen, setModelsOpen] = useState(variants.length <= 6);
   const [quantity, setQuantity] = useState<number>(Math.max(1, product.minOrderQuantity));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [added, setAdded] = useState(false);
 
   const variant = variants.find((v) => v.id === variantId) ?? null;
+  const chosenCount = Object.values(picks).filter((value) => value > 0).length;
+  /* The shipping preview quotes what would leave the warehouse if the buyer added this page. */
+  const shippingPreviewQuantity = multiVariant
+    ? Math.max(1, Object.values(picks).reduce((total, value) => total + Math.max(0, value), 0))
+    : quantity;
+  const shippingPreviewVariant = multiVariant
+    ? (Object.entries(picks).find(([, value]) => value > 0)?.[0] ?? null)
+    : (variantId || null);
+  const visibleVariants = useMemo(() => {
+    const needle = variantQuery.trim().toLowerCase();
+    return variants
+      .map((entry, index) => ({ v: entry, index }))
+      .filter(({ v, index }) => !needle || variantDisplayName(v.name, product.title, index, locale).toLowerCase().includes(needle));
+  }, [variants, variantQuery, product.title, locale]);
   const baseUnit = variant?.priceMinor ?? product.basePriceMinor;
   const multiple = Math.max(1, product.orderMultiple);
   const min = Math.max(1, product.minOrderQuantity);
@@ -235,23 +252,41 @@ export function ProductPurchase({ product, locale }: { product: CatalogCard; loc
       </div>
 
       {multiVariant && (
-        <div className="field">
-          <span className="variant-title">{locale === 'fr' ? 'Choisissez vos modèles' : 'Choose your models'}</span>
-          <p className="field-hint" style={{ marginTop: 0 }}>
-            {locale === 'fr'
-              ? 'Un modèle par ligne, avec sa quantité : vous pouvez commander plusieurs modèles, tailles ou couleurs dans la même commande.'
-              : 'One model per line with its own quantity: order several models, sizes or colours in a single order.'}
-          </p>
+        <details
+          className="variant-block"
+          open={modelsOpen}
+          onToggle={(event) => setModelsOpen((event.currentTarget as HTMLDetailsElement).open)}
+        >
+          <summary>
+            <span>
+              {locale === 'fr' ? 'Modèles' : 'Models'}
+              <span className="variant-count"> · {variants.length}</span>
+              {chosenCount > 0 && <span className="variant-count"> · {chosenCount} {locale === 'fr' ? 'choisi(s)' : 'selected'}</span>}
+            </span>
+            <ChevronDown size={15} className="chev" aria-hidden="true" />
+          </summary>
+          {variants.length > 10 && (
+            <div className="variant-tools">
+              <input
+                className="input"
+                type="search"
+                value={variantQuery}
+                onChange={(event) => setVariantQuery(event.target.value)}
+                placeholder={locale === 'fr' ? 'Rechercher un modèle, une taille, une couleur…' : 'Search a model, size or colour…'}
+                aria-label={locale === 'fr' ? 'Rechercher un modèle' : 'Search a model'}
+              />
+            </div>
+          )}
           <div className="variant-list" role="group" aria-label={t('variant')}>
-            {variants.map((entry, index) => {
+            {visibleVariants.map(({ v: entry, index }) => {
               const picked = picks[entry.id] ?? 0;
               const label = variantDisplayName(entry.name, product.title, index, locale);
               return (
                 <div key={entry.id} className={`variant-row${picked > 0 ? ' is-selected' : ''}`}>
                   <span className="variant-name">
-                    <b>{label}</b>
+                    <b title={label}>{label}</b>
                     {entry.priceMinor !== null && (
-                      <small className="muted">{store.formatPrice(entry.priceMinor, entry.currency)}</small>
+                      <small>{store.formatPrice(entry.priceMinor, entry.currency)}</small>
                     )}
                   </span>
                   <div className="qty-picker sm">
@@ -261,7 +296,7 @@ export function ProductPurchase({ product, locale }: { product: CatalogCard; loc
                       disabled={picked <= 0}
                       onClick={() => setPick(entry.id, Math.max(0, picked - Math.max(1, multiple)))}
                     >
-                      <Minus size={14} />
+                      <Minus size={13} />
                     </button>
                     <input
                       type="number"
@@ -270,7 +305,7 @@ export function ProductPurchase({ product, locale }: { product: CatalogCard; loc
                       min={0}
                       max={effectiveMax ?? undefined}
                       step={Math.max(1, multiple)}
-                      onChange={(e) => setPick(entry.id, Number(e.target.value))}
+                      onChange={(event) => setPick(entry.id, Number(event.target.value))}
                     />
                     <button
                       type="button"
@@ -278,14 +313,17 @@ export function ProductPurchase({ product, locale }: { product: CatalogCard; loc
                       disabled={effectiveMax !== null && picked + Math.max(1, multiple) > effectiveMax}
                       onClick={() => setPick(entry.id, picked + Math.max(1, multiple))}
                     >
-                      <Plus size={14} />
+                      <Plus size={13} />
                     </button>
                   </div>
                 </div>
               );
             })}
+            {visibleVariants.length === 0 && (
+              <p className="variant-empty">{locale === 'fr' ? 'Aucun modèle ne correspond.' : 'No model matches.'}</p>
+            )}
           </div>
-        </div>
+        </details>
       )}
 
       {(Array.isArray(product.tiers) ? product.tiers : []).length > 0 && (
@@ -356,6 +394,15 @@ export function ProductPurchase({ product, locale }: { product: CatalogCard; loc
         <div className="alert alert-warning">{t('outOfStock')}</div>
       )}
       {error && <div className="alert alert-error" role="alert">{error}</div>}
+
+      {/* The delivery modes are visible here, before the cart: same carriers, same prices. */}
+      {product.type === 'physical_dropship' && (
+        <ShippingChooser
+          preview={{ productId: product.id, variantId: shippingPreviewVariant, quantity: shippingPreviewQuantity }}
+          title={locale === 'fr' ? 'Mode de livraison' : 'Delivery method'}
+        />
+      )}
+
       <p className="field-hint">
         {locale === 'fr'
           ? 'Le montant définitif (remises, change, livraison) est recalculé et figé côté serveur dans le devis avant paiement.'
