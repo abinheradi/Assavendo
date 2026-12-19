@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation';
 import { ChevronRight } from 'lucide-react';
 import { getPublishedCatalog, getShippingZones, getStoreCategories, publicProduct } from '../../../../lib/commerce/store';
 import { countryName, isWorldwide } from '../../../../lib/commerce/regions';
+import { absoluteUrl } from '../../../../lib/media/public-image';
 import { formatMoney } from '../../../../lib/money';
 import { attributeRows, categoryRole, type CategoryNode } from '../../../../lib/commerce/category-roles';
 import { createTranslator, isLocale, PRODUCT_TYPE_LABELS } from '../../../../lib/i18n';
@@ -33,7 +34,7 @@ export async function generateMetadata({ params }: { params: Promise<{ locale: s
     title: p.title,
     description: p.shortDescription || p.description.slice(0, 160),
     alternates: { canonical: `/${locale}/product/${p.slug}`, languages: { fr: `/fr/product/${p.slug}`, en: `/en/product/${p.slug}` } },
-    openGraph: { title: p.title, description: p.shortDescription, images: p.image ? [p.image] : undefined },
+    openGraph: { title: p.title, description: p.shortDescription, images: p.image ? [absoluteUrl(p.image)!] : undefined },
   };
 }
 
@@ -61,7 +62,7 @@ export default async function ProductPage({ params }: { params: Promise<{ locale
     name: product.title,
     description: product.shortDescription || product.description,
     sku: product.sku ?? undefined,
-    image: product.image ? [product.image] : undefined,
+    image: product.image ? [absoluteUrl(product.image)!] : undefined,
     brand: { '@type': 'Brand', name: 'Assavendo' },
     url: `${(process.env.APP_URL || 'https://assavendo.store').replace(/\/$/, '')}/${locale}/product/${product.slug}`,
     offers: {
