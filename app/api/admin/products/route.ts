@@ -109,7 +109,7 @@ function applyAdvanced(target: Record<string, unknown>, source: Record<string, u
     target.gallery = gallery;
   }
   if (has(source, 'video_urls')) {
-    const videos = cleanUrlList(source.video_urls, 4);
+    const videos = cleanUrlList(source.video_urls, 6);
     if (!videos) return 'Videos must be a list of URLs.';
     target.video_urls = videos;
   }

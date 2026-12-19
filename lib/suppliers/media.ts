@@ -12,7 +12,7 @@ const VIDEO_MAX = 6;
  * Best effort by design: a slow or blocked page leaves the record untouched.
  */
 export async function enrichSupplierMedia(product: ImportedProduct, timeoutMs = 8000): Promise<ImportedProduct> {
-  const page = product.sourceUrl;
+  const page = product.pageUrl || product.sourceUrl;
   if (!/^https?:\/\//i.test(page)) return product;
 
   const controller = new AbortController();

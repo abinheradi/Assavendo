@@ -98,12 +98,16 @@ async function loadPublishedCatalog(): Promise<CatalogProduct[]> {
       const reserved = Number(av?.reserved_quantity ?? 0);
       quantity = p.backorder_allowed ? null : Math.max(0, Math.floor(stock - reserved));
     }
+    /* Photos and videos are capped separately: slicing the merged list at 20 used to drop
+       every video as soon as a listing had twenty pictures. */
+    const photos = (Array.isArray(p.gallery) ? p.gallery : []).filter((item): item is string => typeof item === 'string');
+    const videos = (Array.isArray((p as unknown as { video_urls?: unknown }).video_urls)
+      ? ((p as unknown as { video_urls: string[] }).video_urls)
+      : []
+    ).filter((item): item is string => typeof item === 'string' && /^https?:\/\//i.test(item));
     return {
       ...p,
-      gallery: [
-        ...(Array.isArray(p.gallery) ? p.gallery : []),
-        ...(Array.isArray((p as unknown as { video_urls?: unknown }).video_urls) ? ((p as unknown as { video_urls: string[] }).video_urls) : []),
-      ].slice(0, 20),
+      gallery: [...photos.slice(0, 20), ...videos.slice(0, 6)],
       tags: Array.isArray(p.tags) ? p.tags : [],
       metadata: p.metadata ?? {},
       variants: variants.filter((v) => v.product_id === p.id),

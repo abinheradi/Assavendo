@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, Package, Play, X } from 'lucide-react';
+import { playbackUrl } from '../../lib/media/playback';
 
 const VIDEO = /\.(mp4|webm|mov)(?:$|[?#])/i;
 
@@ -67,7 +68,7 @@ export function ProductGallery({
     <div className="gallery">
       <div className="detail-media gallery-main">
         {isVideo(current) ? (
-          <video src={current} controls playsInline preload="metadata" aria-label={title} />
+          <video src={playbackUrl(current)} controls playsInline preload="metadata" aria-label={title} />
         ) : (
           <button type="button" className="gallery-open" onClick={() => setZoom(true)} aria-label={label} title={label}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -102,7 +103,7 @@ export function ProductGallery({
             >
               {isVideo(src) ? (
                 <>
-                  <video src={src} muted preload="metadata" aria-hidden="true" />
+                  <video src={playbackUrl(src)} muted preload="metadata" aria-hidden="true" />
                   <span className="gallery-play"><Play size={14} aria-hidden="true" /></span>
                 </>
               ) : (
@@ -130,7 +131,7 @@ export function ProductGallery({
             </button>
           )}
           {isVideo(current) ? (
-            <video src={current} controls autoPlay playsInline onClick={(e) => e.stopPropagation()} />
+            <video src={playbackUrl(current)} controls autoPlay playsInline onClick={(e) => e.stopPropagation()} />
           ) : (
             /* eslint-disable-next-line @next/next/no-img-element */
             <img src={current} alt={title} onClick={(e) => e.stopPropagation()} />

@@ -4,6 +4,8 @@ export type SupplierKey = 'aliexpress' | 'cj';
 
 export interface ImportedVariant {
   sku: string | null;
+  /** Supplier-side variant id (CJ `vid`); required to quote freight and place an order. */
+  vid?: string | null;
   name: string;
   priceMinor: number | null;
   stock: number | null;
@@ -13,11 +15,17 @@ export interface ImportedProduct {
   provider: SupplierKey;
   providerLabel: string;
   sourceUrl: string;
+  /** The page the operator pasted, when it is more precise than the API link. */
+  pageUrl?: string | null;
   externalId: string;
   title: string;
   description: string;
   images: string[];
   videos: string[];
+  /** Raw supplier video records (id, cover, duration) when the API exposes them. */
+  videoRecords?: Array<{ id: string; url: string; cover: string | null; duration: number | null; free: boolean }>;
+  /** Clips the supplier sells: reported so an empty gallery is understood, never imported. */
+  videosSkippedPaid?: number;
   /** Category labels as the supplier names them, most specific first. */
   categoryHints: string[];
   priceMinor: number | null;

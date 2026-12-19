@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { RefreshCw, Save } from 'lucide-react';
+import { Copy, Mail, Package, Phone, RefreshCw, Save, Truck, Wallet } from 'lucide-react';
 import { formatMoney } from '../../../lib/money';
 import { useAdmin } from '../context';
 import type { AdminLang } from '../i18n';
@@ -16,6 +16,30 @@ interface Detail {
   payments: Row[];
   jobs: Row[];
   downloads: Row[];
+}
+
+/** Quote returned by the supplier-order route: lines, carriers, balance and blockers. */
+interface SupplierQuote {
+  supplier: { id: string; name: string; adapter: string; warehouseCountry: string | null } | null;
+  address: Record<string, string | null>;
+  addressText: string;
+  contact: { email: string; orderNumber: string };
+  items: Array<{
+    id: string;
+    title: string;
+    quantity: number;
+    sku: string;
+    vid: string | null;
+    productUrl: string | null;
+    costMinor: number | null;
+    resolved: boolean;
+    note: string | null;
+  }>;
+  freight: Array<{ logisticName: string; price: number; aging: string }>;
+  balance: { amount: number; currency: string } | null;
+  estimated: { itemsMinor: number; freightUsd: number | null; currency: string };
+  apiReady: boolean;
+  warnings: string[];
 }
 
 function money(value: unknown, currency: string) {
@@ -45,6 +69,11 @@ export function OrderDetailModal({
   const [notes, setNotes] = useState('');
   const [sendingLinks, setSendingLinks] = useState(false);
   const [notesLoaded, setNotesLoaded] = useState(false);
+  const [quote, setQuote] = useState<SupplierQuote | null>(null);
+  const [quoteError, setQuoteError] = useState('');
+  const [quoteLoading, setQuoteLoading] = useState(false);
+  const [logisticName, setLogisticName] = useState('');
+  const [placing, setPlacing] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -113,6 +142,106 @@ export function OrderDetailModal({
       setSendingLinks(false);
     }
   }
+
+  /** Asks CJ for the carriers, the balance and the variant ids of every line. */
+  const loadQuote = useCallback(async () => {
+    setQuoteLoading(true);
+    setQuoteError('');
+    try {
+      const res = (await api(`/api/admin/orders/supplier-order?id=${order.id}`, 'GET')) as SupplierQuote;
+      setQuote(res);
+      setLogisticName((current) => current || res?.freight?.[0]?.logisticName || '');
+    } catch (e) {
+      setQuoteError(e instanceof Error ? e.message : (fr ? 'Devis fournisseur indisponible.' : 'Supplier quote unavailable.'));
+    } finally {
+      setQuoteLoading(false);
+    }
+  }, [api, order.id, fr]);
+
+  useEffect(() => {
+    if (detail && !quote && !quoteLoading && !quoteError) void loadQuote();
+  }, [detail, quote, quoteLoading, quoteError, loadQuote]);
+
+  /** Clipboard write with a fallback for browsers that refuse it outside a user gesture. */
+  async function copyValue(label: string, value: string) {
+    const text = (value ?? '').trim();
+    if (!text) {
+      toast('error', fr ? 'Rien à copier sur cette ligne.' : 'Nothing to copy on this line.');
+      return;
+    }
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+      } else {
+        const area = document.createElement('textarea');
+        area.value = text;
+        area.style.position = 'fixed';
+        area.style.opacity = '0';
+        document.body.appendChild(area);
+        area.select();
+        document.execCommand('copy');
+        area.remove();
+      }
+      toast('success', fr ? `${label} copié.` : `${label} copied.`);
+    } catch {
+      toast('error', fr ? 'Copie impossible : sélectionnez le texte à la main.' : 'Copy failed: select the text manually.');
+    }
+  }
+
+  /** Creates the supplier order; the payment is a separate, explicit decision. */
+  async function placeSupplierOrder(pay: boolean) {
+    if (!quote) return;
+    const supplierName = quote.supplier?.name ?? 'CJ Dropshipping';
+    const carrier = logisticName || quote.freight[0]?.logisticName || '';
+    const ok = await confirm({
+      title: pay
+        ? (fr ? 'Commander et payer avec le solde ?' : 'Place the order and pay from the balance?')
+        : (fr ? 'Créer la commande chez le fournisseur ?' : 'Create the order at the supplier?'),
+      message: pay
+        ? (fr
+          ? `${supplierName} va créer la commande ${quote.contact.orderNumber} et prélever le montant sur votre solde. Transporteur : ${carrier}. Cette action engage votre argent.`
+          : `${supplierName} will create order ${quote.contact.orderNumber} and charge your balance. Carrier: ${carrier}. This spends money.`)
+        : (fr
+          ? `${supplierName} va créer la commande ${quote.contact.orderNumber} sans la payer (transporteur : ${carrier}). Vous pourrez la régler depuis votre compte fournisseur.`
+          : `${supplierName} will create order ${quote.contact.orderNumber} unpaid (carrier: ${carrier}). You can settle it from your supplier account.`),
+      confirmLabel: pay ? (fr ? 'Commander et payer' : 'Place and pay') : (fr ? 'Commander sans payer' : 'Place without paying'),
+      danger: pay,
+    });
+    if (!ok) return;
+    setPlacing(true);
+    try {
+      const res = await api('/api/admin/orders/supplier-order', 'POST', { id: order.id, pay, logisticName });
+      toast('success', fr
+        ? `Commande ${res?.placed?.orderNumber ?? ''} créée chez ${supplierName}${res?.placed?.paid ? ' et payée' : ''}.`
+        : `Order ${res?.placed?.orderNumber ?? ''} created at ${supplierName}${res?.placed?.paid ? ' and paid' : ''}.`);
+      const warnings = Array.isArray(res?.warnings) ? res.warnings : [];
+      for (const warning of warnings) toast('error', String(warning));
+      await load();
+      onUpdated();
+      await loadQuote();
+    } catch (e) {
+      toast('error', e instanceof Error ? e.message : (fr ? 'Commande fournisseur impossible.' : 'Supplier order failed.'));
+    } finally {
+      setPlacing(false);
+    }
+  }
+
+  const shippingAddress = (detail?.order.shipping_address ?? detail?.order.billing_address ?? null) as Record<string, string | null> | null;
+  const addressCountry = String(shippingAddress?.country ?? detail?.order.shipping_country ?? '').toUpperCase();
+  const addressBlock = shippingAddress
+    ? [
+      shippingAddress.full_name,
+      shippingAddress.company,
+      shippingAddress.line1,
+      shippingAddress.line2,
+      [shippingAddress.postal_code, shippingAddress.city].filter(Boolean).join(' '),
+      shippingAddress.region,
+      addressCountry,
+      shippingAddress.phone ? `Tél : ${shippingAddress.phone}` : '',
+      detail?.order.customer_email ? `E-mail : ${detail.order.customer_email}` : '',
+      detail?.order.order_number ? `Réf. commande : ${detail.order.order_number}` : '',
+    ].filter((line) => Boolean(line && String(line).trim())).join('\n')
+    : '';
 
   const dirty = detail
     ? status !== detail.order.status || fulfillmentStatus !== detail.order.fulfillment_status || paymentStatus !== detail.order.payment_status || notes !== (detail.order.notes || '')
@@ -204,6 +333,163 @@ export function OrderDetailModal({
             </div>
           ) : (
             <Empty icon={<RefreshCw size={18} />} title={fr ? 'Aucun article enregistré' : 'No line items recorded'} />
+          )}
+
+          <div className="adm-section-title"><h3>{fr ? 'Adresse de livraison' : 'Shipping address'}</h3></div>
+          {shippingAddress ? (
+            <div
+              style={{
+                display: 'flex',
+                gap: 18,
+                flexWrap: 'wrap',
+                justifyContent: 'space-between',
+                alignItems: 'flex-start',
+                border: '1px solid var(--adm-line, #e5e7ef)',
+                borderRadius: 12,
+                padding: 14,
+                marginBottom: 12,
+              }}
+            >
+              <address style={{ fontStyle: 'normal', fontSize: 13, lineHeight: 1.6, minWidth: 220 }}>
+                <strong style={{ fontSize: 14 }}>{shippingAddress.full_name || (fr ? 'Nom à compléter' : 'Name to complete')}</strong>
+                {shippingAddress.company ? <div>{shippingAddress.company}</div> : null}
+                <div>{shippingAddress.line1 || (fr ? 'Adresse à compléter' : 'Address to complete')}</div>
+                {shippingAddress.line2 ? <div>{shippingAddress.line2}</div> : null}
+                <div>{[shippingAddress.postal_code, shippingAddress.city].filter(Boolean).join(' ')}</div>
+                <div>{[shippingAddress.region, addressCountry].filter(Boolean).join(' · ')}</div>
+                {shippingAddress.phone ? <div>{fr ? 'Tél.' : 'Phone'} : {shippingAddress.phone}</div> : null}
+                {detail.order.customer_email ? <div>{detail.order.customer_email}</div> : null}
+              </address>
+              <div style={{ display: 'grid', gap: 8, minWidth: 250 }}>
+                <Btn variant="primary" size="sm" icon={<Copy size={14} aria-hidden="true" />} onClick={() => void copyValue(fr ? 'Adresse complète' : 'Full address', addressBlock)}>
+                  {fr ? 'Copier l’adresse complète' : 'Copy the full address'}
+                </Btn>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <Btn variant="secondary" size="sm" icon={<Phone size={14} aria-hidden="true" />} disabled={!shippingAddress.phone} onClick={() => void copyValue(fr ? 'Téléphone' : 'Phone', String(shippingAddress.phone ?? ''))}>
+                    {fr ? 'Téléphone' : 'Phone'}
+                  </Btn>
+                  <Btn variant="secondary" size="sm" icon={<Mail size={14} aria-hidden="true" />} disabled={!detail.order.customer_email} onClick={() => void copyValue('E-mail', String(detail.order.customer_email ?? ''))}>
+                    E-mail
+                  </Btn>
+                  <Btn variant="secondary" size="sm" icon={<Copy size={14} aria-hidden="true" />} onClick={() => void copyValue(fr ? 'Nom et adresse' : 'Name and address', [shippingAddress.full_name, shippingAddress.line1, shippingAddress.line2, [shippingAddress.postal_code, shippingAddress.city].filter(Boolean).join(' '), shippingAddress.region, addressCountry].filter(Boolean).join('\n'))}>
+                    {fr ? 'Adresse seule' : 'Address only'}
+                  </Btn>
+                </div>
+                <span className="modal-note" style={{ margin: 0 }}>
+                  {fr
+                    ? 'Format prêt à coller dans le formulaire de commande CJ Dropshipping ou AliExpress.'
+                    : 'Paste-ready for the CJ Dropshipping or AliExpress order form.'}
+                </span>
+              </div>
+            </div>
+          ) : (
+            <Alert kind="warn">
+              {fr
+                ? 'Aucune adresse n’a été enregistrée sur cette commande : le client a payé sans adresse de livraison exploitable. Contactez-le avant d’expédier.'
+                : 'No address was stored on this order: the customer paid without a usable shipping address. Contact them before shipping.'}
+            </Alert>
+          )}
+
+          <div className="adm-section-title"><h3>{fr ? 'Commande fournisseur' : 'Supplier order'}</h3></div>
+          {quoteLoading && !quote && (
+            <p style={{ color: 'var(--adm-ink-3)', fontSize: 13, marginTop: 0 }}>
+              {fr ? 'Vérification du solde, des transporteurs et des références CJ…' : 'Checking the balance, carriers and CJ references…'}
+            </p>
+          )}
+          {quoteError && <Alert kind="error">{quoteError}</Alert>}
+          {quote && (
+            <>
+              <div className="adm-kv-list" style={{ marginBottom: 10 }}>
+                <span>
+                  <b>{fr ? 'Fournisseur' : 'Supplier'}</b>
+                  {quote.supplier ? `${quote.supplier.name} (${String(quote.supplier.adapter).toUpperCase()})` : (fr ? 'Aucun fournisseur actif' : 'No active supplier')}
+                </span>
+                <span>
+                  <b>{fr ? 'Solde' : 'Balance'}</b>
+                  {quote.balance ? money(Math.round(quote.balance.amount * 100), quote.balance.currency) : (fr ? 'indisponible' : 'unavailable')}
+                </span>
+                <span>
+                  <b>{fr ? 'Coût articles' : 'Items cost'}</b>
+                  {money(quote.estimated.itemsMinor, quote.estimated.currency)}
+                </span>
+                <span>
+                  <b>{fr ? 'Transport' : 'Freight'}</b>
+                  {quote.freight.length
+                    ? `${quote.freight[0].logisticName} · ${money(Math.round(quote.freight[0].price * 100), 'USD')}`
+                    : (fr ? 'aucun transporteur' : 'no carrier')}
+                </span>
+              </div>
+
+              {quote.warnings.map((warning) => <Alert key={warning} kind="warn">{warning}</Alert>)}
+
+              <div className="adm-table-wrap" style={{ boxShadow: 'none', marginBottom: 10 }}>
+                <table className="adm-table adm-table-compact" style={{ minWidth: 520 }}>
+                  <thead>
+                    <tr>
+                      <th>{fr ? 'Article' : 'Item'}</th>
+                      <th>{fr ? 'Référence fournisseur' : 'Supplier reference'}</th>
+                      <th className="cell-num">{fr ? 'Qté' : 'Qty'}</th>
+                      <th>{fr ? 'État' : 'State'}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {quote.items.map((item) => (
+                      <tr key={item.id}>
+                        <td>
+                          <span className="cell-main">{item.title}</span>
+                          {item.productUrl ? (
+                            <a href={item.productUrl} target="_blank" rel="noreferrer" className="cell-sub" style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}>
+                              {fr ? 'Fiche fournisseur' : 'Supplier page'}
+                            </a>
+                          ) : null}
+                        </td>
+                        <td>
+                          <code style={{ fontSize: 11.5 }}>{item.sku || '—'}</code>
+                          {item.vid ? <div className="cell-sub"><code style={{ fontSize: 11 }}>{item.vid}</code></div> : null}
+                        </td>
+                        <td className="cell-num">{item.quantity}</td>
+                        <td>
+                          <Chip tone={item.resolved ? (item.vid ? 'ok' : 'warn') : 'danger'}>
+                            {item.resolved ? (item.vid ? 'CJ' : (fr ? 'SKU seul' : 'SKU only')) : (fr ? 'introuvable' : 'not found')}
+                          </Chip>
+                          {item.note ? <div className="cell-sub">{item.note}</div> : null}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              {quote.freight.length > 1 && (
+                <div className="field" style={{ maxWidth: 380, marginBottom: 10 }}>
+                  <label htmlFor="od-logistic">{fr ? 'Transporteur' : 'Carrier'}</label>
+                  <select id="od-logistic" className="select" value={logisticName} onChange={(e) => setLogisticName(e.target.value)}>
+                    {quote.freight.map((option) => (
+                      <option key={option.logisticName} value={option.logisticName}>
+                        {`${option.logisticName} · ${money(Math.round(option.price * 100), 'USD')}${option.aging ? ` · ${option.aging}` : ''}`}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
+                <Btn variant="secondary" size="sm" icon={<Package size={14} aria-hidden="true" />} loading={placing} disabled={!quote.apiReady} onClick={() => void placeSupplierOrder(false)}>
+                  {fr ? 'Commander sans payer' : 'Place without paying'}
+                </Btn>
+                <Btn variant="primary" size="sm" icon={<Wallet size={14} aria-hidden="true" />} loading={placing} disabled={!quote.apiReady || !quote.balance} onClick={() => void placeSupplierOrder(true)}>
+                  {fr ? 'Commander et payer avec le solde' : 'Place and pay from the balance'}
+                </Btn>
+                <Btn variant="ghost" size="sm" icon={<Truck size={14} aria-hidden="true" />} loading={quoteLoading} onClick={() => void loadQuote()}>
+                  {fr ? 'Actualiser le devis' : 'Refresh quote'}
+                </Btn>
+              </div>
+              <p className="modal-note" style={{ marginTop: 0 }}>
+                {fr
+                  ? 'La commande automatique n’est proposée que si un solde et un transporteur existent. La méthode manuelle reste disponible : copiez l’adresse, puis passez la commande vous-même.'
+                  : 'Automatic ordering is only offered when a balance and a carrier exist. The manual route stays available: copy the address, then place the order yourself.'}
+              </p>
+            </>
           )}
 
           {detail.order.payment_status === 'paid' && detail.items.some((it) => String(it.product_type ?? '').startsWith('digital')) && (
