@@ -102,15 +102,26 @@ Sur Render, ouvrir le service créé, puis **Settings** :
 
 | Réglage | Valeur attendue |
 | --- | --- |
-| **Root Directory** | `services/dna-gateway` |
+| **Branch** / **Branche** | `arena/39f9e7eb-assavendo` tant que la PR #85 n'est pas fusionnée, `main` ensuite |
+| **Root Directory** / **Répertoire racine** | `services/dna-gateway` — **avec** `services/` |
 | **Build Command** | `npm install --omit=dev` (aucune dépendance : instantané) |
 | **Start Command** | `node server.mjs` |
 | **Health Check Path** | `/health` |
 | **Instance Type** | `Free` |
 | **Region** | Francfort (ou la plus proche) |
 
-Si le journal de déploiement parle de Next.js, le *Root Directory* est resté à la racine du dépôt :
-c'est le seul réglage qui casse tout. Corriger, puis **Manual Deploy → Deploy latest commit**.
+Les deux réglages qui font échouer un déploiement :
+
+| Message dans le journal | Cause | Correction |
+| --- | --- | --- |
+| `Le répertoire root "dna-gateway" n'existe pas` | *Root Directory* sans le préfixe | mettre `services/dna-gateway` |
+| `Check out commit ... dans la branche principale` alors que la passerelle est dans une PR | service branché sur `main` | choisir la branche de la PR, ou fusionner la PR d'abord |
+| le journal parle de Next.js | *Root Directory* vide | mettre `services/dna-gateway` |
+
+Après correction : **Manual Deploy → Deploy latest commit**.
+
+> Le `render.yaml` du dépôt décrit la même configuration (`plan: free`) : il sert si vous recréez le
+> service un jour via *New › Blueprint*.
 
 > Le `render.yaml` du dépôt décrit désormais la même chose (`plan: free`) : il sert si vous recréez
 > le service un jour via *New › Blueprint*.
