@@ -56,6 +56,12 @@ export interface ProductForm {
   warranty_months: string;
   processing_days: string;
   video_urls: string;
+  /** Buyer-supplied field required to order the service: '' (none), 'domain' or 'text'. */
+  customer_input_kind: string;
+  customer_input_label_fr: string;
+  customer_input_label_en: string;
+  customer_input_help_fr: string;
+  customer_input_help_en: string;
   /** Supplier parameters, one "name: value" per line (stored in products.specs). */
   specs: string;
   supplier_sku: string;
@@ -83,6 +89,7 @@ export function blankProduct(currency: string): ProductForm {
     max_order_quantity: '', pack_size: '1', inventory_count: '', track_inventory: false, backorder_allowed: false,
     allow_fractional: false, weight_grams: '', length_mm: '', width_mm: '', height_mm: '', hs_code: '', barcode: '',
     origin_country: '', condition: 'new', warranty_months: '', processing_days: '', video_urls: '', specs: '', supplier_sku: '',
+    customer_input_kind: '', customer_input_label_fr: '', customer_input_label_en: '', customer_input_help_fr: '', customer_input_help_en: '',
     supplier_url: '', tax_class: 'standard', tags: '', gallery: '', image_url: '',
     publish_at: '', unpublish_at: '', cost_price: '', pricing_mode: 'manual', margin_percent: '', tier_mode: 'all_units', ai_source_listing: null,
   };
@@ -152,6 +159,11 @@ export function productToForm(p: ProductRow | Row): ProductForm {
     warranty_months: (p as Row).warranty_months != null ? String((p as Row).warranty_months) : '',
     processing_days: (p as Row).processing_days != null ? String((p as Row).processing_days) : '',
     video_urls: Array.isArray((p as Row).video_urls) ? ((p as Row).video_urls as string[]).join('\n') : '',
+    customer_input_kind: ((p as Row).customer_input_kind as string) || '',
+    customer_input_label_fr: ((p as Row).customer_input_label_fr as string) || '',
+    customer_input_label_en: ((p as Row).customer_input_label_en as string) || '',
+    customer_input_help_fr: ((p as Row).customer_input_help_fr as string) || '',
+    customer_input_help_en: ((p as Row).customer_input_help_en as string) || '',
     specs: specsText((p as Row).specs),
     supplier_sku: ((p as Row).supplier_sku as string) || '',
     supplier_url: ((p as Row).supplier_url as string) || '',
@@ -757,6 +769,39 @@ export function ProductModal({
                   <option value="all_units">{fr ? 'Toutes les unités au prix du palier' : 'All units at tier price'}</option>
                   <option value="progressive">{fr ? 'Progressif (tranche par unité)' : 'Progressive (per unit band)'}</option>
                 </select>
+              </div>
+            </div>
+
+            <div className="adm-section-title"><h3>{fr ? 'Champ demandé au client' : 'Field requested from the buyer'}</h3></div>
+            <p className="adm-hint" style={{ marginTop: -4 }}>
+              {fr
+                ? 'Pour un service qui ne peut pas être livré sans une information du client (un nom de domaine). Le champ apparaît sur la fiche produit et sur la ligne du panier ; la valeur est contrôlée côté serveur et recopiée sur la commande.'
+                : 'For a service that cannot be delivered without information from the buyer (a domain name). The field appears on the product page and on the cart line; the value is validated server-side and copied onto the order.'}
+            </p>
+            <div className="adm-form-grid-3">
+              <div className="field">
+                <label htmlFor="pm-input-kind">{fr ? 'Type de valeur' : 'Value type'}</label>
+                <select id="pm-input-kind" className="select" value={form.customer_input_kind} onChange={(e) => set({ customer_input_kind: e.target.value })}>
+                  <option value="">{fr ? 'Aucune' : 'None'}</option>
+                  <option value="domain">{fr ? 'Nom de domaine (vérifié)' : 'Domain name (validated)'}</option>
+                  <option value="text">{fr ? 'Texte libre' : 'Free text'}</option>
+                </select>
+              </div>
+              <div className="field">
+                <label htmlFor="pm-input-label-fr">{fr ? 'Libellé (FR)' : 'Label (FR)'}</label>
+                <input id="pm-input-label-fr" className="input" maxLength={80} value={form.customer_input_label_fr} onChange={(e) => set({ customer_input_label_fr: e.target.value })} />
+              </div>
+              <div className="field">
+                <label htmlFor="pm-input-label-en">{fr ? 'Libellé (EN)' : 'Label (EN)'}</label>
+                <input id="pm-input-label-en" className="input" maxLength={80} value={form.customer_input_label_en} onChange={(e) => set({ customer_input_label_en: e.target.value })} />
+              </div>
+              <div className="field">
+                <label htmlFor="pm-input-help-fr">{fr ? 'Aide (FR)' : 'Help (FR)'}</label>
+                <input id="pm-input-help-fr" className="input" maxLength={160} value={form.customer_input_help_fr} onChange={(e) => set({ customer_input_help_fr: e.target.value })} />
+              </div>
+              <div className="field">
+                <label htmlFor="pm-input-help-en">{fr ? 'Aide (EN)' : 'Help (EN)'}</label>
+                <input id="pm-input-help-en" className="input" maxLength={160} value={form.customer_input_help_en} onChange={(e) => set({ customer_input_help_en: e.target.value })} />
               </div>
             </div>
 

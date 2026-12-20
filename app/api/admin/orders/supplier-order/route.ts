@@ -82,6 +82,8 @@ interface PreparedItem {
   costMinor: number | null;
   resolved: boolean;
   note: string | null;
+  /** Domain (or other value) the buyer asked for: whoever provisions the service needs it. */
+  customerInput: string | null;
 }
 
 interface Prepared {
@@ -120,7 +122,7 @@ async function prepare(orderId: string): Promise<Prepared> {
 
   const { data: items } = await sb
     .from('order_items')
-    .select('id,product_id,title_snapshot,quantity,sku,variant_name,product_type,currency')
+    .select('id,product_id,title_snapshot,quantity,sku,variant_name,product_type,currency,customer_input')
     .eq('order_id', orderId);
 
   const productIds = Array.from(new Set(((items ?? []) as Array<Record<string, unknown>>).map((row) => text(row.product_id)).filter(Boolean)));
@@ -177,6 +179,7 @@ async function prepare(orderId: string): Promise<Prepared> {
       })(),
       resolved: Boolean(vid || sku),
       note: null,
+      customerInput: text(raw.customer_input) || null,
     });
   }
 

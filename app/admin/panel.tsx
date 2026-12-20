@@ -645,6 +645,11 @@ export default function AdminConsole() {
       pricing_mode: form.pricing_mode,
       margin_percent: form.margin_percent === '' ? null : Number(form.margin_percent),
       tier_mode: form.tier_mode,
+      customer_input_kind: form.customer_input_kind || null,
+      customer_input_label_fr: form.customer_input_label_fr.trim() || null,
+      customer_input_label_en: form.customer_input_label_en.trim() || null,
+      customer_input_help_fr: form.customer_input_help_fr.trim() || null,
+      customer_input_help_en: form.customer_input_help_en.trim() || null,
     };
     setBusy(true);
     try {

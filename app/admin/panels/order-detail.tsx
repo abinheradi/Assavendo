@@ -34,6 +34,7 @@ interface SupplierQuote {
     costMinor: number | null;
     resolved: boolean;
     note: string | null;
+    customerInput?: string | null;
   }>;
   freight: Array<{ logisticName: string; price: number; aging: string }>;
   balance: { amount: number; currency: string } | null;
@@ -63,6 +64,9 @@ export function OrderDetailModal({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  /* Domain lines are registered by hand in the registrar panel until the API access is
+     wired: the value is copied from here, so a typo cannot reach the registry. */
+  const [copiedDomain, setCopiedDomain] = useState<string | null>(null);
   const [status, setStatus] = useState(order.status);
   const [fulfillmentStatus, setFulfillmentStatus] = useState(order.fulfillment_status);
   const [paymentStatus, setPaymentStatus] = useState(order.payment_status);
@@ -231,6 +235,7 @@ export function OrderDetailModal({
   /* Carrier chosen by the buyer: the operator must know whether the supplier order is automatic
      (supplier carrier) or has to be booked by hand (express, third-party). */
   const orderMeta = (detail?.order.metadata ?? {}) as Record<string, unknown>;
+  const domainLines = (detail?.items ?? []).filter((it) => typeof it.customer_input === 'string' && it.customer_input);
   const shipCarrier = typeof orderMeta.shipping_carrier === 'string' ? orderMeta.shipping_carrier : '';
   const shipMethod = orderMeta.shipping_method === 'supplier' ? 'supplier' : orderMeta.shipping_method === 'express' ? 'express' : '';
   const addressBlock = shippingAddress
@@ -331,6 +336,9 @@ export function OrderDetailModal({
                       <td>
                         <span className="cell-main">{it.title_snapshot || it.sku || (fr ? 'Article' : 'Item')}</span>
                         <span className="cell-sub">{it.variant_name ? `${it.variant_name} · ` : ''}{statusLabel(it.product_type, lang)}{it.sku ? ` · ${it.sku}` : ''}{it.supplier_order_ref ? ` · ${fr ? 'réf' : 'ref'} ${it.supplier_order_ref}` : ''}</span>
+                        {it.customer_input ? (
+                          <span className="cell-sub" style={{ fontWeight: 600, color: 'var(--adm-brand)' }}>{fr ? 'Demandé : ' : 'Requested: '}{it.customer_input}</span>
+                        ) : null}
                       </td>
                       <td className="cell-num">{String(it.quantity)}</td>
                       <td className="cell-num">{money(it.unit_price_minor, it.currency || currency)}</td>
@@ -342,6 +350,49 @@ export function OrderDetailModal({
             </div>
           ) : (
             <Empty icon={<RefreshCw size={18} />} title={fr ? 'Aucun article enregistré' : 'No line items recorded'} />
+          )}
+
+          {domainLines.length > 0 && (
+            <div className="adm-card" style={{ marginTop: 16 }}>
+              <div className="adm-card-head">
+                <div>
+                  <h2>{fr ? 'Domaines à enregistrer' : 'Domains to register'}</h2>
+                  <p>
+                    {fr
+                      ? 'Inscription faite à la main chez DomainNameAPI. Copiez le domaine, enregistrez-le dans le panneau, puis passez la commande en « traitée ».'
+                      : 'Registration is done by hand at DomainNameAPI. Copy the domain, register it in the panel, then move the order to “fulfilled”.'}
+                  </p>
+                </div>
+                <a className="btn btn-sm btn-outline" href="https://m.domainnameapi.com" target="_blank" rel="noreferrer">
+                  {fr ? 'Ouvrir le panneau DNA' : 'Open DNA panel'}
+                </a>
+              </div>
+              <div className="adm-card-section">
+                {domainLines.map((it) => {
+                  const value = String(it.customer_input);
+                  const tld = `.${value.split('.').pop() ?? ''}`;
+                  return (
+                    <div key={it.id} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10, padding: '8px 0', borderBottom: '1px solid var(--adm-line)' }}>
+                      <code style={{ fontSize: 13.5, fontWeight: 600 }}>{value}</code>
+                      <Chip>{tld}</Chip>
+                      <span className="cell-sub" style={{ marginLeft: 'auto' }}>{money(it.line_total_minor, it.currency || currency)}</span>
+                      <Btn
+                        size="sm"
+                        icon={<Copy size={13} />}
+                        onClick={() => {
+                          void navigator.clipboard?.writeText(value).then(() => {
+                            setCopiedDomain(value);
+                            setTimeout(() => setCopiedDomain(null), 2000);
+                          });
+                        }}
+                      >
+                        {copiedDomain === value ? (fr ? 'Copié' : 'Copied') : (fr ? 'Copier' : 'Copy')}
+                      </Btn>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
           )}
 
           <div className="adm-section-title"><h3>{fr ? 'Adresse de livraison' : 'Shipping address'}</h3></div>
@@ -446,6 +497,9 @@ export function OrderDetailModal({
                       <tr key={item.id}>
                         <td>
                           <span className="cell-main">{item.title}</span>
+                          {item.customerInput ? (
+                            <div className="cell-sub" style={{ fontWeight: 600 }}>{item.customerInput}</div>
+                          ) : null}
                           {item.productUrl ? (
                             <a href={item.productUrl} target="_blank" rel="noreferrer" className="cell-sub" style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}>
                               {fr ? 'Fiche fournisseur' : 'Supplier page'}

@@ -933,3 +933,7 @@ h2.display { font-size: clamp(1.6rem, 2.8vw, 2.4rem); }
   font-variant-numeric: tabular-nums;
   color: var(--accent-strong, #b45309);
 }
+
+/* Cart line value (a domain name the buyer typed): label above a compact field. */
+.cart-line-input { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
+.cart-line-input .input { padding: 6px 10px; }

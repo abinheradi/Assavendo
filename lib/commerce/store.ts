@@ -61,7 +61,7 @@ export interface CatalogProduct extends ProductRow {
 }
 
 const PUBLISHED_SELECT =
-  'id,slug,sku,title_en,title_fr,description_en,description_fr,short_description_en,short_description_fr,product_type,kind,status,active,visible,b2b_only,category_id,base_price_minor,compare_at_price_minor,base_currency,unit_label,allow_fractional,min_order_quantity,order_multiple,max_order_quantity,pack_size,tier_mode,track_inventory,backorder_allowed,inventory_count,supplier_id,weight_grams,length_mm,width_mm,height_mm,origin_country,warranty_months,processing_days,hs_code,cost_price_minor,image_url,gallery,video_urls,tags,tax_class,publish_at,unpublish_at,specs,metadata,created_at,updated_at,categories(slug,name_en,name_fr)';
+  'id,slug,sku,title_en,title_fr,description_en,description_fr,short_description_en,short_description_fr,product_type,kind,status,active,visible,b2b_only,category_id,base_price_minor,compare_at_price_minor,base_currency,unit_label,allow_fractional,min_order_quantity,order_multiple,max_order_quantity,pack_size,tier_mode,track_inventory,backorder_allowed,inventory_count,supplier_id,weight_grams,length_mm,width_mm,height_mm,origin_country,warranty_months,processing_days,hs_code,cost_price_minor,image_url,gallery,video_urls,tags,tax_class,publish_at,unpublish_at,specs,metadata,customer_input_kind,customer_input_label_fr,customer_input_label_en,customer_input_help_fr,customer_input_help_en,created_at,updated_at,categories(slug,name_en,name_fr)';
 
 /** Loads published products with active variants, quantity tiers and live availability. */
 async function loadPublishedCatalog(): Promise<CatalogProduct[]> {
@@ -175,13 +175,20 @@ export function localizedTitle(p: { title_fr: string; title_en: string }, locale
 
 /** Serializes a catalog product for the storefront (no secrets, localized fields). */
 export function publicProduct(p: CatalogProduct, locale: string) {
-  const variants = p.variants.map((v) => ({
-    id: v.id,
-    name: locale === 'fr' ? v.name_fr || v.name_en : v.name_en || v.name_fr,
-    sku: v.sku,
-    priceMinor: v.price_override_minor === null ? null : Number(v.price_override_minor),
-    currency: p.base_currency,
-  }));
+  const variants = p.variants.map((v) => {
+    /* A domain is sold for one year and renewed at a different price: the variant carries it,
+       so the picker can state it instead of hiding it in the small print. */
+    const attrs = (v.attributes && typeof v.attributes === 'object' ? v.attributes : {}) as Record<string, unknown>;
+    const renewal = Number(attrs.renewal_minor);
+    return {
+      id: v.id,
+      name: locale === 'fr' ? v.name_fr || v.name_en : v.name_en || v.name_fr,
+      sku: v.sku,
+      priceMinor: v.price_override_minor === null ? null : Number(v.price_override_minor),
+      renewalMinor: Number.isFinite(renewal) && renewal > 0 ? renewal : null,
+      currency: p.base_currency,
+    };
+  });
   const baseUnitMinor = Number(p.base_price_minor);
   const tiers = p.tiers
     .filter((t) => t.variant_id === null)
@@ -199,6 +206,15 @@ export function publicProduct(p: CatalogProduct, locale: string) {
     categoryId: p.category_id,
     specs: p.specs && typeof p.specs === 'object' && !Array.isArray(p.specs) ? (p.specs as Record<string, string>) : {},
     type: p.product_type,
+    /* Products that need the buyer's own value (a domain name) say so here, with their own
+       wording, so the product page can render the right field. */
+    customerInputKind: p.customer_input_kind ?? null,
+    customerInputLabel: locale === 'fr'
+      ? p.customer_input_label_fr || p.customer_input_label_en || ''
+      : p.customer_input_label_en || p.customer_input_label_fr || '',
+    customerInputHelp: locale === 'fr'
+      ? p.customer_input_help_fr || p.customer_input_help_en || ''
+      : p.customer_input_help_en || p.customer_input_help_fr || '',
     title: localizedTitle(p, locale),
     shortDescription: locale === 'fr' ? p.short_description_fr || p.description_fr : p.short_description_en || p.description_en,
     description: locale === 'fr' ? p.description_fr : p.description_en,
@@ -272,6 +288,12 @@ export interface PricedLine {
   weightGrams: number | null;
   supplierId: string | null;
   serviceRequiresBrief: boolean;
+  /** Value supplied by the buyer for this line, already normalised by the database. */
+  customerInput: string | null;
+  /** Set when the product requires such a value, so the cart can offer the field. */
+  customerInputKind: 'domain' | 'text' | null;
+  customerInputLabel: string;
+  customerInputHelp: string;
   issues: Issue[];
 }
 
@@ -373,6 +395,7 @@ export async function priceCart(input: PricedCartInput): Promise<CartPricing> {
       continue;
     }
     const quantity = Number(item.quantity);
+    const customerInput = item.customer_input ? String(item.customer_input) : null;
     const rule = productQuantityRule(product);
     const lineIssues: Issue[] = [];
     const validity = validateQuantity(rule, quantity);
@@ -393,6 +416,11 @@ export async function priceCart(input: PricedCartInput): Promise<CartPricing> {
     const tiers = product.tiers.filter((t) => (t.variant_id ?? null) === (item.variant_id ?? null));
     const breakdown: TierBreakdown = tieredPrice(unitBase, tiers, validity.ok ? quantity : rule.min, product.tier_mode);
     const tierApplied = breakdown.savedMinor > 0 || breakdown.appliedTier !== null;
+    /* A service that needs a domain cannot be priced without it: the line stays in the cart
+       but blocks checkout until the buyer fills the field. */
+    if (product.customer_input_kind && !customerInput) {
+      lineIssues.push({ code: 'customer_input_required', severity: 'error', lineKey });
+    }
     const slug = product.slug;
     lines.push({
       key: lineKey,
@@ -426,6 +454,14 @@ export async function priceCart(input: PricedCartInput): Promise<CartPricing> {
       weightGrams: product.weight_grams ?? null,
       supplierId: product.supplier_id,
       serviceRequiresBrief: isServiceType(product.product_type),
+      customerInput,
+      customerInputKind: (product.customer_input_kind ?? null) as 'domain' | 'text' | null,
+      customerInputLabel: locale === 'fr'
+        ? product.customer_input_label_fr || product.customer_input_label_en || ''
+        : product.customer_input_label_en || product.customer_input_label_fr || '',
+      customerInputHelp: locale === 'fr'
+        ? product.customer_input_help_fr || product.customer_input_help_en || ''
+        : product.customer_input_help_en || product.customer_input_help_fr || '',
       issues: lineIssues,
     });
     issues.push(...lineIssues);
@@ -718,7 +754,7 @@ export async function readCart(token: string | null): Promise<CartState | null> 
 }
 
 export async function cartMutation(
-  action: 'add' | 'set' | 'remove' | 'clear' | 'currency' | 'country' | 'coupon',
+  action: 'add' | 'set' | 'input' | 'remove' | 'clear' | 'currency' | 'country' | 'coupon',
   token: string | null,
   payload: Record<string, unknown>,
 ): Promise<{ cart?: CartState; error?: string }> {
@@ -726,8 +762,9 @@ export async function cartMutation(
   if (!isUuid(token)) return { error: 'cart_token_required' };
   const sb = await cartClient();
   const rpc = {
-    add: ['av_cart_add', { p_token: token, p_product_id: payload.productId, p_variant_id: payload.variantId ?? null, p_quantity: payload.quantity }],
+    add: ['av_cart_add', { p_token: token, p_product_id: payload.productId, p_variant_id: payload.variantId ?? null, p_quantity: payload.quantity, p_customer_input: payload.customerInput ?? null }],
     set: ['av_cart_set_line', { p_token: token, p_item_id: payload.itemId, p_quantity: payload.quantity }],
+    input: ['av_cart_set_input', { p_token: token, p_item_id: payload.itemId, p_input: payload.customerInput ?? null }],
     remove: ['av_cart_remove', { p_token: token, p_item_id: payload.itemId }],
     clear: ['av_cart_clear', { p_token: token }],
     currency: ['av_cart_set_currency', { p_token: token, p_currency: payload.currency }],

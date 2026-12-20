@@ -17,7 +17,7 @@ interface SessionOrder {
     createdAt: string;
     email: string | null;
   };
-  items: Array<{ title: string; quantity: number; totalMinor: number | null; type: string | null; currency: string | null }>;
+  items: Array<{ title: string; quantity: number; totalMinor: number | null; type: string | null; currency: string | null; customerInput?: string | null }>;
   events: Array<{ type: string; message: string | null; created_at: string }>;
   downloads: Array<{ token: string; title: string; expiresAt: string | null; maxDownloads: number | null; downloadCount: number }>;
   shipments: Array<{ status: string; tracking_number: string | null; tracking_url: string | null }>;
@@ -160,7 +160,12 @@ export default function OrderPage() {
                 <tbody>
                   {data.items.map((item, i) => (
                     <tr key={i}>
-                      <td><strong>{item.title}</strong></td>
+                      <td>
+                        <strong>{item.title}</strong>
+                        {item.customerInput && (
+                          <div className="muted" style={{ fontSize: '0.82rem' }}>{item.customerInput}</div>
+                        )}
+                      </td>
                       <td>× {item.quantity}</td>
                       <td style={{ textAlign: 'right' }}>{formatMinor(item.totalMinor ?? 0, item.currency || data.order.currency, locale)}</td>
                     </tr>

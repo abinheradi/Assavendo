@@ -42,6 +42,9 @@ const MUTATION_ERRORS: Record<string, { en: string; fr: string }> = {
   invalid_currency: { en: 'Unsupported currency.', fr: 'Devise non prise en charge.' },
   invalid_country: { en: 'Invalid country code.', fr: 'Code pays invalide.' },
   invalid_coupon: { en: 'That coupon code is not valid.', fr: 'Ce code promo n’est pas valide.' },
+  customer_input_required: { en: 'Enter the domain name for this item.', fr: 'Indiquez le nom de domaine de cet article.' },
+  invalid_domain_name: { en: 'That is not a valid domain name.', fr: 'Ce nom de domaine n’est pas valide.' },
+  customer_input_too_long: { en: 'That value is too long.', fr: 'Cette valeur est trop longue.' },
   cart_token_required: { en: 'Cart session missing.', fr: 'Session de panier manquante.' },
   not_configured: { en: 'The store is not configured yet.', fr: 'La boutique n’est pas encore configurée.' },
 };
@@ -79,6 +82,7 @@ export async function POST(request: NextRequest) {
   const productId = body.productId;
   const variantId = body.variantId ?? null;
   const quantity = Number(body.quantity ?? 0);
+  const customerInput = typeof body.customerInput === 'string' ? body.customerInput.slice(0, 300) : null;
   let mutation: { cart?: unknown; error?: string };
 
   switch (action) {
@@ -86,7 +90,13 @@ export async function POST(request: NextRequest) {
       if (!isUuid(productId) || (variantId !== null && !isUuid(variantId)) || !Number.isFinite(quantity) || quantity <= 0) {
         return fail({ error: localizedError('invalid_quantity', locale) }, 400);
       }
-      mutation = await cartMutation('add', token, { productId, variantId, quantity });
+      mutation = await cartMutation('add', token, { productId, variantId, quantity, customerInput });
+      break;
+    case 'input':
+      if (!isUuid(body.itemId)) {
+        return fail({ error: locale === 'fr' ? 'Ligne introuvable.' : 'Line not found.' }, 400);
+      }
+      mutation = await cartMutation('input', token, { itemId: body.itemId, customerInput });
       break;
     case 'set':
       if (!isUuid(body.itemId) || !Number.isFinite(quantity)) {

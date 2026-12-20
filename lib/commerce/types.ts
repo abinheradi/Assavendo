@@ -74,6 +74,12 @@ export interface ProductRow {
   unpublish_at: string | null;
   /** Category attributes and supplier parameters, key → value. */
   specs?: Record<string, unknown> | null;
+  /** Some services need a value from the buyer (a domain name); null when they do not. */
+  customer_input_kind?: 'domain' | 'text' | null;
+  customer_input_label_fr?: string;
+  customer_input_label_en?: string;
+  customer_input_help_fr?: string;
+  customer_input_help_en?: string;
   /** Supplier shipping facts: written at import, shown on the product page. */
   length_mm?: number | null;
   width_mm?: number | null;
@@ -121,6 +127,8 @@ export interface CartItemRow {
   variant_id: string | null;
   line_key: string;
   quantity: number | string;
+  /** Free value supplied by the buyer for this line (e.g. the domain to register). */
+  customer_input?: string | null;
 }
 
 export interface CartState {

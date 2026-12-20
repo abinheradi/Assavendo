@@ -1,0 +1,31 @@
+services:
+  # Passerelle vers l'API DomainNameAPI. Déploiement : Render › New › Blueprint, ce fichier
+  # est lu automatiquement. Détails dans docs/FOURNISSEUR_DOMAINNAMEAPI.md.
+  #
+  # plan: free = instance gratuite (0,1 CPU / 512 Mo). Elle s'endort après 15 minutes sans
+  # trafic : la première vérification attend jusqu'à une minute. Un ping toutes les 10 minutes
+  # la maintient éveillée, dans les 750 heures gratuites mensuelles. Passer à `starter`
+  # (~7 $/mois) supprime l'attente si le site reçoit du trafic en continu.
+  - type: web
+    name: dna-gateway
+    runtime: node
+    rootDir: services/dna-gateway
+    plan: free
+    region: frankfurt
+    buildCommand: npm install --omit=dev
+    startCommand: node server.mjs
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      # Reseller ID et clé API : à coller depuis l'e-mail « Send information via email ».
+      - key: DNA_RESELLER_ID
+        sync: false
+      - key: DNA_API_KEY
+        sync: false
+      # Jeton partagé avec le site : Render le génère, puis on le recopie dans Vercel.
+      - key: GATEWAY_TOKEN
+        generateValue: true
+      - key: DNA_API_BASE
+        value: https://api.domainresellerapi.com/api/v1
+      - key: NODE_VERSION
+        value: '20'

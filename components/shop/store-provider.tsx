@@ -36,6 +36,11 @@ export interface CartLineClient {
   availableQuantity: number | null;
   physical: boolean;
   supplierId: string | null;
+  /** Value supplied by the buyer (domain name), already normalised server-side. */
+  customerInput: string | null;
+  customerInputKind: 'domain' | 'text' | null;
+  customerInputLabel: string;
+  customerInputHelp: string;
   issues: Array<{ code: string; severity: string; lineKey?: string; params?: Record<string, string | number> }>;
 }
 
@@ -98,8 +103,10 @@ interface StoreContextValue {
   setTheme: (theme: 'light' | 'dark') => void;
   setCurrency: (currency: string) => Promise<void>;
   setCountry: (country: string | null) => Promise<void>;
-  addToCart: (productId: string, quantity: number, variantId?: string | null) => Promise<{ ok: boolean; error?: string }>;
+  addToCart: (productId: string, quantity: number, variantId?: string | null, customerInput?: string | null) => Promise<{ ok: boolean; error?: string }>;
   updateLine: (itemId: string, quantity: number) => Promise<void>;
+  /** Saves the buyer's value on an existing line (domain name), with server-side validation. */
+  setLineInput: (itemId: string, customerInput: string | null) => Promise<{ ok: boolean; error?: string }>;
   removeLine: (itemId: string) => Promise<void>;
   clearCart: () => Promise<void>;
   applyCoupon: (code: string | null) => Promise<void>;
@@ -374,8 +381,8 @@ export function StoreProvider({
     void setCountry(country);
   }, [pricing, country, setCountry]);
 
-  const addToCart = useCallback(async (productId: string, quantity: number, variantId: string | null = null) => {
-    const result = await cartAction({ action: 'add', productId, variantId, quantity });
+  const addToCart = useCallback(async (productId: string, quantity: number, variantId: string | null = null, customerInput: string | null = null) => {
+    const result = await cartAction({ action: 'add', productId, variantId, quantity, customerInput });
     if (result.ok) setCartOpen(true);
     return result;
   }, [cartAction]);
@@ -412,6 +419,7 @@ export function StoreProvider({
     setCountry,
     addToCart,
     updateLine: async (itemId, quantity) => { await cartAction({ action: 'set', itemId, quantity }); },
+    setLineInput: (itemId, customerInput) => cartAction({ action: 'input', itemId, customerInput }),
     removeLine: async (itemId) => { await cartAction({ action: 'remove', itemId }); },
     clearCart: async () => { await cartAction({ action: 'clear' }); },
     applyCoupon: async (code) => { await cartAction({ action: 'coupon', code }); },

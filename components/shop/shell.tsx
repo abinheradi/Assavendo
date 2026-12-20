@@ -300,7 +300,7 @@ export interface CatalogCard {
   packSize: number;
   tierMode: string;
   tiers: Array<{ min: number; max: number | null; unitPriceMinor: number }>;
-  variants: Array<{ id: string; name: string; sku: string | null; priceMinor: number | null; currency: string }>;
+  variants: Array<{ id: string; name: string; sku: string | null; priceMinor: number | null; renewalMinor?: number | null; currency: string }>;
   trackInventory: boolean;
   availableQuantity: number | null;
   backorderAllowed: boolean;
@@ -315,6 +315,10 @@ export interface CatalogCard {
   shippingOrigins?: string[];
   warrantyMonths?: number | null;
   processingDays?: number | null;
+  /** Set when the buyer must supply a value (a domain name) to buy this listing. */
+  customerInputKind?: 'domain' | 'text' | null;
+  customerInputLabel?: string;
+  customerInputHelp?: string;
 }
 
 export function CartDrawer() {
@@ -364,6 +368,9 @@ export function CartDrawer() {
                       {line.variantName ? `${line.variantName} · ` : ''}
                       {PRODUCT_TYPE_LABELS[line.type]?.[locale] ?? line.type}
                     </div>
+                    {line.customerInput && (
+                      <div className="cart-line-meta" style={{ fontWeight: 500 }}>{line.customerInput}</div>
+                    )}
                     <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 6 }}>
                       <span className="qty-picker sm">
                         <button aria-label="−" onClick={() => void store.updateLine(line.itemId, Math.max(0, line.quantity - Math.max(line.orderMultiple, 1)))} disabled={store.cartBusy}>−</button>

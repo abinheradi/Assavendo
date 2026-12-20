@@ -17,7 +17,7 @@ export async function GET(req: NextRequest) {
 
   const [order, items, events, payments, jobs, grants] = await Promise.all([
     supabase.from('orders').select('*').eq('id', id).maybeSingle(),
-    supabase.from('order_items').select('id,title_snapshot,variant_name,quantity,unit_price_minor,list_price_minor,discount_minor,tax_minor,line_total_minor,sku,product_type,supplier_order_ref,currency,product_id').eq('order_id', id).order('title_snapshot'),
+    supabase.from('order_items').select('id,title_snapshot,variant_name,quantity,unit_price_minor,list_price_minor,discount_minor,tax_minor,line_total_minor,sku,product_type,supplier_order_ref,currency,product_id,customer_input').eq('order_id', id).order('title_snapshot'),
     supabase.from('order_events').select('id,type,message,actor_id,metadata,created_at').eq('order_id', id).order('created_at', { ascending: false }).limit(100),
     supabase.from('payments').select('id,provider,provider_ref,kind,amount_minor,currency,status,metadata,created_at').eq('order_id', id).order('created_at', { ascending: false }),
     supabase.from('fulfillment_jobs').select('id,status,supplier_id,supplier_order_ref,tracking_number,tracking_url,last_error,created_at,suppliers(name)').eq('order_id', id).order('created_at', { ascending: false }),
