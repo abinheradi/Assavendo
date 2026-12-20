@@ -47,20 +47,28 @@ déjà encaissé.
 
 ## Le parcours, de bout en bout
 
+0. **Pas de fiche produit.** Le nom de domaine n'est plus un article du catalogue : il n'a ni
+   page produit, ni sélecteur de « modèles ». `/{locale}/product/nom-de-domaine` redirige vers
+   `/{locale}/domaines`, le produit est exclu de toutes les listes (accueil, boutique, sitemap,
+   `/api/catalog`) et ne sert plus qu'à porter les variantes et les prix du tunnel de commande.
 1. **Recherche** — la page `/{locale}/domaines` (lien « Domaines » dans l'en-tête) pose la
    question pour **toutes les extensions vendues en un seul appel** (`bulk-search`, 10 points).
    Derrière, `POST /api/v1/domains/search` (`{domainName}`) renvoie `info.status`
    (`AVAILABLE`, `NOTAVAILABLE`, `UNSUPPORTEDTLD`…), `info.price`, `isPremium`,
    `isDocumentRequired`. 1 point de quota, réponse mise en cache 10 s, 2 appels/s maximum.
    Dans la boutique : `POST /api/domains/check` → passerelle `POST /v1/domains/search`.
-2. **Prix** — la liste des extensions vient de `GET /api/v1/products/tlds` (gratuit, hors quota,
-   cache 1 h côté passerelle). `info.price` d'une recherche est le prix de vente pour **la plus
-   courte période** de l'extension : il fait foi pour ce nom-là.
+2. **Prix** — **aucun prix n'est saisi à la main**. `lib/domains/catalog.ts`
+   (`syncDomainPrices`) lit `GET /api/v1/products/tlds` (gratuit, hors quota, cache 1 h côté
+   passerelle), applique `DNA_MARGIN_PERCENT` via `salePriceMinor`, et écrit le résultat sur la
+   variante de l'extension. Une extension que DNA ne tarife pas est désactivée : elle ne
+   s'affiche pas et ne s'achète pas. Tant que la synchronisation n'a pas abouti, la page
+   affiche « tarifs en cours de chargement » — jamais un prix inventé.
 3. **Panier et paiement** — le nom saisi est porté par `order_items.customer_input` ; les
    coordonnées du titulaire par `orders.metadata.registrant` (validées par
    `lib/domains/contacts.ts` avant l'encaissement).
-4. **Inscription** — l'admin ouvre la commande et clique **« Enregistrer chez DNA »**
-   (`app/api/admin/domains/registration`). La boutique envoie
+4. **Inscription — automatique.** À la réception du webhook Stripe
+   (`checkout.session.completed`), `autoRegisterOrderDomains` enregistre chaque ligne porteuse
+   d'un domaine. Le client n'attend pas qu'un opérateur clique. La boutique envoie
    `POST /api/v1/domains/register-with-contacts` via la passerelle, avec quatre contacts, les
    serveurs de noms de la boutique et la durée. Le solde revendeur est débité à cet instant.
 5. **Après l'inscription** — la réponse n'est pas « c'est fini » :
@@ -69,6 +77,10 @@ déjà encaissé.
    - dans tous les cas, l'e-mail du titulaire doit être vérifié sous 15 jours.
    La boutique stocke le statut, l'expiration et l'identifiant DNA dans
    `domain_registrations`, et le bouton **Rafraîchir** relit `GET /api/v1/domains/info`.
+   Si le registraire refuse (solde épuisé, IP bloquée, pièces manquantes), la ligne passe en
+   `failed` avec sa raison, un événement est écrit sur la commande, et le bouton
+   **« Enregistrer chez DNA »** du panneau commande rejoue le même code — sans double débit
+   pour un domaine déjà enregistré.
 
 ## Où vit le code
 
@@ -76,8 +88,9 @@ déjà encaissé.
 | --- | --- |
 | appels DNA, jamais côté navigateur | `services/dna-gateway/server.mjs` (Render) + `lib/domains/dna.ts` (site) |
 | contacts et règles du registre | `lib/domains/contacts.ts` |
-| prix issus de la liste DNA | `app/api/admin/domains/prices`, `lib/domains/pricing.ts` |
-| inscription d'une commande | `app/api/admin/domains/registration/route.ts` |
+| grille de prix synchronisée depuis DNA | `lib/domains/catalog.ts`, `app/api/admin/domains/prices`, `lib/domains/pricing.ts` |
+| inscription d'une commande (auto + manuelle) | `lib/domains/registration.ts`, `app/api/admin/domains/registration/route.ts`, `app/api/stripe/webhook/route.ts` |
+| guide client (livraison, validation, transfert) | `app/[locale]/aide/domaines/page.tsx` |
 | recherche publique | `app/[locale]/domaines/page.tsx`, `components/shop/domain-search.tsx`, `app/api/domains/availability` |
 | suivi des domaines vendus | `supabase/migrations/20261220140000_domain_registrations.sql` |
 | saisie du titulaire | `app/[locale]/checkout/page.tsx`, `app/api/checkout/route.ts` |
@@ -85,8 +98,11 @@ déjà encaissé.
 ## Règles de sécurité appliquées
 
 - **La clé ne quitte jamais Render.** Le site ne détient qu'un jeton de passerelle.
-- **Aucun appel payant automatique.** La passerelle refuse `/v1/domains/register` sauf si
-  `ALLOW_PAID=1` **et** `confirm: true` ; l'admin confirme dans une boîte de dialogue.
+- **Aucun appel payant sans argent encaissé.** La passerelle refuse `/v1/domains/register` sauf
+  si `ALLOW_PAID=1` **et** `confirm: true`. Le seul appel automatique part du webhook Stripe,
+  après un paiement `paid` : on n'enregistre jamais avant d'être payé.
+- **Idempotence.** `domain_registrations` est unique par `domain_name` : une nouvelle tentative
+  sur un domaine déjà `registered` ne rappelle pas DNA.
 - **Pas de double inscription.** Un domaine déjà `registered` en base renvoie 409 avant l'appel.
 - **Pas de retry aveugle.** Après un timeout, on relit l'état (`/domains/info`) au lieu de
   renvoyer une inscription.
@@ -95,14 +111,26 @@ déjà encaissé.
 - **Pas de contact inventé.** Coordonnées incomplètes = erreur claire, pas de faux `state` ni de
   pays deviné : un contact faux suspend le domaine.
 
+## Ce que le client lit, et ce qu'il doit faire
+
+La page `/{locale}/aide/domaines` explique le parcours sans jargon technique :
+
+1. chercher le nom, choisir une extension **disponible** au prix annuel affiché ;
+2. payer en désignant le titulaire (nom, adresse postale, pays, téléphone) ;
+3. recevoir la confirmation, puis l'enregistrement sous un jour ouvré ;
+4. **valider l'e-mail du registre sous 15 jours** — sans ça, suspension ;
+5. garder la main : DNS modifiables sur demande, `authCode` remis pour partir ailleurs,
+   rappel avant chaque échéance.
+
+Aucune information d'encaissement n'y figure : le client n'a pas à savoir où va l'argent,
+seulement ce qu'il reçoit et quand.
+
 ## Ce qui reste à faire
 
-1. **Déclencher l'inscription après paiement** (webhook Stripe) au lieu d'un clic admin. À faire
-   seulement quand le parcours manuel aura tourné quelques fois sans erreur.
-2. **Vérification de l'e-mail du titulaire** : appeler `GET /api/v1/contacts/verification/check`
+1. **Vérification de l'e-mail du titulaire** : appeler `GET /api/v1/contacts/verification/check`
    et relancer `POST /api/v1/contacts/verification/request` avant l'échéance de 15 jours.
-3. **Renouvellement** : `/domains/renew/check` puis `/domains/renew`, avec relances à J-30.
+2. **Renouvellement** : `/domains/renew/check` puis `/domains/renew`, avec relances à J-30.
    Aujourd'hui un domaine acheté n'est pas renouvelé automatiquement.
-4. **Téléversement des pièces** pour les extensions qui en demandent (`/domains/documents`).
-5. **Tests en environnement OTE** (`https://ote.domainresellerapi.com` + clé de test) avant la
+3. **Téléversement des pièces** pour les extensions qui en demandent (`/domains/documents`).
+4. **Tests en environnement OTE** (`https://ote.domainresellerapi.com` + clé de test) avant la
    première inscription réelle : le solde n'y est pas débité.

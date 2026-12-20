@@ -956,3 +956,13 @@ h2.display { font-size: clamp(1.6rem, 2.8vw, 2.4rem); }
   .domain-search-form { flex-direction: column; }
   .domain-search-form .btn { width: 100%; }
 }
+
+/* Parcours domaine : étapes numérotées et FAQ dépliante (pages Domaines et Aide). */
+.domain-steps { list-style: none; padding: 0; margin: 0; display: grid; gap: 14px; counter-reset: step; }
+.domain-steps li { display: grid; gap: 4px; padding: 14px 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface, #fff); }
+.domain-steps strong { font-size: 0.95rem; }
+.domain-steps span { font-size: 0.88rem; color: var(--muted); line-height: 1.5; }
+.domain-faq { display: grid; gap: 10px; }
+.domain-faq details { border: 1px solid var(--border); border-radius: 12px; padding: 12px 16px; background: var(--surface, #fff); }
+.domain-faq summary { cursor: pointer; font-weight: 600; font-size: 0.92rem; }
+.domain-faq details p { margin: 10px 0 0; font-size: 0.88rem; color: var(--muted); line-height: 1.55; }

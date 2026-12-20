@@ -1,0 +1,303 @@
+/**
+ * Enregistrement d'un domaine payé, côté serveur.
+ *
+ * Le parcours normal : le client paie (Stripe), le webhook appelle
+ * `autoRegisterOrderDomains`, le domaine est créé chez le registraire dans la seconde. Personne
+ * n'a de bouton à cliquer — un client ne doit jamais payer un domaine qui n'est pas enregistré.
+ *
+ * Le mode manuel reste disponible (panneau commande) pour rejouer une ligne dont
+ * l'enregistrement a échoué : même code, même idempotence.
+ */
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { buildDnaContacts, registrantFromMetadata, type RegistrantInput } from './contacts';
+import { fetchDomainInfo, registerDomain } from './dna';
+
+const DOMAIN_RE = /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}$/;
+
+/** Les serveurs de noms de la boutique chez DNA. Deux au minimum, sinon l'inscription échoue. */
+export function nameServers(): string[] {
+  const configured = (process.env.DNA_NAMESERVERS || 'tr.apiname.com,eu.apiname.com')
+    .split(',')
+    .map((host) => host.trim().toLowerCase())
+    .filter(Boolean);
+  return configured.length >= 2 ? configured : ['tr.apiname.com', 'eu.apiname.com'];
+}
+
+interface AddressRow {
+  full_name?: string | null;
+  line1?: string | null;
+  line2?: string | null;
+  city?: string | null;
+  region?: string | null;
+  postal_code?: string | null;
+  country?: string | null;
+  phone?: string | null;
+}
+
+/**
+ * Sans données de titulaire, l'inscription est impossible : le registre exige une adresse
+ * postale et un téléphone. On refuse explicitement au lieu d'envoyer des contacts inventés,
+ * qui suspendraient le domaine.
+ */
+export function registrantFor(order: Record<string, unknown>): RegistrantInput | null {
+  const metadata = (order.metadata ?? {}) as Record<string, unknown>;
+  if (metadata.registrant) {
+    const parsed = registrantFromMetadata(metadata.registrant);
+    if (parsed) return parsed;
+  }
+
+  const address = (order.billing_address ?? order.shipping_address) as AddressRow | null;
+  if (!address) return null;
+  const phone = String(address.phone || '').replace(/\D/g, '');
+  if (phone.length < 7) return null;
+  const phoneCountryCode = String(metadata.phone_country_code || '').replace(/\D/g, '') || phone.slice(0, 3);
+  const candidate: RegistrantInput = {
+    fullName: String(address.full_name || ''),
+    company: '',
+    email: String(order.customer_email || ''),
+    address: String(address.line1 || ''),
+    address2: String(address.line2 || ''),
+    city: String(address.city || ''),
+    state: String(address.region || ''),
+    postalCode: String(address.postal_code || ''),
+    country: String(address.country || ''),
+    phoneCountryCode,
+    phone,
+  };
+  return buildDnaContacts(candidate).ok ? candidate : null;
+}
+
+export function domainOf(value: unknown): string {
+  return String(value || '').trim().toLowerCase().replace(/\.$/, '');
+}
+
+export interface RegisterOutcome {
+  ok: boolean;
+  domainName: string;
+  code?: string;
+  message?: string;
+  statusName?: string | null;
+  domainId?: string | null;
+  expiresAt?: string | null;
+  correlationId?: string | null;
+  needsAttention?: boolean;
+  /** true quand le domaine était déjà enregistré : aucun second débit. */
+  already?: boolean;
+}
+
+/**
+ * Enregistre une ligne de commande. Idempotent : un domaine déjà `registered` n'est jamais
+ * renvoyé au registraire (deux débits pour un seul nom), un échec laisse la ligne `failed`
+ * pour être rejouée.
+ */
+export async function registerOrderDomain(
+  supabase: SupabaseClient,
+  params: { orderId: string; orderItemId: string; period?: number; registrant?: RegistrantInput | null },
+): Promise<RegisterOutcome> {
+  const { orderId, orderItemId } = params;
+
+  const { data: order } = await supabase
+    .from('orders')
+    .select('id, order_number, customer_email, payment_status, billing_address, shipping_address, metadata')
+    .eq('id', orderId)
+    .maybeSingle();
+  if (!order) return { ok: false, domainName: '', code: 'order_missing', message: 'Order not found.' };
+
+  const { data: item } = await supabase
+    .from('order_items')
+    .select('id, title_snapshot, customer_input, quantity')
+    .eq('id', orderItemId)
+    .eq('order_id', orderId)
+    .maybeSingle();
+  if (!item) return { ok: false, domainName: '', code: 'line_missing', message: 'Order line not found.' };
+
+  const domainName = domainOf(item.customer_input);
+  if (!DOMAIN_RE.test(domainName)) {
+    return { ok: false, domainName, code: 'no_domain', message: 'This line carries no domain name.' };
+  }
+
+  const { data: existing } = await supabase
+    .from('domain_registrations')
+    .select('id, state, dna_status, dna_domain_id, expires_at')
+    .ilike('domain_name', domainName)
+    .maybeSingle();
+  if (existing?.state === 'registered') {
+    return {
+      ok: true,
+      already: true,
+      domainName,
+      statusName: existing.dna_status ?? null,
+      domainId: existing.dna_domain_id ?? null,
+      expiresAt: existing.expires_at ?? null,
+    };
+  }
+
+  const registrant = params.registrant ?? registrantFor(order as Record<string, unknown>);
+  if (!registrant) {
+    return {
+      ok: false,
+      domainName,
+      code: 'registrant_missing',
+      message: 'Registrant details are incomplete: the registry needs a postal address, a city, a country and a phone number.',
+    };
+  }
+  const built = buildDnaContacts(registrant);
+  if (!built.ok) {
+    return { ok: false, domainName, code: 'registrant_invalid', message: `Registrant details rejected: ${built.problem}` };
+  }
+
+  const requested = Number(params.period ?? 1);
+  const period = Number.isInteger(requested) && requested >= 1 && requested <= 10 ? requested : 1;
+  const servers = nameServers();
+
+  await supabase.from('domain_registrations').upsert(
+    {
+      order_id: orderId,
+      order_item_id: orderItemId,
+      domain_name: domainName,
+      tld: `.${domainName.split('.').pop() || ''}`,
+      period,
+      state: 'pending',
+      registrant,
+      nameservers: servers,
+      error_code: null,
+      error_message: null,
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: 'domain_name' },
+  );
+
+  const outcome = await registerDomain({ domainName, period, nameServers: servers, contacts: built.contacts });
+  const now = new Date().toISOString();
+
+  if (!outcome.ok) {
+    await supabase
+      .from('domain_registrations')
+      .update({
+        state: 'failed',
+        error_code: outcome.errorCode ?? null,
+        error_message: outcome.errorMessage ?? null,
+        correlation_id: outcome.correlationId ?? null,
+        updated_at: now,
+      })
+      .ilike('domain_name', domainName);
+    await supabase.from('order_events').insert({
+      order_id: orderId,
+      type: 'domain_registration_failed',
+      message: `Inscription de ${domainName} refusée par DomainNameAPI : ${outcome.errorMessage || outcome.errorCode || 'erreur inconnue'}`,
+      metadata: { domain: domainName, error_code: outcome.errorCode ?? null, correlation_id: outcome.correlationId ?? null },
+    });
+    return {
+      ok: false,
+      domainName,
+      code: outcome.errorCode ?? 'dna_error',
+      message: outcome.errorMessage ?? 'DomainNameAPI refused the registration.',
+      correlationId: outcome.correlationId ?? null,
+    };
+  }
+
+  await supabase
+    .from('domain_registrations')
+    .update({
+      state: 'registered',
+      dna_status: outcome.statusName ?? null,
+      dna_domain_id: outcome.domainId ?? null,
+      expires_at: outcome.expirationDate ? new Date(outcome.expirationDate).toISOString() : null,
+      correlation_id: outcome.correlationId ?? null,
+      error_code: null,
+      error_message: null,
+      checked_at: now,
+      updated_at: now,
+    })
+    .ilike('domain_name', domainName);
+
+  if (outcome.domainId) {
+    await supabase.from('order_items').update({ supplier_order_ref: outcome.domainId }).eq('id', orderItemId);
+  }
+
+  await supabase.from('order_events').insert({
+    order_id: orderId,
+    type: 'domain_registered',
+    message: `${domainName} enregistré chez DomainNameAPI (statut ${outcome.statusName || 'inconnu'}).`,
+    metadata: { domain: domainName, domain_id: outcome.domainId ?? null, status: outcome.statusName ?? null, correlation_id: outcome.correlationId ?? null },
+  });
+
+  return {
+    ok: true,
+    domainName,
+    statusName: outcome.statusName ?? null,
+    domainId: outcome.domainId ?? null,
+    expiresAt: outcome.expirationDate ?? null,
+    correlationId: outcome.correlationId ?? null,
+    needsAttention: outcome.statusName !== 'Active',
+  };
+}
+
+export interface AutoRegisterSummary {
+  attempted: number;
+  registered: number;
+  already: number;
+  failed: { domain: string; code: string; message: string }[];
+}
+
+/**
+ * Enregistre tous les domaines d'une commande payée. Ne lève jamais : un webhook Stripe ne doit
+ * pas échouer parce que le registraire est indisponible — la commande garde la trace et
+ * l'opérateur peut rejouer.
+ */
+export async function autoRegisterOrderDomains(supabase: SupabaseClient, orderId: string): Promise<AutoRegisterSummary> {
+  const summary: AutoRegisterSummary = { attempted: 0, registered: 0, already: 0, failed: [] };
+
+  const { data: order } = await supabase.from('orders').select('id, payment_status').eq('id', orderId).maybeSingle();
+  if (!order || order.payment_status !== 'paid') return summary;
+
+  const { data: items } = await supabase
+    .from('order_items')
+    .select('id, customer_input')
+    .eq('order_id', orderId);
+
+  for (const item of items ?? []) {
+    const domainName = domainOf(item.customer_input);
+    if (!DOMAIN_RE.test(domainName)) continue;
+    summary.attempted += 1;
+    try {
+      const outcome = await registerOrderDomain(supabase, { orderId, orderItemId: String(item.id) });
+      if (outcome.ok && outcome.already) summary.already += 1;
+      else if (outcome.ok) summary.registered += 1;
+      else summary.failed.push({ domain: outcome.domainName || domainName, code: outcome.code ?? 'unknown', message: outcome.message ?? '' });
+    } catch (error) {
+      summary.failed.push({ domain: domainName, code: 'exception', message: error instanceof Error ? error.message : 'unknown' });
+    }
+  }
+
+  return summary;
+}
+
+/** Rafraîchit l'état d'un domaine déjà enregistré (lecture seule, 1 point de quota). */
+export async function refreshDomainStatus(supabase: SupabaseClient, orderId: string, orderItemId: string) {
+  const { data: item } = await supabase
+    .from('order_items')
+    .select('id, customer_input')
+    .eq('id', orderItemId)
+    .eq('order_id', orderId)
+    .maybeSingle();
+  const domainName = domainOf(item?.customer_input);
+  if (!DOMAIN_RE.test(domainName)) return { ok: false as const, code: 'no_domain' };
+
+  const info = await fetchDomainInfo(domainName);
+  if (!info) return { ok: false as const, code: 'gateway_unreachable' };
+
+  const now = new Date().toISOString();
+  await supabase
+    .from('domain_registrations')
+    .update({
+      dna_status: info.status,
+      dna_status_reason: info.statusReason,
+      expires_at: info.expirationDate ? new Date(info.expirationDate).toISOString() : null,
+      checked_at: now,
+      updated_at: now,
+    })
+    .ilike('domain_name', domainName);
+
+  return { ok: true as const, domainName, info };
+}

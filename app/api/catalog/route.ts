@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getPublishedCatalog, publicProduct } from '../../../lib/commerce/store';
+import { getListedCatalog, publicProduct } from '../../../lib/commerce/store';
 
 export const dynamic = 'force-dynamic';
 
@@ -11,7 +11,7 @@ export const dynamic = 'force-dynamic';
 export async function GET(request: NextRequest) {
   const locale = request.nextUrl.searchParams.get('locale') === 'en' ? 'en' : 'fr';
   try {
-    const catalog = await getPublishedCatalog();
+    const catalog = await getListedCatalog();
     return NextResponse.json(
       {
         configured: true,
