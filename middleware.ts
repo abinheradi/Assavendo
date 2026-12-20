@@ -16,7 +16,12 @@ export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
   // Public API, admin console and static assets are served without a locale prefix.
-  const bypassLocale = pathname.startsWith('/api') || pathname.startsWith('/admin') || pathname.startsWith('/_next') || PUBLIC_FILE.test(pathname);
+  /* `/og` is the share image (a root route handler): a locale prefix would 404 it. */
+  const bypassLocale = pathname.startsWith('/api')
+    || pathname.startsWith('/admin')
+    || pathname.startsWith('/_next')
+    || pathname === '/og'
+    || PUBLIC_FILE.test(pathname);
 
   if (!bypassLocale) {
     const segments = pathname.split('/').filter(Boolean);
