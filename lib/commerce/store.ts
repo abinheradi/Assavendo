@@ -146,6 +146,34 @@ export const getPublishedCatalog = unstable_cache(loadPublishedCatalog, ['store:
   tags: ['catalog'],
 });
 
+/**
+ * Slugs vendus hors catalogue. Le nom de domaine n'est plus une fiche produit : le client
+ * cherche puis achète depuis l'écran « Domaines ». Le produit reste en base parce qu'il porte
+ * les variantes (donc les prix) dont le tunnel de commande a besoin — il n'est simplement
+ * jamais listé, ni indexé, ni accessible par son URL.
+ */
+const INTERNAL_SLUGS = new Set(['nom-de-domaine']);
+
+function withoutInternal(catalog: CatalogProduct[]): CatalogProduct[] {
+  return catalog.filter((product) => !INTERNAL_SLUGS.has(product.slug));
+}
+
+async function loadListedCatalog(): Promise<CatalogProduct[]> {
+  return withoutInternal(await loadPublishedCatalog());
+}
+
+/** Catalogue des pages publiques : sans les lignes techniques. */
+export const getListedCatalog = unstable_cache(loadListedCatalog, ['store:catalog:listed:v1'], {
+  revalidate: 60,
+  tags: ['catalog'],
+});
+
+/** Catalogue complet, lignes techniques comprises : réservé au calcul des paniers. */
+export const getPricingCatalog = unstable_cache(loadPublishedCatalog, ['store:catalog:pricing:v1'], {
+  revalidate: 60,
+  tags: ['catalog'],
+});
+
 async function loadStoreCategories(): Promise<StoreCategory[]> {
   if (!isSupabaseConfigured()) return [];
   const sb = createPublicClient();
@@ -409,6 +437,13 @@ export async function priceCart(input: PricedCartInput): Promise<CartPricing> {
         lineKey,
         params: { available: product.availableQuantity },
       });
+    }
+    /* Un domaine est facturé au prix de SON extension, lu chez DNA. Sans ce prix (grille pas
+       encore synchronisée, extension retirée), on bloque la ligne au lieu de retomber sur le
+       prix d'appel du produit — qui n'est qu'un affichage. */
+    if (product.slug === 'nom-de-domaine' && (variant?.price_override_minor === null || variant?.price_override_minor === undefined)) {
+      issues.push({ code: 'price_unavailable', severity: 'error', lineKey });
+      continue;
     }
     const unitBase = variant?.price_override_minor !== null && variant?.price_override_minor !== undefined
       ? Number(variant.price_override_minor)
@@ -799,7 +834,7 @@ export async function getCartWithPricing(
 ): Promise<CartWithPricing | null> {
   const [cart, settings] = await Promise.all([readCart(token), getPublicSettings()]);
   if (!cart) return null;
-  const [catalog, coupon] = await Promise.all([getPublishedCatalog(), loadCoupon(cart.coupon_code)]);
+  const [catalog, coupon] = await Promise.all([getPricingCatalog(), loadCoupon(cart.coupon_code)]);
   let couponContext: { customerRedemptions?: number; hasPriorPaidOrder?: boolean } | undefined;
   if (coupon && isSupabaseConfigured()) {
     try {

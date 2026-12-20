@@ -9,6 +9,7 @@ import {
   type OrderAddress,
 } from '../../../../lib/commerce/orders';
 import { autoPlaceSupplierOrder } from '../../../../lib/suppliers/auto-order';
+import { autoRegisterOrderDomains } from '../../../../lib/domains/registration';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -89,6 +90,17 @@ export async function POST(request: NextRequest) {
           stripeEventId: event.id,
           stripeEventType: event.type,
         });
+        /* Un domaine payé est enregistré ici, tout de suite : le client ne doit jamais attendre
+           qu'un opérateur clique. Si le registraire refuse (solde épuisé, IP bloquée), la ligne
+           reste en échec avec sa raison dans le panneau commande — et le webhook répond quand
+           même, pour que Stripe ne réessaie pas indéfiniment. */
+        let domains: Awaited<ReturnType<typeof autoRegisterOrderDomains>> | null = null;
+        try {
+          domains = await autoRegisterOrderDomains(sb, orderId);
+        } catch (error) {
+          console.error('Domain auto-registration failed', orderId, error instanceof Error ? error.message : 'unknown');
+          domains = null;
+        }
         /* A supplier-shipped order is bought here, once the money is in. It never throws and
            never blocks the answer: without credit it leaves a task for the operator instead. */
         let supplier: Awaited<ReturnType<typeof autoPlaceSupplierOrder>> | null = null;
@@ -98,7 +110,7 @@ export async function POST(request: NextRequest) {
           supplier = null;
         }
         await recordStripeEvent(event.id, event.type, orderId);
-        return NextResponse.json({ received: true, alreadyPaid: result.alreadyPaid, supplier });
+        return NextResponse.json({ received: true, alreadyPaid: result.alreadyPaid, domains, supplier });
       }
       case 'checkout.session.expired':
       case 'checkout.session.async_payment_failed': {

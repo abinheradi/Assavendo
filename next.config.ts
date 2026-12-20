@@ -59,6 +59,13 @@ const noindex = [{ key: 'X-Robots-Tag', value: 'noindex, nofollow' }];
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  /* Le nom de domaine n'est plus une fiche produit : un ancien lien (ou un résultat de
+     recherche) doit atterrir sur l'écran de recherche, pas sur une page morte. */
+  async redirects() {
+    return [
+      { source: '/:locale(fr|en)/product/nom-de-domaine', destination: '/:locale/domaines', permanent: true },
+    ];
+  },
   async headers() {
     return [
       ...cachedPages.map((source) => ({ source, headers: pageCache })),

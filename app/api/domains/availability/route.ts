@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createPublicClient, isSupabaseConfigured } from '../../../../lib/supabase/admin';
 import { bulkCheckDomains, dnaGatewayConfigured } from '../../../../lib/domains/dna';
+import { syncDomainPrices } from '../../../../lib/domains/catalog';
 
 export const dynamic = 'force-dynamic';
 /* La passerelle gratuite s'endort : on laisse à la fonction le temps de la réveiller. */
@@ -62,7 +63,9 @@ export async function POST(request: NextRequest) {
 
   /* Les extensions vendues sont celles du produit « nom de domaine » : une variante = un TLD.
      On les lit en base plutôt que de les coder en dur, pour qu'ajouter un TLD dans l'admin
-     suffise à le voir apparaître dans la recherche. */
+     suffise à le voir apparaître dans la recherche. La grille de prix, elle, est réalignée sur
+     DomainNameAPI avant lecture : un prix affiché ici est un prix facturable. */
+  await syncDomainPrices().catch(() => null);
   const sb = createPublicClient();
   const { data: product } = await sb
     .from('products')
@@ -94,10 +97,16 @@ export async function POST(request: NextRequest) {
       renewalMinor: Number.isFinite(renewal) && renewal > 0 ? renewal : null,
       name: variant.name_en || variant.name_fr || `.${tld}`,
     };
-  }).filter((tier) => /^\.[a-z0-9-]{2,24}$/.test(tier.tld));
+  })
+    /* Sans prix, pas de vente : une extension non tarifée par DNA n'apparaît pas. */
+    .filter((tier) => /^\.[a-z0-9-]{2,24}$/.test(tier.tld) && tier.priceMinor !== null && tier.priceMinor > 0);
 
   if (!tiers.length) {
-    return NextResponse.json({ configured: false, rows: [], currency: product.base_currency }, { headers: { 'Cache-Control': 'no-store' } });
+    /* Grille vide = aucun prix DNA disponible. On le dit, on n'invente rien. */
+    return NextResponse.json(
+      { configured: false, rows: [], currency: product.base_currency, error: 'prices_unavailable' },
+      { headers: { 'Cache-Control': 'no-store' } },
+    );
   }
 
   const names = tiers.map((tier) => `${label}${tier.tld}`);

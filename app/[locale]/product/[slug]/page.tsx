@@ -1,7 +1,7 @@
 import Link from 'next/link';
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import { ChevronRight } from 'lucide-react';
-import { getPublishedCatalog, getStoreCategories, publicProduct } from '../../../../lib/commerce/store';
+import { getListedCatalog, getStoreCategories, publicProduct } from '../../../../lib/commerce/store';
 import { expressZones } from '../../../../lib/shipping/express';
 import { countryName, isWorldwide } from '../../../../lib/commerce/regions';
 import { absoluteUrl } from '../../../../lib/media/public-image';
@@ -20,7 +20,7 @@ import type { Metadata } from 'next';
 export const revalidate = 300;
 
 async function loadProduct(slug: string, locale: 'fr' | 'en') {
-  const catalog = await getPublishedCatalog();
+  const catalog = await getListedCatalog();
   const found = catalog.find((p) => p.slug === slug);
   if (!found) return null;
   return {
@@ -59,7 +59,7 @@ export async function generateMetadata({ params }: { params: Promise<{ locale: s
  */
 export async function generateStaticParams() {
   try {
-    const catalog = await getPublishedCatalog();
+    const catalog = await getListedCatalog();
     return catalog.flatMap((product) => [{ locale: 'fr', slug: product.slug }, { locale: 'en', slug: product.slug }]);
   } catch {
     return [];
@@ -69,6 +69,9 @@ export async function generateStaticParams() {
 export default async function ProductPage({ params }: { params: Promise<{ locale: string; slug: string }> }) {
   const { locale: raw, slug } = await params;
   const locale = isLocale(raw) ? raw : 'fr';
+  /* Le nom de domaine n'a plus de fiche produit : il s'achète depuis l'écran de recherche.
+     Les anciens liens et les résultats de recherche renvoient donc au bon endroit. */
+  if (slug === 'nom-de-domaine') redirect(`/${locale}/domaines`);
   const t = createTranslator(locale);
   const data = await loadProduct(slug, locale);
   if (!data) notFound();

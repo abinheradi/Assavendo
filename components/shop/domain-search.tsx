@@ -76,6 +76,12 @@ export function DomainSearch({ locale, productId }: { locale: Locale; productId:
           setError(fr ? 'La vente de domaines n’est pas encore ouverte.' : 'Domain sales are not open yet.');
           return;
         }
+        if (data.error === 'prices_unavailable') {
+          setError(fr
+            ? 'Les tarifs des extensions sont en cours de chargement depuis le registrar. Réessayez dans un instant.'
+            : 'Extension prices are being loaded from the registrar. Try again in a moment.');
+          return;
+        }
         setAnswer(data);
       } catch {
         setError(fr ? 'La recherche n’a pas abouti. Vérifiez votre connexion et réessayez.' : 'The search did not complete. Check your connection and try again.');
@@ -205,7 +211,7 @@ export function DomainSearch({ locale, productId }: { locale: Locale; productId:
                         ) : (
                           <button className="btn btn-primary btn-sm" type="button" disabled={adding === row.variantId} onClick={() => void add(row)}>
                             <ShoppingBag size={14} aria-hidden="true" />
-                            {fr ? 'Ajouter' : 'Add'}
+                            {fr ? 'Acheter' : 'Buy'}
                           </button>
                         )
                       ) : (

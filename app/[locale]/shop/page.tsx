@@ -1,5 +1,5 @@
 import { Suspense } from 'react';
-import { getPublishedCatalog, getStoreCategories, publicProduct, type StoreCategory } from '../../../lib/commerce/store';
+import { getListedCatalog, getStoreCategories, publicProduct, type StoreCategory } from '../../../lib/commerce/store';
 import { createTranslator, isLocale } from '../../../lib/i18n';
 import { ShopBrowser } from '../../../components/shop/shop-browser';
 import type { Metadata } from 'next';
@@ -30,7 +30,7 @@ export default async function ShopPage({ params }: { params: Promise<{ locale: s
   const { locale: raw } = await params;
   const locale = isLocale(raw) ? raw : 'fr';
   const t = createTranslator(locale);
-  const catalog = await getPublishedCatalog();
+  const catalog = await getListedCatalog();
   const products = catalog.map((p) => publicProduct(p, locale));
   const allCategories = await getStoreCategories();
 

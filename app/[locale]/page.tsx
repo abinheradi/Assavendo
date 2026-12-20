@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { Activity, ArrowRight, Download, Globe2, Layers, Package, ShieldCheck, Truck, Wrench } from 'lucide-react';
-import { getPublishedCatalog, publicProduct } from '../../lib/commerce/store';
+import { getListedCatalog, publicProduct } from '../../lib/commerce/store';
 import { createTranslator, isLocale, PRODUCT_TYPE_FAMILIES } from '../../lib/i18n';
 import { ProductCard } from '../../components/shop/product-card';
 import type { Metadata } from 'next';
@@ -29,7 +29,7 @@ export default async function HomePage({ params }: { params: Promise<{ locale: s
   const { locale: raw } = await params;
   const locale = isLocale(raw) ? raw : 'fr';
   const t = createTranslator(locale);
-  const catalog = await getPublishedCatalog();
+  const catalog = await getListedCatalog();
   const products = catalog.map((p) => publicProduct(p, locale));
   const featured = products.slice(0, 8);
 

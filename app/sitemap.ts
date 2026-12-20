@@ -1,5 +1,5 @@
 import type { MetadataRoute } from 'next';
-import { getPublishedCatalog } from '../lib/commerce/store';
+import { getListedCatalog } from '../lib/commerce/store';
 import { LOCALES, isLocale } from '../lib/i18n';
 
 /**
@@ -28,7 +28,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   }
 
   try {
-    const catalog = await getPublishedCatalog();
+    const catalog = await getListedCatalog();
     for (const product of catalog) {
       const updated = product.updated_at ? new Date(product.updated_at) : now;
       for (const locale of LOCALES) {
