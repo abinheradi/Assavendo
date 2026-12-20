@@ -1,0 +1,12 @@
+{
+  "name": "dna-gateway",
+  "private": true,
+  "type": "module",
+  "description": "Passerelle Assavendo vers l'API DomainNameAPI : une seule sortie réseau, une seule clé.",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node server.mjs"
+  }
+}

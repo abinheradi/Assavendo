@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { Check, ChevronDown, Download, Minus, Plus, ShieldCheck, Truck, Wrench } from 'lucide-react';
+import { Check, ChevronDown, Download, Loader2, Minus, Plus, Search, ShieldCheck, Truck, Wrench } from 'lucide-react';
 import { useStore } from './store-provider';
 import { collapseRepeatedParagraphs } from '../../lib/text';
 import { PRODUCT_TYPE_LABELS, createTranslator, isNeutralUnit, issueMessage, unitLabel } from '../../lib/i18n';
@@ -81,6 +81,11 @@ export function ProductPurchase({ product, locale }: { product: CatalogCard; loc
   /* Services such as domain names only make sense with a value the buyer supplies. */
   const needsInput = Boolean(product.customerInputKind);
   const [customerInput, setCustomerInput] = useState('');
+  /* Vérification de disponibilité : bouton explicite, jamais à la frappe — chaque appel
+     consomme du quota chez le revendeur. Masqué si la passerelle n'est pas configurée. */
+  const [checking, setChecking] = useState(false);
+  const [checkHidden, setCheckHidden] = useState(false);
+  const [availability, setAvailability] = useState<{ status: string; premium: boolean; needsDocuments: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [added, setAdded] = useState(false);
@@ -147,6 +152,34 @@ export function ProductPurchase({ product, locale }: { product: CatalogCard; loc
     setPicks((prev) => ({ ...prev, [id]: next }));
     setVariantId(id);
     setAdded(false);
+  };
+
+  const verifyDomain = async () => {
+    const value = customerInput.trim();
+    if (!value || checking) return;
+    setChecking(true);
+    setAvailability(null);
+    try {
+      const response = await fetch('/api/domains/check', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ domain: value }),
+      });
+      const data = (await response.json()) as { configured?: boolean; status?: string; premium?: boolean; needsDocuments?: boolean };
+      if (data.configured === false) {
+        setCheckHidden(true);
+        return;
+      }
+      setAvailability({
+        status: data.status || 'unknown',
+        premium: data.premium === true,
+        needsDocuments: data.needsDocuments === true,
+      });
+    } catch {
+      setAvailability({ status: 'unknown', premium: false, needsDocuments: false });
+    } finally {
+      setChecking(false);
+    }
   };
 
   const handleAdd = async () => {
@@ -414,6 +447,41 @@ export function ProductPurchase({ product, locale }: { product: CatalogCard; loc
           />
           {product.customerInputHelp && (
             <p className="field-hint" id="customer-input-help">{product.customerInputHelp}</p>
+          )}
+          {product.customerInputKind === 'domain' && !checkHidden && (
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', marginTop: 8 }}>
+              <button
+                type="button"
+                className="btn btn-sm btn-outline"
+                onClick={() => void verifyDomain()}
+                disabled={checking || !customerInput.trim()}
+              >
+                {checking ? <Loader2 size={13} className="spin" aria-hidden="true" /> : <Search size={13} aria-hidden="true" />}
+                {t('checkAvailability')}
+              </button>
+              {availability && (
+                <span
+                  role="status"
+                  style={{
+                    fontSize: '0.84rem',
+                    fontWeight: 600,
+                    color: availability.status === 'available'
+                      ? 'var(--success, #067647)'
+                      : availability.status === 'unknown'
+                        ? 'var(--text-muted)'
+                        : 'var(--danger, #b42318)',
+                  }}
+                >
+                  {availability.status === 'available' && t('domainAvailable')}
+                  {availability.status === 'taken' && t('domainTaken')}
+                  {availability.status === 'unsupported' && t('domainUnsupported')}
+                  {availability.status === 'invalid' && t('domainInvalid')}
+                  {availability.status === 'unknown' && t('domainCheckUnknown')}
+                  {availability.premium && availability.status === 'available' ? ` · ${t('domainPremium')}` : ''}
+                  {availability.needsDocuments && availability.status === 'available' ? ` · ${t('domainDocuments')}` : ''}
+                </span>
+              )}
+            </div>
           )}
         </div>
       )}

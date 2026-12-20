@@ -9,18 +9,17 @@ requête n'est acceptée avant, même avec une clé valide.
 
 ## 1. Ce que la boutique utilise aujourd'hui
 
-**Décision prise le 2026-12-20 : aucun appel à l'API depuis le site pour l'instant.** Le site
-tourne sur Vercel, qui ne garantit pas d'adresse IP sortante fixe, alors que la liste blanche DNA
-en exige une. L'inscription reste donc **manuelle**, sans rien configurer de plus.
+| Fonction | État | Où |
+| --- | --- | --- |
+| Le client saisit son domaine | fait | fiche produit, ligne du panier, commande |
+| Vérification de disponibilité en direct | fait, **service en option** | bouton sur la fiche produit, via la passerelle Render |
+| Inscription du domaine chez DNA | **manuelle** | bloc « Domaines à enregistrer » dans la commande (admin) |
+| Renouvellement | manuel | à automatiser plus tard |
 
-Concrètement, le produit « Nom de domaine » enregistre le domaine saisi par le client
-(`cart_items.customer_input` → `order_items.customer_input`) et la commande affiche, dans l'admin,
-un bloc **« Domaines à enregistrer »** : le domaine en clair, son extension, le montant payé, un
-bouton pour le copier et un lien vers le panneau DNA. Vous enregistrez le domaine à la main, puis
-vous passez la commande en « traitée ».
-
-**Objectif retenu : l'inscription automatique.** Elle suppose un accès API depuis une adresse fixe
-(voir §4, option B) ; la feuille de route est au §7.
+Le site ne parle jamais directement à DNA : il appelle la **passerelle** (`services/dna-gateway`,
+déployée sur Render), qui détient la clé et sort avec une adresse IP que DNA accepte. Sans
+passerelle configurée, le bouton de vérification ne s'affiche pas et rien ne change : le tunnel de
+commande ne dépend d'aucun service externe.
 
 ## 2. Étape 2 du panneau : « Configure API access »
 
@@ -58,20 +57,115 @@ DNA_RESELLER_ID=12345 DNA_API_KEY=la_cle node scripts/dna-check.mjs --balance
 
 Le script est en lecture seule : il ne réserve, n'inscrit et ne paie rien.
 
-## 4. Le point bloquant côté hébergement : l'adresse IP
+## 4. La passerelle Render
 
-La liste blanche DNA demande une adresse **fixe**. Or le site tourne sur Vercel, dont les
-fonctions n'ont pas d'IP sortante garantie. Trois options :
+### Pourquoi une passerelle
 
-| Option | Coût | Effet |
+DNA refuse toute requête dont l'adresse IP sortante n'est pas dans sa liste blanche. Vercel n'a pas
+d'adresse sortante fixe. Render, si : chaque service expose ses plages CIDR de sortie, et la liste
+blanche DNA accepte justement les plages (`/16` maximum, 10 entrées).
+
+| Solution | Coût | Verdict |
 | --- | --- | --- |
-| **A. Pas d'appel API depuis le site** ✅ *retenue aujourd'hui* | 0 € | La vérification et l'inscription restent faites à la main dans le panneau. Le tunnel de commande fonctionne déjà. |
-| **B. Passerelle à IP fixe** (petit VPS : Hetzner, Contabo, Scaleway…) — *cible pour l'inscription automatique* | ~4 €/mois | Le site appelle la passerelle, qui seule détient la clé DNA et sort avec l'IP whitelistée. Seule option propre pour une vérification en direct et une inscription automatique. |
-| **C. Whitelister une plage cloud** (`/16` AWS par exemple) | 0 € | Déconseillé : toute la plage peut utiliser la clé si elle fuit. |
+| Vercel → DNA directement | 0 € | Impossible : pas d'IP fixe. |
+| Render, plages de sortie partagées, whitelistées côté DNA | ~7 $/mois (instance Starter) | **Retenu.** |
+| Render, IP dédiées | 100 $/mois par jeu de 3 IP (plan Pro) | Disproportionné pour un point d'entrée qui ne fait que lire. |
 
-Rien ne presse : l'option A est déjà en place et honnête (la fiche produit annonce une
-vérification sous un jour ouvré). L'option B devient nécessaire le jour où l'inscription
-automatique est mise en service.
+Contrepartie assumée : les plages Render sont partagées avec d'autres clients Render. Si la clé DNA
+fuitait, elle resterait inutilisable en dehors de ces plages — c'est justement le rôle de la liste
+blanche — mais elle serait utilisable depuis n'importe quel service Render de la même région. D'où
+la règle : clé uniquement dans les variables d'environnement Render, jamais dans le site.
+
+### Déployer
+
+Le code est déjà dans le dépôt : `services/dna-gateway/` (Node, sans dépendance) et `render.yaml`.
+
+1. **Render** → *New* → **Blueprint** → choisir le dépôt `abinheradi/Assavendo`. Render lit
+   `render.yaml`, crée le service `dna-gateway` (région Francfort, instance Starter, santé `/health`).
+2. Renseigner les deux variables demandées, avec ce que l'e-mail DNA contient :
+   `DNA_RESELLER_ID` et `DNA_API_KEY`.
+3. `GATEWAY_TOKEN` est généré par Render : **copiez sa valeur** (Environment → GATEWAY_TOKEN), elle
+   servira au site.
+4. Attendre l'état *Live*, puis vérifier :
+
+   ```bash
+   curl https://dna-gateway-xxxx.onrender.com/health
+   # {"ok":true,"dnaConfigured":true,"tokenConfigured":true,...,"register":false}
+
+   curl -X POST https://dna-gateway-xxxx.onrender.com/v1/domains/search \
+     -H "Authorization: Bearer $GATEWAY_TOKEN" \
+     -H 'Content-Type: application/json' \
+     -d '{"domainName":"monprojet.com"}'
+   ```
+
+   Sans `Blueprint`, la même chose à la main : *New* → *Web Service* → dépôt →
+   **Root Directory** `services/dna-gateway`, **Build** `npm install --omit=dev`,
+   **Start** `node server.mjs`, **Health Check Path** `/health`, instance **Starter**.
+
+### Autoriser l'adresse de Render chez DNA
+
+1. Dans Render : ouvrir le service → **Connect** → onglet **Outbound** → la liste des plages CIDR.
+2. Dans le panneau DNA : `Developer › API & Access` → **Add secure IP** → saisir chaque plage
+   (exemple `216.24.57.0/24`), une entrée par plage, avec le code 2FA. 10 entrées maximum.
+3. Vérifier depuis la passerelle, pas depuis votre machine :
+
+   ```bash
+   curl -X POST https://dna-gateway-xxxx.onrender.com/v1/domains/search \
+     -H "Authorization: Bearer $GATEWAY_TOKEN" -H 'Content-Type: application/json' \
+     -d '{"domainName":"monprojet.com"}'
+   ```
+
+   Si DNA refuse encore, la réponse contient `clientIp` : c'est l'adresse exacte à ajouter.
+
+### Brancher le site
+
+Dans Vercel (Settings → Environment Variables), puis redéployer :
+
+```bash
+DNA_GATEWAY_URL=https://dna-gateway-xxxx.onrender.com
+DNA_GATEWAY_TOKEN=le_jeton_genere_par_render
+```
+
+Sans préfixe `NEXT_PUBLIC_` : rien de tout cela ne doit atteindre le navigateur. Le bouton
+« Vérifier la disponibilité » de la fiche produit s'affiche dès que ces deux valeurs existent.
+
+### Ce que la passerelle fait et ne fait pas
+
+- `GET /health` : état, sans donnée sensible.
+- `POST /v1/domains/search` : disponibilité (`AVAILABLE`, `NOTAVAILABLE`, `UNSUPPORTEDTLD`,
+  `INVALIDDOMAINNAME`) et deux drapeaux utiles (nom premium, pièces justificatives demandées).
+  Le **prix revendeur n'est pas renvoyé** : il ne doit pas fuiter dans le navigateur.
+- `GET /v1/balance` : solde du compte, pour vérifier l'accès en une commande.
+- **Aucune inscription.** L'inscription débite le solde et exige contacts, serveurs de noms et
+  parfois des pièces : elle sera ajoutée quand ces décisions seront prises (§7).
+
+Chaque vérification coûte 1 point de quota DNA. La passerelle sérialise les appels (DNA limite à
+2 par seconde), le site met les réponses en cache 10 minutes et limite à 12 vérifications par
+minute et par visiteur.
+
+### Le cas de l'instance gratuite
+
+Une instance Render gratuite s'endort : la première vérification attendrait 30 à 60 secondes, ce qui
+donne l'impression que le bouton est cassé. Prendre l'instance Starter (toujours allumée).
+
+## 4 bis. Confirmer l'e-mail du registrant
+
+DNA envoie un e-mail de vérification au contact **registrant** ; tant qu'il n'est pas confirmé, le
+registre peut suspendre le domaine. C'est le voyant « domains waiting for registrant email
+verification » du tableau de bord.
+
+1. `Contact profiles` dans le panneau → ouvrir le contact utilisé comme registrant.
+2. Vérifier que l'adresse est **une boîte que vous relevez vraiment** (`domaines@assavendo.store`
+   plutôt qu'une adresse personnelle ou jetable : c'est l'adresse de contact officielle du domaine,
+   publiée au WHOIS quand la protection n'est pas active).
+3. Cliquer **Resend verification** (ou l'équivalent du panneau) : DNA renvoie le lien.
+4. Relever la boîte, y compris les indésirables, et cliquer le lien. Le lien expire : s'il est
+   périmé, recommencer l'étape 3.
+5. Revenir sur le tableau de bord : l'alerte doit disparaître. Si l'adresse était erronée, corriger
+   le contact **avant** de renvoyer la vérification.
+
+Côté API, l'état de vérification se lit avec `GET /api/v1/contacts/verification/check` et se relance
+avec `POST /api/v1/contacts/verification/request` : utile quand l'inscription sera automatisée.
 
 ## 5. Règles de sécurité
 
@@ -86,32 +180,47 @@ automatique est mise en service.
 
 ## 6. Variables d'environnement
 
+Sur **Render** (passerelle, service `dna-gateway`) :
+
 ```bash
 DNA_RESELLER_ID=            # Reseller ID numérique, reçu par e-mail
 DNA_API_KEY=                # clé de l'environnement appelé (production ou test)
 DNA_API_BASE=               # vide = production ; https://ote.domainresellerapi.com/api/v1 = test
+GATEWAY_TOKEN=              # généré par Render, partagé avec le site
 ```
+
+Sur **Vercel** (site) :
+
+```bash
+DNA_GATEWAY_URL=            # https://dna-gateway-xxxx.onrender.com
+DNA_GATEWAY_TOKEN=          # même valeur que GATEWAY_TOKEN
+```
+
+Sur un poste de travail, pour le script de test : `DNA_RESELLER_ID`, `DNA_API_KEY`,
+`DNA_API_BASE` (les trois, en local seulement).
 
 ## 7. Feuille de route de l'inscription automatique
 
-Rien à écrire avant que le transport (option B) existe, mais voici ce qu'il faudra, dans l'ordre :
+Le transport (passerelle à IP whitelistée) et la vérification de disponibilité sont en place. Reste
+l'inscription proprement dite. Fait : ✅ adresse fixe et clé (passerelle Render), ✅ disponibilité
+(bouton sur la fiche produit, cache 10 minutes).
+Reste à faire, dans l'ordre :
 
-1. **Adresse fixe + clé** : passerelle qui détient `DNA_API_KEY`, IP ajoutée à la liste blanche.
-2. **Contacts registrant** : DNA exige quatre rôles (registrant, administrateur, technique, facturation).
+1. **Contacts registrant** : DNA exige quatre rôles (registrant, administrateur, technique, facturation).
    Ils se créent une fois (`POST /contacts`) puis se réutilisent par code de handle. L'e-mail du
    registrant doit être vérifié, sinon le domaine peut être suspendu.
-3. **Serveurs de noms** : `ns1`/`ns2` par défaut à figer, ou ceux de l'hébergement vendu.
-4. **Champs propres à certaines extensions** : `.fr` (contact de type association, code NIC),
+2. **Serveurs de noms** : `ns1`/`ns2` par défaut à figer, ou ceux de l'hébergement vendu.
+3. **Champs propres à certaines extensions** : `.fr` (contact de type association, code NIC),
    `.eu`, `.africa`… La liste est dans la page TLD de la documentation DNA et dans
    `GET /api/v1/products/tlds`.
-5. **Prix** : comparer notre prix de vente au prix revendeur du moment (`domains/search` renvoie le
+4. **Prix** : comparer notre prix de vente au prix revendeur du moment (`domains/search` renvoie le
    prix, `products/tlds` donne la grille). Aujourd'hui les prix sont figés dans la migration.
-6. **Idempotence** : une ligne de commande = une inscription maximum. La référence DNA doit être
+5. **Idempotence** : une ligne de commande = une inscription maximum. La référence DNA doit être
    stockée sur `order_items.supplier_order_ref` avant tout renvoi, et le solde vérifié avant l'appel.
-7. **Échec** : domaine pris, fonds insuffisants, extension refusée → commande à rembourser ou à
+6. **Échec** : domaine pris, fonds insuffisants, extension refusée → commande à rembourser ou à
    traiter à la main ; l'admin doit voir le motif renvoyé par l'API.
-8. **Journalisation** : garder `X-Correlation-ID` et `traceId` de chaque opération payante pour le
+7. **Journalisation** : garder `X-Correlation-ID` et `traceId` de chaque opération payante pour le
    support DNA.
 
-Le point 6 est le plus important : sans lui, un double clic ou un webhook rejoué inscrit deux
+Le point 5 est le plus important : sans lui, un double clic ou un webhook rejoué inscrit deux
 domaines payants.
