@@ -191,3 +191,58 @@ export async function fetchDomainInfo(domainName: string): Promise<DomainInfo | 
     return null;
   }
 }
+
+export interface DomainBulkResult {
+  domainName: string;
+  tld: string;
+  status: 'available' | 'taken' | 'unsupported' | 'invalid' | 'unknown';
+  premium: boolean;
+  needsDocuments: boolean;
+}
+
+const STATUS_MAP: Record<string, DomainBulkResult['status']> = {
+  AVAILABLE: 'available',
+  NOTAVAILABLE: 'taken',
+  UNSUPPORTEDTLD: 'unsupported',
+  INVALIDDOMAINNAME: 'invalid',
+};
+
+/**
+ * Jusqu'à 30 noms en un seul appel (10 points de quota, 2 appels/s).
+ * Les entrées absentes de la réponse sont renvoyées `unknown`, jamais `available`.
+ */
+export async function bulkCheckDomains(names: string[]): Promise<DomainBulkResult[] | null> {
+  const config = gateway();
+  if (!config) return null;
+  const wanted = names.map((name) => name.trim().toLowerCase()).filter(isDomainName).slice(0, 30);
+  if (!wanted.length) return [];
+  try {
+    const response = await fetch(`${config.url}/v1/domains/bulk-search`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${config.token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ domainNames: wanted }),
+      cache: 'no-store',
+      signal: AbortSignal.timeout(50_000),
+    });
+    if (!response.ok) {
+      console.error('Bulk search failed', response.status);
+      return null;
+    }
+    const payload = (await response.json()) as { results?: Array<Record<string, unknown>> };
+    const results = Array.isArray(payload.results) ? payload.results : [];
+    return wanted.map((domainName) => {
+      const row = results.find((entry) => String(entry.domainName) === domainName) ?? null;
+      const raw = String(row?.status ?? 'NONE').toUpperCase();
+      return {
+        domainName,
+        tld: String(row?.tld ?? domainName.split('.').pop() ?? ''),
+        status: STATUS_MAP[raw] ?? 'unknown',
+        premium: row?.isPremium === true,
+        needsDocuments: row?.isDocumentRequired === true,
+      };
+    });
+  } catch (error) {
+    console.error('Bulk search unreachable', error instanceof Error ? error.message : 'unknown');
+    return null;
+  }
+}
