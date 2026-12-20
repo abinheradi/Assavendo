@@ -1,5 +1,6 @@
 import { revalidateTag } from 'next/cache';
 import { NextRequest, NextResponse } from 'next/server';
+import { revalidateStorefront } from '../../../../lib/revalidate-store';
 import { getAdminContext } from '../../../../lib/admin';
 import { getFxRate } from '../../../../lib/rates';
 import { convertMinor } from '../../../../lib/commerce/pricing';
@@ -138,6 +139,7 @@ export async function PUT(request: NextRequest) {
     }
     revalidateTag('settings');
     revalidateTag('catalog');
+    revalidateStorefront();
     return NextResponse.json({ settings: data });
   } catch {
     return NextResponse.json({ error: 'Invalid request body.' }, { status: 400 });

@@ -15,7 +15,9 @@ import { SITE_URL, pageMetadata, shortenTitle } from '../../../../lib/seo';
 import { JsonLd } from '../../../../components/seo/json-ld';
 import type { Metadata } from 'next';
 
-export const dynamic = 'force-dynamic';
+/* Public catalogue pages: rendered once, cached by the CDN, refreshed every five minutes. The
+   admin also revalidates them on save, so a new product never waits for the timer. */
+export const revalidate = 300;
 
 async function loadProduct(slug: string, locale: 'fr' | 'en') {
   const catalog = await getPublishedCatalog();
@@ -42,6 +44,17 @@ export async function generateMetadata({ params }: { params: Promise<{ locale: s
     absoluteTitle: true,
     image: p.image ? absoluteUrl(p.image) : null,
   });
+}
+
+/** Every published product is prerendered for both languages; a new slug is rendered on demand
+    and cached by the same revalidate window (the admin also invalidates it on save). */
+export async function generateStaticParams() {
+  try {
+    const catalog = await getPublishedCatalog();
+    return catalog.flatMap((product) => [{ locale: 'fr', slug: product.slug }, { locale: 'en', slug: product.slug }]);
+  } catch {
+    return [];
+  }
 }
 
 export default async function ProductPage({ params }: { params: Promise<{ locale: string; slug: string }> }) {

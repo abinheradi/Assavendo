@@ -18,7 +18,13 @@ export async function generateMetadata({ params }: { params: Promise<{ locale: s
   });
 }
 
-export const dynamic = 'force-dynamic';
+/* Public catalogue pages: rendered once, cached by the CDN, refreshed every five minutes. The
+   admin also revalidates them on save, so a new product never waits for the timer. */
+export const revalidate = 300;
+
+export function generateStaticParams() {
+  return [{ locale: 'fr' }, { locale: 'en' }];
+}
 
 export default async function ShopPage({ params }: { params: Promise<{ locale: string }> }) {
   const { locale: raw } = await params;

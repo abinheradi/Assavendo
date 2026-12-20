@@ -144,6 +144,16 @@ function writeCountryCookie(country: string | null): void {
   }
 }
 
+/** Reads one of our own cookies (the server used to hand the country back; the shell is cached now). */
+function readCookie(name: string): string | null {
+  try {
+    const match = document.cookie.match(new RegExp(`(?:^|;\\s*)${name}=([^;]*)`));
+    return match ? decodeURIComponent(match[1]) : null;
+  } catch {
+    return null;
+  }
+}
+
 function readStored(key: string): string | null {
   try {
     return window.localStorage.getItem(key);
@@ -264,7 +274,8 @@ export function StoreProvider({
     const storedCurrencyCountry = readStored(CURRENCY_COUNTRY_KEY);
     /* Time zone first: a carrier or VPN can make the IP say "France" to a buyer in Tanzania. */
     const detected = detectCountry();
-    const country = storedCountry ?? detected ?? initialCountry ?? null;
+    const cookieCountry = readCookie(COUNTRY_LOCALE_KEY);
+    const country = storedCountry ?? detected ?? cookieCountry ?? initialCountry ?? null;
     writeCountryCookie(country);
     /* A currency chosen for another country is ignored, so prices follow the real location. */
     const keepCurrency = storedCurrency && storedCurrencyCountry === (country ?? '') ? storedCurrency : null;

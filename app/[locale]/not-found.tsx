@@ -1,10 +1,16 @@
-import Link from 'next/link';
-import { cookies } from 'next/headers';
+'use client';
 
-/** 404 inside a locale: the address exists but holds nothing we can show. */
-export default async function LocaleNotFound() {
-  const store = await cookies();
-  const locale: 'fr' | 'en' = store.get('av_locale')?.value === 'en' ? 'en' : 'fr';
+import Link from 'next/link';
+import { usePathname } from 'next/navigation';
+
+/**
+ * 404 inside a locale. Client-side on purpose: reading `cookies()` here used to make the whole
+ * `[locale]` segment dynamic, which disabled the cache for every storefront page. The language
+ * comes from the address instead.
+ */
+export default function LocaleNotFound() {
+  const pathname = usePathname() || '';
+  const locale: 'fr' | 'en' = pathname.startsWith('/en') ? 'en' : 'fr';
   const fr = locale === 'fr';
   return (
     <div className="container page-head" style={{ minHeight: '58vh', display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
