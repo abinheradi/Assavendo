@@ -10,6 +10,7 @@ import { createTranslator, isLocale, issueMessage, type Locale } from '../../../
 import { formatMinor, formatCountdown } from '../../../lib/format';
 import { useDestinationCountries } from '../../../components/shop/use-destinations';
 import { CountryPicker } from '../../../components/shop/country-picker';
+import { ISO_COUNTRIES } from '../../../lib/commerce/iso-countries';
 
 interface QuoteState {
   id: string;
@@ -106,6 +107,39 @@ async function startCheckout(payload: Record<string, unknown>, fr: boolean): Pro
 
 const EMPTY_ADDRESS: AddressForm = { full_name: '', company: '', line1: '', line2: '', city: '', region: '', postal_code: '', country: '', phone: '' };
 
+/**
+ * Coordonnées du titulaire d'un domaine.
+ *
+ * Le registre (ICANN puis chaque extension) exige l'identité et l'adresse postale du
+ * propriétaire, pas seulement un e-mail : sans elles, le domaine ne peut pas être créé.
+ * DomainNameAPI refuse d'ailleurs tout contact dont l'adresse, la ville ou le pays manquent.
+ */
+interface RegistrantForm {
+  fullName: string;
+  company: string;
+  address: string;
+  address2: string;
+  city: string;
+  state: string;
+  postalCode: string;
+  country: string;
+  phoneCountryCode: string;
+  phone: string;
+}
+
+const EMPTY_REGISTRANT: RegistrantForm = {
+  fullName: '',
+  company: '',
+  address: '',
+  address2: '',
+  city: '',
+  state: '',
+  postalCode: '',
+  country: '',
+  phoneCountryCode: '',
+  phone: '',
+};
+
 export default function CheckoutPage() {
   const store = useStore();
   const pricing = store.pricing;
@@ -119,6 +153,7 @@ export default function CheckoutPage() {
   const [shipping, setShipping] = useState<AddressForm>(EMPTY_ADDRESS);
   const [billing, setBilling] = useState<AddressForm>(EMPTY_ADDRESS);
   const [sameBilling, setSameBilling] = useState(true);
+  const [registrant, setRegistrant] = useState<RegistrantForm>(EMPTY_REGISTRANT);
   const [acceptTerms, setAcceptTerms] = useState(false);
   const [quote, setQuote] = useState<QuoteState | null>(null);
   const [quoteError, setQuoteError] = useState<string | null>(null);
@@ -151,6 +186,17 @@ export default function CheckoutPage() {
 
   const checkoutPaused = store.settings.checkout_status === 'sales_paused';
   const hasPhysical = Boolean(Array.isArray(pricing?.lines) && pricing.lines.some((l) => l.physical));
+  /* Le panier contient un nom de domaine : il faut les coordonnées du titulaire. */
+  const hasDomain = Boolean(Array.isArray(pricing?.lines) && pricing.lines.some((l) => l.customerInputKind === 'domain'));
+  const registrantValid = Boolean(
+    registrant.fullName.trim().length >= 3
+    && registrant.address.trim().length >= 4
+    && registrant.city.trim().length >= 2
+    && registrant.postalCode.trim().length >= 2
+    && /^[A-Z]{2}$/.test(registrant.country)
+    && registrant.phoneCountryCode.replace(/\D/g, '').length >= 1
+    && registrant.phone.replace(/\D/g, '').length >= 5,
+  );
   const blockingErrors = pricing?.issues.filter((i) => i.severity === 'error') ?? [];
   const canQuote = Boolean(pricing && pricing.lines.length > 0 && blockingErrors.length === 0);
   /* A physical parcel needs an explicit shipping choice: the supplier's carrier or an express one. */
@@ -297,6 +343,12 @@ export default function CheckoutPage() {
       setPayError(fr ? 'Complétez l’adresse de facturation.' : 'Complete the billing address.');
       return;
     }
+    if (hasDomain && !registrantValid) {
+      setPayError(fr
+        ? 'Complétez les coordonnées du titulaire du domaine (nom complet, adresse, ville, code postal, pays et téléphone) : le registre les exige.'
+        : 'Complete the domain holder details (full name, address, city, postal code, country and phone): the registry requires them.');
+      return;
+    }
     if (!acceptTerms) {
       setPayError(fr ? 'Veuillez accepter les conditions générales de vente.' : 'Please accept the terms of sale.');
       return;
@@ -317,6 +369,16 @@ export default function CheckoutPage() {
         ? {
             shippingAddress: { ...shipping, full_name: shipping.full_name || name },
             billingAddress: sameBilling ? undefined : billing,
+          }
+        : {}),
+      ...(hasDomain
+        ? {
+            registrant: {
+              ...registrant,
+              fullName: registrant.fullName || name,
+              state: registrant.state || registrant.city,
+              country: registrant.country.toUpperCase(),
+            },
           }
         : {}),
     };
@@ -456,6 +518,63 @@ export default function CheckoutPage() {
               </div>
             </div>
           </section>
+
+          {hasDomain && (
+            <section className="checkout-section">
+              <h2>{fr ? 'Titulaire du domaine' : 'Domain holder'}</h2>
+              <p style={{ marginTop: -4, color: 'var(--ink-3)', fontSize: 13.5 }}>
+                {fr
+                  ? 'Ces coordonnées sont transmises au registre : elles désignent le propriétaire légal du domaine. Utilisez une adresse e-mail que vous consultez, sinon le domaine sera suspendu.'
+                  : 'These details go to the registry: they name the legal owner of the domain. Use an e-mail address you actually read, or the domain will be suspended.'}
+              </p>
+              <div className="form-grid">
+                <div className="field">
+                  <label htmlFor="rg-name">{t('fullName')} *</label>
+                  <input id="rg-name" className="input" autoComplete="name" value={registrant.fullName} onChange={(e) => setRegistrant({ ...registrant, fullName: e.target.value })} />
+                </div>
+                <div className="field">
+                  <label htmlFor="rg-company">{fr ? 'Société (facultatif)' : 'Company (optional)'}</label>
+                  <input id="rg-company" className="input" autoComplete="organization" value={registrant.company} onChange={(e) => setRegistrant({ ...registrant, company: e.target.value })} />
+                </div>
+                <div className="field span-2">
+                  <label htmlFor="rg-address">{t('addressLine1')} *</label>
+                  <input id="rg-address" className="input" autoComplete="street-address" value={registrant.address} onChange={(e) => setRegistrant({ ...registrant, address: e.target.value })} />
+                </div>
+                <div className="field">
+                  <label htmlFor="rg-city">{t('city')} *</label>
+                  <input id="rg-city" className="input" autoComplete="address-level2" value={registrant.city} onChange={(e) => setRegistrant({ ...registrant, city: e.target.value })} />
+                </div>
+                <div className="field">
+                  <label htmlFor="rg-region">{t('region')}</label>
+                  <input id="rg-region" className="input" autoComplete="address-level1" value={registrant.state} onChange={(e) => setRegistrant({ ...registrant, state: e.target.value })} />
+                </div>
+                <div className="field">
+                  <label htmlFor="rg-postal">{t('postalCode')} *</label>
+                  <input id="rg-postal" className="input" autoComplete="postal-code" value={registrant.postalCode} onChange={(e) => setRegistrant({ ...registrant, postalCode: e.target.value })} />
+                </div>
+                <div className="field">
+                  <label htmlFor="rg-country">{fr ? 'Pays' : 'Country'} *</label>
+                  <CountryPicker
+                    id="rg-country"
+                    countries={[...ISO_COUNTRIES]}
+                    locale={locale}
+                    placeholder={t('countryChoose')}
+                    emptyLabel={fr ? 'Aucun pays trouvé.' : 'No country found.'}
+                    value={registrant.country}
+                    onChange={(next) => setRegistrant({ ...registrant, country: next })}
+                  />
+                </div>
+                <div className="field">
+                  <label htmlFor="rg-cc">{fr ? 'Indicatif téléphonique' : 'Phone country code'} *</label>
+                  <input id="rg-cc" className="input" inputMode="numeric" placeholder="255" maxLength={3} value={registrant.phoneCountryCode} onChange={(e) => setRegistrant({ ...registrant, phoneCountryCode: e.target.value.replace(/\D/g, '') })} />
+                </div>
+                <div className="field">
+                  <label htmlFor="rg-phone">{t('phone')} *</label>
+                  <input id="rg-phone" className="input" type="tel" autoComplete="tel-national" value={registrant.phone} onChange={(e) => setRegistrant({ ...registrant, phone: e.target.value })} />
+                </div>
+              </div>
+            </section>
+          )}
 
           {hasPhysical && (
             <section className="checkout-section">

@@ -9,10 +9,12 @@ export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
 /* Un seul produit porte la grille des extensions. Les prix de vente n'y sont pas devinés :
-   ils viennent du tarif revendeur du moment, plus une marge, arrondis au ,90 supérieur —
-   la convention déjà utilisée par le catalogue. */
+   ils reprennent la liste de prix revendeur de DomainNameAPI. La marge commerciale se règle
+   dans le panneau DNA (Reseller Settings › Price List), pour que le prix affiché ici, celui
+   du panier et celui que DNA facture au client final soient le même nombre. Le réglage local
+   n'existe que pour un test ponctuel : 0 par défaut. */
 const DOMAIN_SLUG = 'nom-de-domaine';
-const DEFAULT_MARGIN = 40;
+const DEFAULT_MARGIN = 0;
 
 async function guard() {
   const c = await getAdminContext();
