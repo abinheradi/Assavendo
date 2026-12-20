@@ -11,7 +11,7 @@ import { createTranslator, isLocale, PRODUCT_TYPE_LABELS } from '../../../../lib
 import { ProductPurchase } from '../../../../components/shop/product-purchase';
 import { ProductCard } from '../../../../components/shop/product-card';
 import { ProductGallery } from '../../../../components/shop/product-gallery';
-import { SITE_URL, pageMetadata } from '../../../../lib/seo';
+import { SITE_URL, pageMetadata, shortenTitle } from '../../../../lib/seo';
 import { JsonLd } from '../../../../components/seo/json-ld';
 import type { Metadata } from 'next';
 
@@ -36,9 +36,10 @@ export async function generateMetadata({ params }: { params: Promise<{ locale: s
   return pageMetadata({
     locale,
     path: `/${locale}/product/${p.slug}`,
-    title: p.title,
+    title: shortenTitle(p.title, 58),
     description: (p.shortDescription || p.description || '').slice(0, 160),
     type: 'product',
+    absoluteTitle: true,
     image: p.image ? absoluteUrl(p.image) : null,
   });
 }
