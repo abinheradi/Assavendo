@@ -73,6 +73,7 @@ export function Header() {
         </button>
         <Wordmark locale={locale} />
         <nav className="nav-main" aria-label={locale === 'fr' ? 'Navigation principale' : 'Main navigation'}>
+          <Link className="nav-link" href={`/${locale}/domaines`}>{locale === 'fr' ? 'Domaines' : 'Domains'}</Link>
           <Link className="nav-link" href={`/${locale}/shop`}>{t('navShop')}</Link>
           <Link className="nav-link" href={`/${locale}/shop?family=digital`}>{t('navDigital')}</Link>
           <Link className="nav-link" href={`/${locale}/shop?family=services`}>{t('navServices')}</Link>
@@ -109,6 +110,7 @@ export function Header() {
               <X size={20} aria-hidden="true" />
             </button>
           </div>
+          <Link href={`/${locale}/domaines`} onClick={() => setMobileOpen(false)}>{locale === 'fr' ? 'Domaines' : 'Domains'}</Link>
           <Link href={`/${locale}/shop`} onClick={() => setMobileOpen(false)}>{t('navShop')}</Link>
           <Link href={`/${locale}/shop?family=digital`} onClick={() => setMobileOpen(false)}>{t('navDigital')}</Link>
           <Link href={`/${locale}/shop?family=services`} onClick={() => setMobileOpen(false)}>{t('navServices')}</Link>

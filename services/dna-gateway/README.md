@@ -37,6 +37,7 @@ oublié. Voir `docs/FOURNISSEUR_DOMAINNAMEAPI.md`.
 | --- | --- | --- |
 | GET | `/health` | état du service, aucune donnée sensible, pas de jeton requis |
 | POST | `/v1/domains/search` | `{"domainName":"monprojet.com"}` → disponibilité |
+| POST | `/v1/domains/bulk-search` | `{"domainNames":["a.com","a.fr"]}` (1 à 30) → disponibilité de chaque nom |
 | GET | `/v1/balance` | solde du compte revendeur |
 | GET | `/v1/products/tlds?currency=USD` | grille revendeur par extension (coût 1 an enregistrement + renouvellement), cache mémoire 1 h |
 | GET | `/v1/domains/info?domainName=` | état, expiration, mode de renouvellement, serveurs de noms (l'authCode n'est pas relayé) |

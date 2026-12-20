@@ -937,3 +937,22 @@ h2.display { font-size: clamp(1.6rem, 2.8vw, 2.4rem); }
 /* Cart line value (a domain name the buyer typed): label above a compact field. */
 .cart-line-input { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
 .cart-line-input .input { padding: 6px 10px; }
+
+/* ---------- Recherche de nom de domaine ---------- */
+.domain-search-form { display: flex; gap: 10px; flex-wrap: wrap; }
+.domain-search-field { position: relative; flex: 1 1 260px; display: flex; align-items: center; }
+.domain-search-field svg { position: absolute; left: 12px; color: var(--text-muted); pointer-events: none; }
+.domain-search-field .input { padding-left: 38px; height: 48px; font-size: 1rem; }
+.domain-hint { margin-top: 12px; color: var(--text-muted); font-size: 0.88rem; }
+.domain-results { margin-top: 18px; }
+.domain-state { display: inline-flex; align-items: center; gap: 5px; font-size: 0.82rem; font-weight: 600; }
+.domain-state-ok { color: var(--success, #067647); }
+.domain-state-no { color: var(--danger, #b42318); }
+.domain-state-warn { color: #b54708; }
+.domain-points { list-style: none; padding: 0; display: grid; gap: 12px; }
+.domain-points li { display: flex; gap: 10px; align-items: flex-start; color: var(--text); }
+.domain-points svg { flex: none; margin-top: 2px; color: var(--success, #067647); }
+@media (max-width: 640px) {
+  .domain-search-form { flex-direction: column; }
+  .domain-search-form .btn { width: 100%; }
+}

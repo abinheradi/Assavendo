@@ -10,6 +10,7 @@
  * Ce qu'elle expose, volontairement limité :
  *   GET  /health                 état du service (aucune donnée sensible)
  *   POST /v1/domains/search      disponibilité d'un domaine (lecture seule, 1 point de quota)
+ *   POST /v1/domains/bulk-search disponibilité de 1 à 30 domaines en un appel (10 points)
  *   GET  /v1/balance             solde du compte revendeur
  *   GET  /v1/products/tlds       grille des extensions et de leurs prix (gratuit chez DNA)
  *   GET  /v1/domains/info        état, expiration et serveurs de noms d'un domaine
@@ -181,6 +182,39 @@ const server = createServer(async (req, res) => {
       const trimmed = { currency, fetchedAt: new Date().toISOString(), items };
       tldCache.set(currency, { at: Date.now(), payload: trimmed });
       return json(res, 200, trimmed);
+    }
+
+    if (url.pathname === '/v1/domains/bulk-search' && req.method === 'POST') {
+      const body = await readJson(req, 8192);
+      const requested = (Array.isArray(body.domainNames) ? body.domainNames : [])
+        .map((name) => String(name || '').trim().toLowerCase())
+        .filter((name) => DOMAIN_RE.test(name));
+      if (!requested.length) return json(res, 400, { error: 'invalid_domain_name' });
+      /* DNA plafonne à 30 par appel (code 10036 au-delà) : on tronque plutôt que d'échouer. */
+      const names = Array.from(new Set(requested)).slice(0, 30);
+
+      const { status, payload } = await dna('/domains/bulk-search', names.map((domainName) => ({ domainName })), correlationId);
+      const refused = whitelistError(payload);
+      if (refused) return json(res, 401, { error: refused.error, clientIp: refused.clientIp, message: refused.message, correlationId });
+      if (status >= 400) return json(res, status, { error: 'dna_error', code: payload?.code ?? null, reason: payload?.reason ?? null, correlationId });
+
+      /* `infos` peut être plus court que la demande : on rapproche par nom, jamais par index. */
+      const infos = Array.isArray(payload?.infos) ? payload.infos : [];
+      const results = names.map((domainName) => {
+        const info = infos.find((entry) => String(entry?.domainName || '').toLowerCase() === domainName) ?? null;
+        return {
+          domainName,
+          tld: String(info?.tld || domainName.split('.').pop() || ''),
+          status: String(info?.status || 'NONE').toUpperCase(),
+          isPremium: info?.isPremium === true,
+          isDocumentRequired: info?.isDocumentRequired === true,
+          period: Number(info?.period ?? 1) || 1,
+          price: typeof info?.price === 'number' ? info.price : null,
+          currency: info?.currency ?? null,
+        };
+      });
+
+      return json(res, 200, { results, correlationId });
     }
 
     if (url.pathname === '/v1/domains/search' && req.method === 'POST') {

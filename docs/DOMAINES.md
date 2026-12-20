@@ -47,7 +47,9 @@ déjà encaissé.
 
 ## Le parcours, de bout en bout
 
-1. **Recherche** — `POST /api/v1/domains/search` (`{domainName}`) renvoie `info.status`
+1. **Recherche** — la page `/{locale}/domaines` (lien « Domaines » dans l'en-tête) pose la
+   question pour **toutes les extensions vendues en un seul appel** (`bulk-search`, 10 points).
+   Derrière, `POST /api/v1/domains/search` (`{domainName}`) renvoie `info.status`
    (`AVAILABLE`, `NOTAVAILABLE`, `UNSUPPORTEDTLD`…), `info.price`, `isPremium`,
    `isDocumentRequired`. 1 point de quota, réponse mise en cache 10 s, 2 appels/s maximum.
    Dans la boutique : `POST /api/domains/check` → passerelle `POST /v1/domains/search`.
@@ -76,6 +78,7 @@ déjà encaissé.
 | contacts et règles du registre | `lib/domains/contacts.ts` |
 | prix issus de la liste DNA | `app/api/admin/domains/prices`, `lib/domains/pricing.ts` |
 | inscription d'une commande | `app/api/admin/domains/registration/route.ts` |
+| recherche publique | `app/[locale]/domaines/page.tsx`, `components/shop/domain-search.tsx`, `app/api/domains/availability` |
 | suivi des domaines vendus | `supabase/migrations/20261220140000_domain_registrations.sql` |
 | saisie du titulaire | `app/[locale]/checkout/page.tsx`, `app/api/checkout/route.ts` |
 
