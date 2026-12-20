@@ -189,8 +189,17 @@ export function ProductPurchase({ product, locale }: { product: CatalogCard; loc
     }
   };
 
+  /* Un nom premium ne coûte pas le prix de son extension : le registre le facture à part,
+     parfois plusieurs centaines d'euros. Le vendre au tarif standard ferait payer la boutique.
+     On refuse l'ajout et on renvoie vers un devis. */
+  const premiumBlocked = availability?.status === 'available' && availability.premium;
+
   const handleAdd = async () => {
     setError(null);
+    if (premiumBlocked) {
+      setError(t('domainPremiumBlocked'));
+      return;
+    }
     if (needsInput) {
       const value = customerInput.trim();
       if (!value) {
@@ -490,6 +499,11 @@ export function ProductPurchase({ product, locale }: { product: CatalogCard; loc
                   {availability.status === 'invalid' && t('domainInvalid')}
                   {availability.status === 'unknown' && t('domainCheckUnknown')}
                   {availability.premium && availability.status === 'available' ? ` · ${t('domainPremium')}` : ''}
+                  {premiumBlocked ? (
+                    <span style={{ display: 'block', fontWeight: 500, color: 'var(--text-muted)', marginTop: 4 }}>
+                      {t('domainPremiumBlocked')}
+                    </span>
+                  ) : null}
                   {availability.needsDocuments && availability.status === 'available' ? ` · ${t('domainDocuments')}` : ''}
                 </span>
               )}
@@ -514,7 +528,7 @@ export function ProductPurchase({ product, locale }: { product: CatalogCard; loc
           />
           <button type="button" aria-label="+" disabled={effectiveMax !== null && quantity + multiple > effectiveMax} onClick={() => changeQuantity(quantity + multiple)}><Plus size={15} /></button>
         </div>}
-        <button className="btn btn-primary btn-lg" onClick={handleAdd} disabled={busy || outOfStock} aria-busy={busy}>
+        <button className="btn btn-primary btn-lg" onClick={handleAdd} disabled={busy || outOfStock || premiumBlocked} aria-busy={busy}>
           {outOfStock
             ? t('outOfStock')
             : busy
