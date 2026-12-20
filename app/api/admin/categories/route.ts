@@ -1,5 +1,6 @@
 import { revalidateTag } from 'next/cache';
 import { NextRequest, NextResponse } from 'next/server';
+import { revalidateStorefront } from '../../../../lib/revalidate-store';
 import { getAdminContext } from '../../../../lib/admin';
 import { normalizeAttributes } from '../../../../lib/commerce/category-roles';
 
@@ -135,7 +136,8 @@ export async function DELETE(req: NextRequest) {
     if (error) return NextResponse.json({ error: 'Could not delete the category.' }, { status: 400 });
     revalidateTag('categories');
     revalidateTag('catalog');
-    return NextResponse.json({ ok: true });
+    revalidateStorefront();
+      return NextResponse.json({ ok: true });
   } catch {
     return NextResponse.json({ error: 'Invalid request body.' }, { status: 400 });
   }

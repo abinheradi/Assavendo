@@ -1,11 +1,14 @@
 import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
 
-const LOCALE_COOKIE = 'av_locale';
 const PUBLIC_FILE = /\.(?:png|jpg|jpeg|gif|svg|ico|webp|avif|css|js|map|txt|xml|woff2?|webmanifest)$/i;
 
+/**
+ * The locale is part of the address from now on: no cookie is written, so a page response stays
+ * a plain cache entry (a Set-Cookie header would keep the CDN from storing it).
+ */
 function preferredLocale(request: NextRequest): 'fr' | 'en' {
-  const cookie = request.cookies.get(LOCALE_COOKIE)?.value;
+  const cookie = request.cookies.get('av_locale')?.value;
   if (cookie === 'fr' || cookie === 'en') return cookie;
   const header = request.headers.get('accept-language') || '';
   const first = header.split(',')[0]?.toLowerCase() || '';
@@ -32,15 +35,11 @@ export async function middleware(request: NextRequest) {
       const url = request.nextUrl.clone();
       url.pathname = `/${locale}${pathname === '/' ? '' : pathname}`;
       const redirect = NextResponse.redirect(url);
-      redirect.cookies.set(LOCALE_COOKIE, locale, { path: '/', maxAge: 60 * 60 * 24 * 365, sameSite: 'lax' });
+      /* Remembering the choice is what keeps the redirect instant on the next visit. */
+      redirect.cookies.set('av_locale', locale, { path: '/', maxAge: 60 * 60 * 24 * 365, sameSite: 'lax' });
       return redirect;
     }
-    const locale = first as 'fr' | 'en';
-    let response = NextResponse.next({ request });
-    if (request.cookies.get(LOCALE_COOKIE)?.value !== locale) {
-      response.cookies.set(LOCALE_COOKIE, locale, { path: '/', maxAge: 60 * 60 * 24 * 365, sameSite: 'lax' });
-    }
-    return response;
+    return NextResponse.next({ request });
   }
 
   // Session refresh for Supabase auth on account and admin routes.

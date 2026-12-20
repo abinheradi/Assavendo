@@ -1,5 +1,6 @@
 import { revalidateTag } from 'next/cache';
 import { NextRequest, NextResponse } from 'next/server';
+import { revalidateStorefront } from '../../../../lib/revalidate-store';
 import { getAdminContext } from '../../../../lib/admin';
 import { PRODUCT_STATUSES, PRODUCT_TYPES } from '../../../../lib/commerce/types';
 import { blockingQualityIssues, qualityRefusalMessage, type ProductQualityInput } from '../../../../lib/commerce/product-quality';
@@ -403,12 +404,14 @@ export async function DELETE(request: NextRequest) {
       const { error } = await ctx.supabase.from('products').update({ status: 'archived', visible: false }).eq('id', id);
       if (error) return NextResponse.json({ error: 'Could not archive product.' }, { status: 400 });
       revalidateTag('catalog');
+      revalidateStorefront();
       return NextResponse.json({ ok: true, archived: true });
     }
     const { error } = await ctx.supabase.from('products').delete().eq('id', id);
     if (error) return NextResponse.json({ error: 'Could not delete product.' }, { status: 400 });
     revalidateTag('catalog');
-    return NextResponse.json({ ok: true });
+    revalidateStorefront();
+      return NextResponse.json({ ok: true });
   } catch {
     return NextResponse.json({ error: 'Invalid request body.' }, { status: 400 });
   }
