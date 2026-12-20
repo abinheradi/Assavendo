@@ -406,8 +406,14 @@ export async function DELETE(request: NextRequest) {
   try {
     const { id } = await request.json();
     if (typeof id !== 'string' || !/^[0-9a-f-]{36}$/i.test(id)) return NextResponse.json({ error: 'Invalid product id.' }, { status: 400 });
+    const { data: target } = await ctx.supabase.from('products').select('id, slug, product_type').eq('id', id).maybeSingle();
+    if (!target) return NextResponse.json({ error: 'Product not found.' }, { status: 404 });
+
+    /* Un service n'est jamais « supprimé » : le retirer efface ses variantes, ses paliers et le
+       lien que la boutique utilise pour le vendre (le produit « nom de domaine » porte toute
+       la grille des extensions). On l'archive, ce qui le sort du catalogue sans rien détruire. */
     const { data: orderItem } = await ctx.supabase.from('order_items').select('id').eq('product_id', id).limit(1).maybeSingle();
-    if (orderItem) {
+    if (orderItem || target.product_type === 'web_service') {
       const { error } = await ctx.supabase.from('products').update({ status: 'archived', visible: false }).eq('id', id);
       if (error) return NextResponse.json({ error: 'Could not archive product.' }, { status: 400 });
       revalidateTag('catalog');
