@@ -11,6 +11,7 @@
  *   GET  /health                 état du service (aucune donnée sensible)
  *   POST /v1/domains/search      disponibilité d'un domaine (lecture seule, 1 point de quota)
  *   GET  /v1/balance             solde du compte revendeur
+ *   GET  /v1/products/tlds       grille des extensions et de leurs prix (gratuit chez DNA)
  *
  * Elle n'inscrit rien : l'inscription débitte le solde et exige des contacts, des serveurs
  * de noms et parfois des pièces justificatives. On l'ajoutera quand ces décisions seront prises.
@@ -24,6 +25,10 @@ const DNA_KEY = process.env.DNA_API_KEY || '';
 const DNA_RESELLER = process.env.DNA_RESELLER_ID || '';
 const GATEWAY_TOKEN = process.env.GATEWAY_TOKEN || '';
 const TIMEOUT_MS = Number(process.env.DNA_TIMEOUT_MS || 12_000);
+
+/* Le catalogue TLD est gratuit mais volumineux : on le garde une heure en mémoire. */
+const TLD_TTL_MS = 60 * 60 * 1000;
+const tldCache = new Map();
 
 /* DNA limite `domains/search` à 2 appels par seconde : on sérialise, une requête toutes les 550 ms. */
 const MIN_GAP_MS = 550;
@@ -134,6 +139,40 @@ const server = createServer(async (req, res) => {
       const refused = whitelistError(payload);
       if (refused) return json(res, 401, { error: refused.error, clientIp: refused.clientIp, message: refused.message, correlationId });
       return json(res, status, payload);
+    }
+
+    if (url.pathname === '/v1/products/tlds' && req.method === 'GET') {
+      const currency = (url.searchParams.get('currency') || 'USD').toUpperCase().slice(0, 3);
+      const cached = tldCache.get(currency);
+      if (cached && Date.now() - cached.at < TLD_TTL_MS) return json(res, 200, cached.payload);
+
+      const { status, payload } = await dna(`/products/tlds?maxResultCount=500&currency=${currency}`, null);
+      const refused = whitelistError(payload);
+      if (refused) return json(res, 401, { error: refused.error, clientIp: refused.clientIp, message: refused.message, correlationId });
+      if (status >= 400) return json(res, status, { error: 'dna_error', reason: payload?.reason ?? null, correlationId });
+
+      /* On ne garde que ce qui sert à fixer un prix de vente : coût d'enregistrement et de
+         renouvellement pour un an, et les deux drapeaux qui changent le parcours client. */
+      const items = (Array.isArray(payload?.items) ? payload.items : []).map((entry) => {
+        const group = (Array.isArray(entry?.prices) ? entry.prices : []).find((p) => p?.priceGroup === 'Standard')
+          ?? (Array.isArray(entry?.prices) ? entry.prices[0] : null);
+        const one = (list) => (Array.isArray(list) ? list : []).find((row) => Number(row?.period) === 1) ?? (Array.isArray(list) ? list[0] : null);
+        const register = one(group?.register);
+        const renew = one(group?.renew);
+        return {
+          name: String(entry?.name || ''),
+          registerPrice: register ? Number(register.price) : null,
+          renewPrice: renew ? Number(renew.price) : null,
+          currency: register?.currency || renew?.currency || currency,
+          registrationPeriods: Array.isArray(entry?.registrationPeriods) ? entry.registrationPeriods : [],
+          isRequireDocument: entry?.isRequireDocument === true,
+          isTrusteeRequired: entry?.isTrusteeRequired === true,
+        };
+      }).filter((item) => item.name && item.registerPrice !== null);
+
+      const trimmed = { currency, fetchedAt: new Date().toISOString(), items };
+      tldCache.set(currency, { at: Date.now(), payload: trimmed });
+      return json(res, 200, trimmed);
     }
 
     if (url.pathname === '/v1/domains/search' && req.method === 'POST') {

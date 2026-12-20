@@ -75,3 +75,33 @@ export async function checkDomainAvailability(domain: string): Promise<DomainChe
     return { domain: value, status: 'unknown', premium: false, needsDocuments: false };
   }
 }
+
+export interface TldPrice {
+  name: string;
+  registerPrice: number | null;
+  renewPrice: number | null;
+  currency: string;
+  isRequireDocument: boolean;
+}
+
+/** Grille revendeur : gratuite chez DNA, mise en cache une heure par la passerelle. */
+export async function fetchTldCatalogue(currency = 'USD'): Promise<TldPrice[] | null> {
+  const config = gateway();
+  if (!config) return null;
+  try {
+    const response = await fetch(`${config.url}/v1/products/tlds?currency=${encodeURIComponent(currency)}`, {
+      headers: { Authorization: `Bearer ${config.token}` },
+      cache: 'no-store',
+      signal: AbortSignal.timeout(50_000),
+    });
+    if (!response.ok) {
+      console.error('TLD catalogue failed', response.status);
+      return null;
+    }
+    const payload = (await response.json()) as { items?: TldPrice[] };
+    return Array.isArray(payload.items) ? payload.items : null;
+  } catch (error) {
+    console.error('TLD catalogue unreachable', error instanceof Error ? error.message : 'unknown');
+    return null;
+  }
+}

@@ -165,11 +165,16 @@ Les deux valeurs suivantes, puis **redéployer** (les variables ne sont lues qu'
 ```bash
 DNA_GATEWAY_URL=https://votre-service.onrender.com
 DNA_GATEWAY_TOKEN=le_GATEWAY_TOKEN_copied_depuis_Render
+DNA_MARGIN_PERCENT=40
 ```
 
 Sans préfixe `NEXT_PUBLIC_` : rien de tout cela ne doit atteindre le navigateur. Le bouton
 « Vérifier la disponibilité » s'affiche sur la fiche produit dès que ces deux valeurs existent ;
 sans elles, il disparaît et le reste de la boutique fonctionne normalement.
+
+`DNA_MARGIN_PERCENT` ne sert qu'à la console admin : « Prix des extensions », dans la fiche du
+produit *nom de domaine*, affiche le coût revendeur et le prix de vente qui en découle, et
+n'écrit qu'après validation.
 
 ### Ce que la passerelle fait et ne fait pas
 
@@ -231,6 +236,7 @@ Sur **Vercel** (site) :
 ```bash
 DNA_GATEWAY_URL=            # https://dna-gateway-xxxx.onrender.com
 DNA_GATEWAY_TOKEN=          # même valeur que GATEWAY_TOKEN
+DNA_MARGIN_PERCENT=40       # marge appliquée au tarif revendeur (facultatif, 40 % par défaut)
 ```
 
 Sur un poste de travail, pour le script de test : `DNA_RESELLER_ID`, `DNA_API_KEY`,

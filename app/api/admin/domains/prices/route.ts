@@ -1,0 +1,169 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { revalidateTag } from 'next/cache';
+import { getAdminContext } from '../../../../../lib/admin';
+import { revalidateStorefront } from '../../../../../lib/revalidate-store';
+import { fetchTldCatalogue, type TldPrice } from '../../../../../lib/domains/dna';
+import { salePriceMinor } from '../../../../../lib/domains/pricing';
+
+export const dynamic = 'force-dynamic';
+export const maxDuration = 60;
+
+/* Un seul produit porte la grille des extensions. Les prix de vente n'y sont pas devinés :
+   ils viennent du tarif revendeur du moment, plus une marge, arrondis au ,90 supérieur —
+   la convention déjà utilisée par le catalogue. */
+const DOMAIN_SLUG = 'nom-de-domaine';
+const DEFAULT_MARGIN = 40;
+
+async function guard() {
+  const c = await getAdminContext();
+  if (!c.user) return { c, r: NextResponse.json({ error: 'Sign in required.' }, { status: 401 }) };
+  if (!c.isAdmin) return { c, r: NextResponse.json({ error: 'Administrator access required.' }, { status: 403 }) };
+  if (!c.aal2) return { c, r: NextResponse.json({ error: 'MFA verification required.', mfaRequired: true }, { status: 403 }) };
+  return { c, r: null };
+}
+
+function marginPercent(): number {
+  const raw = Number(process.env.DNA_MARGIN_PERCENT);
+  return Number.isFinite(raw) && raw >= 0 && raw <= 500 ? raw : DEFAULT_MARGIN;
+}
+
+interface VariantRow {
+  id: string;
+  name_fr: string | null;
+  name_en: string | null;
+  price_override_minor: number | null;
+  attributes: Record<string, unknown> | null;
+}
+
+function tldOf(variant: VariantRow): string {
+  const attribute = variant.attributes && typeof variant.attributes === 'object' ? variant.attributes.tld : null;
+  const raw = typeof attribute === 'string' && attribute ? attribute : variant.name_en || variant.name_fr || '';
+  return String(raw).replace(/^\./, '').toLowerCase().trim();
+}
+
+async function loadVariants(supabase: Awaited<ReturnType<typeof getAdminContext>>['supabase']) {
+  const { data: product } = await supabase
+    .from('products')
+    .select('id, slug, base_currency')
+    .eq('slug', DOMAIN_SLUG)
+    .maybeSingle();
+  if (!product) return null;
+  const { data: variants } = await supabase
+    .from('product_variants')
+    .select('id, name_fr, name_en, price_override_minor, attributes, position')
+    .eq('product_id', product.id)
+    .eq('active', true)
+    .order('position');
+  return { product, variants: (variants ?? []) as unknown as VariantRow[] };
+}
+
+function buildRows(variants: VariantRow[], catalogue: TldPrice[], margin: number) {
+  const byName = new Map(catalogue.map((entry) => [String(entry.name).toLowerCase(), entry]));
+  return variants.map((variant) => {
+    const tld = tldOf(variant);
+    const cost = byName.get(tld) ?? null;
+    const costRegisterMinor = cost?.registerPrice != null ? Math.round(cost.registerPrice * 100) : null;
+    const costRenewMinor = cost?.renewPrice != null ? Math.round(cost.renewPrice * 100) : null;
+    const current = variant.price_override_minor === null ? null : Number(variant.price_override_minor);
+    const currentRenew = Number(variant.attributes?.renewal_minor ?? NaN);
+    return {
+      variantId: variant.id,
+      tld: `.${tld}`,
+      available: Boolean(cost),
+      costRegisterMinor,
+      costRenewMinor,
+      currentMinor: current,
+      currentRenewMinor: Number.isFinite(currentRenew) ? currentRenew : null,
+      proposedMinor: cost?.registerPrice != null ? salePriceMinor(cost.registerPrice, margin) : null,
+      proposedRenewMinor: cost?.renewPrice != null ? salePriceMinor(cost.renewPrice, margin) : null,
+      needsDocuments: cost?.isRequireDocument === true,
+      unchanged:
+        cost?.registerPrice != null
+        && current === (cost.registerPrice != null ? salePriceMinor(cost.registerPrice, margin) : null)
+        && (cost.renewPrice == null || !Number.isFinite(currentRenew) || currentRenew === salePriceMinor(cost.renewPrice, margin)),
+    };
+  });
+}
+
+export async function GET() {
+  const { c, r } = await guard();
+  if (r) return r;
+
+  const loaded = await loadVariants(c.supabase);
+  if (!loaded) return NextResponse.json({ error: 'Domain product not found.' }, { status: 404 });
+
+  const currency = String(loaded.product.base_currency || 'USD').toUpperCase();
+  const catalogue = await fetchTldCatalogue(currency);
+  if (!catalogue) {
+    return NextResponse.json(
+      { error: 'gateway_unavailable', configured: Boolean(process.env.DNA_GATEWAY_URL && process.env.DNA_GATEWAY_TOKEN) },
+      { status: 503 },
+    );
+  }
+
+  const margin = marginPercent();
+  return NextResponse.json({
+    currency,
+    marginPercent: margin,
+    rows: buildRows(loaded.variants, catalogue, margin),
+  });
+}
+
+export async function POST(request: NextRequest) {
+  const { c, r } = await guard();
+  if (r) return r;
+
+  let body: { variantIds?: unknown } = {};
+  try {
+    body = (await request.json()) as typeof body;
+  } catch {
+    /* Un corps vide applique toute la grille. */
+  }
+  const wanted = Array.isArray(body.variantIds) ? new Set(body.variantIds.map(String)) : null;
+
+  const loaded = await loadVariants(c.supabase);
+  if (!loaded) return NextResponse.json({ error: 'Domain product not found.' }, { status: 404 });
+
+  const currency = String(loaded.product.base_currency || 'USD').toUpperCase();
+  const catalogue = await fetchTldCatalogue(currency);
+  if (!catalogue) return NextResponse.json({ error: 'gateway_unavailable' }, { status: 503 });
+
+  const margin = marginPercent();
+  const rows = buildRows(loaded.variants, catalogue, margin).filter(
+    (row) => row.available && row.proposedMinor !== null && (!wanted || wanted.has(row.variantId)),
+  );
+
+  let updated = 0;
+  for (const row of rows) {
+    const variant = loaded.variants.find((entry) => entry.id === row.variantId);
+    if (!variant) continue;
+    const attributes = { ...(variant.attributes ?? {}) } as Record<string, unknown>;
+    if (row.proposedRenewMinor !== null) attributes.renewal_minor = row.proposedRenewMinor;
+    if (row.costRegisterMinor !== null) attributes.cost_register_minor = row.costRegisterMinor;
+    if (row.costRenewMinor !== null) attributes.cost_renew_minor = row.costRenewMinor;
+    attributes.priced_at = new Date().toISOString().slice(0, 10);
+
+    const { error } = await c.supabase
+      .from('product_variants')
+      .update({ price_override_minor: row.proposedMinor, attributes })
+      .eq('id', row.variantId);
+    if (error) {
+      console.error('Variant price update failed', error.message);
+      continue;
+    }
+    updated += 1;
+  }
+
+  /* Le prix affiché le moins cher devient le prix d'appel du produit. */
+  const cheapest = rows.reduce<number | null>((min, row) => {
+    if (row.proposedMinor === null) return min;
+    return min === null || row.proposedMinor < min ? row.proposedMinor : min;
+  }, null);
+  if (cheapest !== null) {
+    await c.supabase.from('products').update({ base_price_minor: cheapest, updated_at: new Date().toISOString() }).eq('id', loaded.product.id);
+  }
+
+  revalidateTag('catalog');
+  revalidateStorefront();
+  return NextResponse.json({ updated, marginPercent: margin });
+}
