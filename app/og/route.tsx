@@ -1,12 +1,15 @@
 import { ImageResponse } from 'next/og';
-import { SITE_NAME } from '../lib/seo';
 
-/* Generated once at build time: a branded 1200×630 preview for every page without a photo. */
-export const alt = `${SITE_NAME} — boutique numérique et articles expédiés`;
-export const size = { width: 1200, height: 630 };
-export const contentType = 'image/png';
+/**
+ * Share card for every page (Open Graph / Twitter). Rendered once and cached: a stable URL is
+ * required, because Next's `opengraph-image` convention serves a hashed path that a hard-coded
+ * meta tag cannot know.
+ */
+export const dynamic = 'force-static';
+export const revalidate = false;
+const size = { width: 1200, height: 630 };
 
-export default function OpengraphImage() {
+export function GET() {
   return new ImageResponse(
     (
       <div
@@ -41,16 +44,14 @@ export default function OpengraphImage() {
           <div style={{ fontSize: 34, fontWeight: 600, letterSpacing: -0.5 }}>assavendo</div>
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-          <div style={{ fontSize: 62, fontWeight: 700, lineHeight: 1.1, letterSpacing: -1.5 }}>
+          <div style={{ fontSize: 60, fontWeight: 700, lineHeight: 1.1, letterSpacing: -1.5 }}>
             Produits numériques, services web et articles expédiés
           </div>
-          <div style={{ fontSize: 30, color: '#cbbfb2' }}>
+          <div style={{ fontSize: 28, color: '#cbbfb2' }}>
             Paiement sécurisé · Livraison suivie · Support sous 1 jour ouvré
           </div>
         </div>
-        <div style={{ display: 'flex', gap: 14, fontSize: 24, color: '#d9744a' }}>
-          <span>www.assavendo.store</span>
-        </div>
+        <div style={{ display: 'flex', fontSize: 24, color: '#d9744a' }}>www.assavendo.store</div>
       </div>
     ),
     { ...size },

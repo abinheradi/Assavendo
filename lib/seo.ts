@@ -27,6 +27,7 @@ export function pageMetadata({
   description,
   type = 'website',
   image,
+  absoluteTitle = false,
 }: {
   locale: 'fr' | 'en';
   path: string;
@@ -34,13 +35,17 @@ export function pageMetadata({
   description: string;
   type?: 'website' | 'article' | 'product';
   image?: string | null;
+  /** Set when the title already carries the brand, or when the template would push it past 60 characters. */
+  absoluteTitle?: boolean;
 }): Metadata {
   const other = locale === 'fr' ? 'en' : 'fr';
   const images = image
     ? [{ url: image, alt: title }]
-    : [{ url: `${SITE_URL}/opengraph-image`, width: 1200, height: 630, alt: `${SITE_NAME} — ${title}` }];
+    : [{ url: `${SITE_URL}/og`, width: 1200, height: 630, alt: `${SITE_NAME} — ${title}` }];
+  /* "Assavendo — …" must not become "Assavendo — … · Assavendo": no template on branded titles. */
+  const resolvedTitle = absoluteTitle || title.includes(SITE_NAME) ? { absolute: title } : title;
   return {
-    title,
+    title: resolvedTitle,
     description,
     alternates: {
       canonical: path,
@@ -67,6 +72,15 @@ export function pageMetadata({
       images: images.map((entry) => entry.url),
     },
   };
+}
+
+/** Cuts a title on a word boundary so a search result never shows a truncated word. */
+export function shortenTitle(value: string, max = 58): string {
+  const text = String(value ?? '').replace(/\s+/g, ' ').trim();
+  if (text.length <= max) return text;
+  const cut = text.slice(0, max - 1);
+  const space = cut.lastIndexOf(' ');
+  return `${(space > max * 0.6 ? cut.slice(0, space) : cut).trim()}…`;
 }
 
 /** Escapes a JSON-LD payload so a product title can never close the script tag. */
