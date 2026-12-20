@@ -16,7 +16,7 @@
 -- ---------------------------------------------------------------------------
 insert into public.categories (slug, name_en, name_fr, active, sort_order, product_type, unit_label, attribute_schema)
 values
-  ('services-internet', 'Domains, hosting & SSL', 'Domaines, hébergement et SSL', true, 30, 'web_service', 'service', '[]'::jsonb)
+  ('services-internet', 'Internet services', 'Services Internet', true, 30, 'web_service', 'service', '[]'::jsonb)
 on conflict (slug) do update
   set name_en = excluded.name_en, name_fr = excluded.name_fr, active = true,
       sort_order = excluded.sort_order, product_type = excluded.product_type,
@@ -31,23 +31,29 @@ values
      {"key":"provider","fr":"Prestataire","en":"Provider","type":"text"},
      {"key":"activation","fr":"Mise en service","en":"Activation","type":"text"}]'::jsonb),
   ((select id from public.categories where slug = 'services-internet'),
-   'services-internet-hebergement', 'Web hosting', 'Hébergement web', true, 2, 'web_service', 'month',
+   'services-internet-hebergement', 'Web hosting', 'Hébergement web', false, 2, 'web_service', 'month',
    '[{"key":"sites","fr":"Sites web","en":"Websites","type":"text"},
      {"key":"storage","fr":"Stockage NVMe","en":"NVMe storage","type":"text"},
      {"key":"email","fr":"Boîtes e-mail","en":"Mailboxes","type":"text"},
      {"key":"renewal","fr":"Renouvellement","en":"Renewal","type":"text"},
      {"key":"activation","fr":"Mise en service","en":"Activation","type":"text"}]'::jsonb),
   ((select id from public.categories where slug = 'services-internet'),
-   'services-internet-ssl', 'SSL certificates', 'Certificats SSL', true, 3, 'web_service', 'year',
+   'services-internet-ssl', 'SSL certificates', 'Certificats SSL', false, 3, 'web_service', 'year',
    '[{"key":"validation","fr":"Validation","en":"Validation","type":"text"},
      {"key":"period","fr":"Facturation","en":"Billing","type":"text"},
      {"key":"provider","fr":"Prestataire","en":"Provider","type":"text"},
      {"key":"activation","fr":"Mise en service","en":"Activation","type":"text"}]'::jsonb)
 on conflict (slug) do update
   set parent_id = excluded.parent_id, name_en = excluded.name_en, name_fr = excluded.name_fr,
-      active = true, sort_order = excluded.sort_order, product_type = excluded.product_type,
+      active = excluded.active, sort_order = excluded.sort_order, product_type = excluded.product_type,
       unit_label = excluded.unit_label, attribute_schema = excluded.attribute_schema, updated_at = now();
 
+-- Règle de publication : on ne met en vente que ce qui peut être livré avec le compte
+-- revendeur DomainNameAPI. Les noms de domaine le sont. L'hébergement et les certificats
+-- SSL restent en brouillon (status = 'draft', visible = false, catégorie inactive) tant
+-- qu'aucun fournisseur n'est branché pour les honorer : mieux vaut une catégorie vide
+-- qu'une offre payée que personne ne peut livrer.
+--
 -- ---------------------------------------------------------------------------
 -- Domain names — one listing, one variant per TLD
 -- ---------------------------------------------------------------------------
@@ -83,7 +89,8 @@ on conflict (slug) do update
   set category_id = excluded.category_id, title_en = excluded.title_en, title_fr = excluded.title_fr,
       short_description_en = excluded.short_description_en, short_description_fr = excluded.short_description_fr,
       description_en = excluded.description_en, description_fr = excluded.description_fr,
-      kind = excluded.kind, product_type = excluded.product_type, status = 'published', active = true, visible = true,
+      kind = excluded.kind, product_type = excluded.product_type,
+      status = excluded.status, active = excluded.active, visible = excluded.visible,
       base_price_minor = excluded.base_price_minor, base_currency = excluded.base_currency,
       unit_label = excluded.unit_label, min_order_quantity = excluded.min_order_quantity,
       order_multiple = excluded.order_multiple, max_order_quantity = excluded.max_order_quantity,
@@ -133,7 +140,7 @@ Mise en service sous un jour ouvré : nous créons le compte, vous recevez les a
    'For a first project: one site, 25 GB of NVMe space, 10 mailboxes, an SSL certificate and weekly backups. The price shown is monthly; the order covers 12 months paid upfront, then renews freely at the listed price with no commitment.
 
 Activated within one business day: we create the account and you receive the control panel and FTP access. Files are hosted in Europe, backed up weekly and portable at any time.',
-   'service', 'web_service', 'published', true, true,
+   'service', 'web_service', 'draft', true, false,
    590, 'USD', 'month', 12, 1,
    '{"sites": "1 site", "storage": "25 Go NVMe", "email": "10 boîtes", "renewal": "8,90 $/mois la 2e année", "activation": "Sous 1 jour ouvré"}'::jsonb,
    '{"catalog": "assaheb", "eur_price_minor": 490, "eur_currency": "EUR", "eur_renewal_minor": 790, "billing_months": 12, "provisioning": "manual"}'::jsonb,
@@ -149,7 +156,7 @@ Mise en service sous un jour ouvré, ressources prioritaires et support par e-ma
    'The most popular plan: up to 50 sites, 100 GB NVMe, unlimited mailboxes, daily backups and an SSL certificate included. The price shown is monthly; the order covers 12 months paid upfront, then renews at the listed price with no commitment.
 
 Activated within one business day, with priority resources and e-mail support within one business day.',
-   'service', 'web_service', 'published', true, true,
+   'service', 'web_service', 'draft', true, false,
    1090, 'USD', 'month', 12, 1,
    '{"sites": "50 sites", "storage": "100 Go NVMe", "email": "Illimitées", "renewal": "16,90 $/mois la 2e année", "activation": "Sous 1 jour ouvré"}'::jsonb,
    '{"catalog": "assaheb", "eur_price_minor": 990, "eur_currency": "EUR", "eur_renewal_minor": 1490, "billing_months": 12, "provisioning": "manual"}'::jsonb,
@@ -165,7 +172,7 @@ Mise en service sous un jour ouvré, avec un interlocuteur technique dédié pou
    'For projects that grow: unlimited sites, 300 GB NVMe, priority CPU resources, daily backups and expert support. The price shown is monthly; the order covers 12 months paid upfront, then renews at the listed price with no commitment.
 
 Activated within one business day, with a dedicated technical contact for migration and server tuning.',
-   'service', 'web_service', 'published', true, true,
+   'service', 'web_service', 'draft', true, false,
    2190, 'USD', 'month', 12, 1,
    '{"sites": "Illimités", "storage": "300 Go NVMe", "email": "Illimitées", "renewal": "32,90 $/mois la 2e année", "activation": "Sous 1 jour ouvré"}'::jsonb,
    '{"catalog": "assaheb", "eur_price_minor": 1990, "eur_currency": "EUR", "eur_renewal_minor": 2990, "billing_months": 12, "provisioning": "manual"}'::jsonb,
@@ -174,7 +181,8 @@ on conflict (slug) do update
   set category_id = excluded.category_id, title_en = excluded.title_en, title_fr = excluded.title_fr,
       short_description_en = excluded.short_description_en, short_description_fr = excluded.short_description_fr,
       description_en = excluded.description_en, description_fr = excluded.description_fr,
-      kind = excluded.kind, product_type = excluded.product_type, status = 'published', active = true, visible = true,
+      kind = excluded.kind, product_type = excluded.product_type,
+      status = excluded.status, active = excluded.active, visible = excluded.visible,
       base_price_minor = excluded.base_price_minor, base_currency = excluded.base_currency,
       unit_label = excluded.unit_label, min_order_quantity = excluded.min_order_quantity,
       order_multiple = excluded.order_multiple, specs = excluded.specs, metadata = excluded.metadata,
@@ -202,7 +210,7 @@ Indiquez le domaine à sécuriser (sans http:// ni www). Installation comprise s
    'Domain-validated certificate (DV): the browser shows the padlock and the exchanged data is encrypted. Issued within minutes once the DNS record is validated, valid for one year and renewable.
 
 Give the domain to secure (no http:// or www). Installation is included on Assavendo hosting; on another host we send you the certificate and the procedure.',
-   'service', 'web_service', 'published', true, true,
+   'service', 'web_service', 'draft', true, false,
    2090, 'USD', 'year', 1, 1, 1,
    'domain', 'Domaine à sécuriser', 'Domain to secure',
    'Sans http:// ni www. Exemple : monprojet.com', 'No http:// or www. Example: myproject.com',
@@ -220,7 +228,7 @@ Indiquez le domaine à sécuriser (sans http:// ni www). La validation demande l
    'Organisation-validated certificate (OV): the authority checks the company exists and who it is before issuing the certificate, which then displays the business details. Recommended for a shop or a site that takes payments.
 
 Give the domain to secure (no http:// or www). Validation requires a company registration document and takes one to three business days.',
-   'service', 'web_service', 'published', true, true,
+   'service', 'web_service', 'draft', true, false,
    6490, 'USD', 'year', 1, 1, 1,
    'domain', 'Domaine à sécuriser', 'Domain to secure',
    'Sans http:// ni www. Exemple : monprojet.com', 'No http:// or www. Example: myproject.com',
@@ -238,7 +246,7 @@ Indiquez le domaine principal (sans http:// ni www). La validation est de type d
    'Wildcard certificate: it covers the domain you enter and all its subdomains (shop.mydomain.com, api.mydomain.com…) with a single certificate. Useful as soon as a site uses several subdomains.
 
 Give the main domain (no http:// or www). Validation is domain-based and takes a few minutes; renewal follows the same conditions.',
-   'service', 'web_service', 'published', true, true,
+   'service', 'web_service', 'draft', true, false,
    10790, 'USD', 'year', 1, 1, 1,
    'domain', 'Domaine principal à couvrir', 'Main domain to cover',
    'Sans http:// ni www. Exemple : monprojet.com', 'No http:// or www. Example: myproject.com',
@@ -249,7 +257,8 @@ on conflict (slug) do update
   set category_id = excluded.category_id, title_en = excluded.title_en, title_fr = excluded.title_fr,
       short_description_en = excluded.short_description_en, short_description_fr = excluded.short_description_fr,
       description_en = excluded.description_en, description_fr = excluded.description_fr,
-      kind = excluded.kind, product_type = excluded.product_type, status = 'published', active = true, visible = true,
+      kind = excluded.kind, product_type = excluded.product_type,
+      status = excluded.status, active = excluded.active, visible = excluded.visible,
       base_price_minor = excluded.base_price_minor, base_currency = excluded.base_currency,
       unit_label = excluded.unit_label, min_order_quantity = excluded.min_order_quantity,
       order_multiple = excluded.order_multiple, max_order_quantity = excluded.max_order_quantity,

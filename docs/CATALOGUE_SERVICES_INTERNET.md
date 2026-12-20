@@ -8,6 +8,29 @@ Assaheb n'expose aucun dump SQL : ses données vivent en constantes dans `src/ma
 **grille tarifaire et les libellés** ont donc été repris ; le reste de son code (Edge Functions
 DNA/PSP dépendantes de secrets) n'a pas été réutilisé.
 
+## 0. Ce qui est en vente aujourd'hui
+
+| Offre | État | Pourquoi |
+| --- | --- | --- |
+| `nom-de-domaine` (8 extensions) | **publié** | Livrable avec le compte revendeur DomainNameAPI. |
+| 3 hébergements web | **brouillon**, catégorie inactive | Aucun fournisseur branché : les caractéristiques et les prix venaient du catalogue Assaheb, pas d'un contrat d'hébergement. |
+| 3 certificats SSL | **brouillon**, catégorie inactive | DNA vend des certificats, mais aucune procédure de commande (CSR, validation, remise du certificat) n'est en place. |
+
+Règle retenue : **on ne publie que ce qu'on peut livrer**. Un produit payé que personne ne peut
+honorer coûte plus cher qu'une catégorie vide.
+
+Pour remettre une famille en vente : brancher le fournisseur (ou la procédure manuelle), puis
+
+```sql
+update public.categories set active = true where slug in ('services-internet-hebergement', 'services-internet-ssl');
+update public.products set status = 'published', visible = true
+ where slug in ('hebergement-web-essentiel', 'hebergement-web-business', 'hebergement-web-performance',
+                'certificat-ssl-dv', 'certificat-ssl-ov', 'certificat-ssl-wildcard');
+```
+
+La migration `20261220121000_catalog_internet_services.sql` porte désormais cet état : la relancer
+ne republie pas ces six offres.
+
 ## 1. Correspondance des champs
 
 | Assaheb (front) | Assavendo | Remarque |
