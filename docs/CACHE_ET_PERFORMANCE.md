@@ -38,6 +38,17 @@ devise, le pays et le transporteur.
   document mis en cache déclare `fr`, les adresses `/en/…` déclarent `hreflang` en et le `lang`
   est aligné côté client.
 
+### La page 404
+
+`app/[locale]/not-found.tsx` lisait `cookies()` : c'est ce qui rendait **tout** le segment
+`[locale]` dynamique. Il est redevenu un composant serveur, sans aucune donnée de requête (les
+deux langues y figurent). Conséquence : les 404 s'affichent avec leur contenu et les pages
+publiques restent cacha­bles.
+
+Une limite connue : Next sert la page produit inconnue avec un code **200** (l'écran « produit
+introuvable » est transmis en flux). La page déclare donc `robots: noindex` pour qu'un mauvais
+lien ne soit pas indexé.
+
 ## 3. Pourquoi le CSP contient `'unsafe-inline'`
 
 L'audit signale encore la Content-Security-Policy, parce que `script-src` autorise les scripts

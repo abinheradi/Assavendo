@@ -15,8 +15,8 @@ import { SITE_URL, pageMetadata, shortenTitle } from '../../../../lib/seo';
 import { JsonLd } from '../../../../components/seo/json-ld';
 import type { Metadata } from 'next';
 
-/* Public catalogue pages: rendered once, cached by the CDN, refreshed every five minutes. The
-   admin also revalidates them on save, so a new product never waits for the timer. */
+/* Public page: rendered once, kept in the cache, refreshed every five minutes. The admin also
+   revalidates it on save, so a published product never waits for the timer. */
 export const revalidate = 300;
 
 async function loadProduct(slug: string, locale: 'fr' | 'en') {
@@ -33,7 +33,14 @@ export async function generateMetadata({ params }: { params: Promise<{ locale: s
   const { locale: raw, slug } = await params;
   const locale = isLocale(raw) ? raw : 'fr';
   const data = await loadProduct(slug, locale);
-  if (!data) return { title: locale === 'fr' ? 'Produit introuvable' : 'Product not found' };
+  /* Next serves this render with a 200 (the not-found screen is streamed), so the page must at
+     least tell search engines to drop it. */
+  if (!data) {
+    return {
+      title: locale === 'fr' ? 'Produit introuvable' : 'Product not found',
+      robots: { index: false, follow: true },
+    };
+  }
   const p = data.product;
   return pageMetadata({
     locale,
@@ -46,8 +53,10 @@ export async function generateMetadata({ params }: { params: Promise<{ locale: s
   });
 }
 
-/** Every published product is prerendered for both languages; a new slug is rendered on demand
-    and cached by the same revalidate window (the admin also invalidates it on save). */
+/**
+ * Published products are rendered once for both languages; any other slug is rendered on demand
+ * and kept by the same window (the admin invalidates it on save).
+ */
 export async function generateStaticParams() {
   try {
     const catalog = await getPublishedCatalog();
