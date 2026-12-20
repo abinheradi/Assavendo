@@ -37,6 +37,12 @@ oublié. Voir `docs/FOURNISSEUR_DOMAINNAMEAPI.md`.
 | GET | `/health` | état du service, aucune donnée sensible, pas de jeton requis |
 | POST | `/v1/domains/search` | `{"domainName":"monprojet.com"}` → disponibilité |
 | GET | `/v1/balance` | solde du compte revendeur |
+| GET | `/v1/products/tlds?currency=USD` | grille revendeur par extension (coût 1 an enregistrement + renouvellement), cache mémoire 1 h |
+
+`/v1/products/tlds` ne renvoie que le nécessaire pour fixer un prix de vente : nom de
+l'extension, prix d'enregistrement et de renouvellement pour un an, périodes vendables et drapeaux
+« justificatif / trustee ». L'appel est gratuit chez DNA et hors quota ; la passerelle le garde une
+heure en mémoire.
 
 Aucune route n'inscrit, ne renouvelle ni ne dépense : le solde ne peut pas être débité par la
 passerelle. L'inscription sera ajoutée séparément, quand les contacts, les serveurs de noms et les

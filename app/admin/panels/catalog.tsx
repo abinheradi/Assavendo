@@ -8,6 +8,20 @@ import type { AdminLang } from '../i18n';
 import type { ProductRow, Row } from '../types';
 import { Alert, Btn, Chip, Empty, Modal } from '../ui';
 
+type DnaPriceRow = {
+  variantId: string;
+  tld: string;
+  available: boolean;
+  costRegisterMinor: number | null;
+  costRenewMinor: number | null;
+  currentMinor: number | null;
+  currentRenewMinor: number | null;
+  proposedMinor: number | null;
+  proposedRenewMinor: number | null;
+  needsDocuments: boolean;
+  unchanged: boolean;
+};
+
 type NewTier = { min_quantity: string; max_quantity: string; unit_price: string; variant_id: string };
 type NewVariant = { name_en: string; name_fr: string; sku: string; price_override: string };
 type NewFile = { title: string; storage_path: string; variant_id: string; access_days: string; max_downloads: string; version: string };
@@ -41,6 +55,12 @@ export function CatalogPanel({
   const [newVariant, setNewVariant] = useState<NewVariant>(EMPTY_VARIANT);
   const [newFile, setNewFile] = useState<NewFile>(EMPTY_FILE);
   const [dirtyTiers, setDirtyTiers] = useState(false);
+  /* Grille des extensions : prix de vente calculés à partir du tarif revendeur DNA. */
+  const isDomainGrid = product.slug === 'nom-de-domaine';
+  const [priceRows, setPriceRows] = useState<DnaPriceRow[] | null>(null);
+  const [priceMargin, setPriceMargin] = useState<number | null>(null);
+  const [priceBusy, setPriceBusy] = useState(false);
+  const [priceError, setPriceError] = useState('');
 
   const loadCatalog = useCallback(async () => {
     setLoading(true);
@@ -59,6 +79,37 @@ export function CatalogPanel({
       setLoading(false);
     }
   }, [product.id, fr]);
+
+  const loadPrices = useCallback(async () => {
+    setPriceBusy(true);
+    setPriceError('');
+    try {
+      const res = await api('/api/admin/domains/prices', 'GET');
+      setPriceRows(Array.isArray(res.rows) ? res.rows : []);
+      setPriceMargin(Number(res.marginPercent ?? 0));
+    } catch (e) {
+      setPriceError(e instanceof Error ? e.message : (fr ? 'Grille revendeur indisponible.' : 'Reseller grid unavailable.'));
+    } finally {
+      setPriceBusy(false);
+    }
+  }, [api, fr]);
+
+  const applyPrices = useCallback(async () => {
+    setPriceBusy(true);
+    setPriceError('');
+    try {
+      const res = await api('/api/admin/domains/prices', 'POST', {});
+      toast('success', fr ? `${res.updated} extension(s) mises à jour.` : `${res.updated} extension(s) updated.`);
+      await loadPrices();
+      await loadCatalog();
+      onChanged();
+    } catch (e) {
+      setPriceError(e instanceof Error ? e.message : (fr ? 'Application impossible.' : 'Could not apply.'));
+    } finally {
+      setPriceBusy(false);
+    }
+  }, [api, fr, loadCatalog, loadPrices, onChanged, toast]);
+
 
   useEffect(() => { void loadCatalog(); }, [loadCatalog]);
 
@@ -221,6 +272,65 @@ export function CatalogPanel({
       }
     >
       {loadError && <Alert kind="error">{loadError}</Alert>}
+      {isDomainGrid && !loading && (
+        <div className="adm-card" style={{ marginBottom: 18 }}>
+          <div className="adm-card-head">
+            <div>
+              <h2 style={{ fontSize: 16 }}>{fr ? 'Prix des extensions' : 'Extension prices'}</h2>
+              <p>
+                {fr
+                  ? 'Calculés depuis le tarif revendeur DomainNameAPI du jour, marge appliquée puis arrondi au ,90 supérieur. Aucun prix n’est deviné.'
+                  : 'Computed from today’s DomainNameAPI reseller price, margin applied, rounded up to ,90. No price is guessed.'}
+              </p>
+            </div>
+            <Btn size="sm" variant="secondary" loading={priceBusy} onClick={() => void loadPrices()}>
+              {fr ? 'Charger la grille revendeur' : 'Load reseller grid'}
+            </Btn>
+          </div>
+          {priceError && <div className="adm-card-section"><Alert kind="error">{priceError}</Alert></div>}
+          {priceRows && priceRows.length > 0 && (
+            <div className="adm-card-section" style={{ paddingTop: 8 }}>
+              <div className="adm-table-wrap" style={{ boxShadow: 'none' }}>
+                <table className="adm-table adm-table-compact" style={{ minWidth: 620 }}>
+                  <thead>
+                    <tr>
+                      <th>{fr ? 'Extension' : 'Extension'}</th>
+                      <th className="cell-num">{fr ? 'Coût revendeur' : 'Reseller cost'}</th>
+                      <th className="cell-num">{fr ? 'Prix actuel' : 'Current price'}</th>
+                      <th className="cell-num">{fr ? 'Prix proposé' : 'Proposed price'}</th>
+                      <th className="cell-num">{fr ? 'Renouvellement' : 'Renewal'}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {priceRows.map((row) => (
+                      <tr key={String(row.variantId)}>
+                        <td>
+                          <span className="cell-main">{String(row.tld)}</span>
+                          {row.needsDocuments ? <span className="cell-sub">{fr ? 'justificatifs possibles' : 'documents possible'}</span> : null}
+                        </td>
+                        <td className="cell-num">{row.costRegisterMinor == null ? '—' : formatMoney(Number(row.costRegisterMinor), currency)}</td>
+                        <td className="cell-num">{row.currentMinor == null ? '—' : formatMoney(Number(row.currentMinor), currency)}</td>
+                        <td className="cell-num">
+                          <strong>{row.proposedMinor == null ? (fr ? 'extension inconnue' : 'unknown extension') : formatMoney(Number(row.proposedMinor), currency)}</strong>
+                        </td>
+                        <td className="cell-num">{row.proposedRenewMinor == null ? '—' : formatMoney(Number(row.proposedRenewMinor), currency)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginTop: 12, flexWrap: 'wrap' }}>
+                <Btn variant="primary" size="sm" loading={priceBusy} onClick={() => void applyPrices()}>
+                  {fr ? 'Appliquer ces prix' : 'Apply these prices'}
+                </Btn>
+                <span style={{ fontSize: 12.5, color: 'var(--adm-ink-3)' }}>
+                  {fr ? `Marge appliquée : ${priceMargin ?? 0} %` : `Margin applied: ${priceMargin ?? 0}%`}
+                </span>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
       {loading && <p style={{ color: 'var(--adm-ink-3)', fontSize: 13 }}>{fr ? 'Chargement du catalogue…' : 'Loading catalogue…'}</p>}
       {!loading && (
         <>
