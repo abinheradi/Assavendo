@@ -69,12 +69,12 @@ values (
   'Nom de domaine — enregistrement pour un an',
   'Pick your extension and type the name you want: we register it within one business day.',
   'Choisissez votre extension et indiquez le nom voulu : nous l''enregistrons sous un jour ouvré.',
-  'Un nom de domaine se réserve pour un an, renouvelable. Indiquez l''adresse exacte que vous voulez (sans http:// ni www) : nous vérifions sa disponibilité, l''enregistrons auprès du registre et vous transmettons la confirmation ainsi que les accès de gestion sous un jour ouvré.
-
-Le prix affiché couvre la première année. Le tarif de renouvellement, indiqué sur chaque extension, s''applique à partir de la deuxième année ; nous vous prévenons 30 jours avant l''échéance. Si le domaine est déjà pris, la commande est annulée et remboursée intégralement.',
   'A domain name is reserved for one year and renewable. Give the exact address you want (no http://, no www): we check availability, register it with the registry and send the confirmation and management access within one business day.
 
 The price shown covers the first year. The renewal price, listed for each extension, applies from the second year; we remind you 30 days before the expiry date. If the domain is already taken, the order is cancelled and fully refunded.',
+  'Un nom de domaine se réserve pour un an, renouvelable. Indiquez l''adresse exacte que vous voulez (sans http:// ni www) : nous vérifions sa disponibilité, l''enregistrons auprès du registre et vous transmettons la confirmation ainsi que les accès de gestion sous un jour ouvré.
+
+Le prix affiché couvre la première année. Le tarif de renouvellement, indiqué sur chaque extension, s''applique à partir de la deuxième année ; nous vous prévenons 30 jours avant l''échéance. Si le domaine est déjà pris, la commande est annulée et remboursée intégralement.',
   'service', 'web_service', 'published', true, true,
   1090, 'USD', 'year', 1, 1, 1,
   'domain', 'Nom de domaine souhaité', 'Domain name you want',

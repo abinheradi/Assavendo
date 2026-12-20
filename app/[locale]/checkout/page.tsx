@@ -895,20 +895,22 @@ export default function CheckoutPage() {
               <strong>−{formatMinor((quote ?? pricing).display.discountMinor, currency, locale)}</strong>
             </div>
           )}
-          <div className="summary-row">
-            <span>
-              {t('shipping')}
-              {shippingLabel && (
-                <small className="summary-note" style={{ display: 'block', margin: 0 }}>
-                  {shippingLabel}
-                </small>
-              )}
-            </span>
-            <span>{formatMinor(shippingShownMinor, currency, locale)}</span>
-          </div>
+          {(hasPhysical || shippingShownMinor > 0) && (
+            <div className="summary-row">
+              <span>
+                {t('shipping')}
+                {shippingLabel && (
+                  <small className="summary-note" style={{ display: 'block', margin: 0 }}>
+                    {shippingLabel}
+                  </small>
+                )}
+              </span>
+              <span>{formatMinor(shippingShownMinor, currency, locale)}</span>
+            </div>
+          )}
           <div className="summary-row">
             <span>{t('tax')}</span>
-            <span className="summary-note" style={{ margin: 0 }}>{fr ? 'Calculées au paiement selon le pays de livraison' : 'Calculated at payment from the delivery country'}</span>
+            <span className="summary-note" style={{ margin: 0 }}>{hasPhysical ? (fr ? 'Calculées au paiement selon le pays de livraison' : 'Calculated at payment from the delivery country') : (fr ? 'Calculées au paiement' : 'Calculated at payment')}</span>
           </div>
           <div className="summary-row total">
             <span>Total</span>
