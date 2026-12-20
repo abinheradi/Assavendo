@@ -11,6 +11,8 @@ import { createTranslator, isLocale, PRODUCT_TYPE_LABELS } from '../../../../lib
 import { ProductPurchase } from '../../../../components/shop/product-purchase';
 import { ProductCard } from '../../../../components/shop/product-card';
 import { ProductGallery } from '../../../../components/shop/product-gallery';
+import { SITE_URL, pageMetadata } from '../../../../lib/seo';
+import { JsonLd } from '../../../../components/seo/json-ld';
 import type { Metadata } from 'next';
 
 export const dynamic = 'force-dynamic';
@@ -31,12 +33,14 @@ export async function generateMetadata({ params }: { params: Promise<{ locale: s
   const data = await loadProduct(slug, locale);
   if (!data) return { title: locale === 'fr' ? 'Produit introuvable' : 'Product not found' };
   const p = data.product;
-  return {
+  return pageMetadata({
+    locale,
+    path: `/${locale}/product/${p.slug}`,
     title: p.title,
-    description: p.shortDescription || p.description.slice(0, 160),
-    alternates: { canonical: `/${locale}/product/${p.slug}`, languages: { fr: `/fr/product/${p.slug}`, en: `/en/product/${p.slug}` } },
-    openGraph: { title: p.title, description: p.shortDescription, images: p.image ? [absoluteUrl(p.image)!] : undefined },
-  };
+    description: (p.shortDescription || p.description || '').slice(0, 160),
+    type: 'product',
+    image: p.image ? absoluteUrl(p.image) : null,
+  });
 }
 
 export default async function ProductPage({ params }: { params: Promise<{ locale: string; slug: string }> }) {
@@ -63,10 +67,10 @@ export default async function ProductPage({ params }: { params: Promise<{ locale
     sku: product.sku ?? undefined,
     image: product.image ? [absoluteUrl(product.image)!] : undefined,
     brand: { '@type': 'Brand', name: 'Assavendo' },
-    url: `${(process.env.APP_URL || 'https://assavendo.store').replace(/\/$/, '')}/${locale}/product/${product.slug}`,
+    url: `${SITE_URL}/${locale}/product/${product.slug}`,
     offers: {
       '@type': 'Offer',
-      url: `${(process.env.APP_URL || 'https://assavendo.store').replace(/\/$/, '')}/${locale}/product/${product.slug}`,
+      url: `${SITE_URL}/${locale}/product/${product.slug}`,
       priceCurrency: product.baseCurrency,
       price: (product.basePriceMinor / 10 ** currencyExp(product.baseCurrency)).toFixed(2),
       availability: product.availableQuantity !== null && product.availableQuantity <= 0 ? 'https://schema.org/OutOfStock' : 'https://schema.org/InStock',
@@ -194,7 +198,7 @@ export default async function ProductPage({ params }: { params: Promise<{ locale
           </div>
         </section>
       )}
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
+      <JsonLd data={jsonLd} />
     </>
   );
 }

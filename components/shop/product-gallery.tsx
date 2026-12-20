@@ -73,7 +73,7 @@ export function ProductGallery({
         ) : (
           <button type="button" className="gallery-open" onClick={() => setZoom(true)} aria-label={label} title={label}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={current} alt={title} />
+            <img src={current} alt={title} width={960} height={960} decoding="async" />
           </button>
         )}
 
@@ -109,7 +109,7 @@ export function ProductGallery({
                 </>
               ) : (
                 /* eslint-disable-next-line @next/next/no-img-element */
-                <img src={src} alt="" loading="lazy" />
+                <img src={src} alt={`${title} — ${i + 1}`} width={160} height={160} loading="lazy" decoding="async" />
               )}
             </button>
           ))}
@@ -135,7 +135,7 @@ export function ProductGallery({
             <video src={playbackUrl(current)} controls autoPlay playsInline onClick={(e) => e.stopPropagation()} />
           ) : (
             /* eslint-disable-next-line @next/next/no-img-element */
-            <img src={current} alt={title} onClick={(e) => e.stopPropagation()} />
+            <img src={current} alt={title} width={1280} height={1280} onClick={(e) => e.stopPropagation()} />
           )}
           {count > 1 && (
             <button

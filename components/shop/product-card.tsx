@@ -19,7 +19,14 @@ export function ProductCard({ product, locale, priority = false }: { product: Ca
     <article className="product-card">
       <Link href={`/${locale}/product/${product.slug}`} className="product-media" aria-label={product.title}>
         {product.image ? (
-          <img src={product.image} alt={product.title} loading={priority ? 'eager' : 'lazy'} />
+          <img
+            src={product.image}
+            alt={product.title}
+            width={480}
+            height={480}
+            loading={priority ? 'eager' : 'lazy'}
+            decoding={priority ? 'sync' : 'async'}
+          />
         ) : (
           <span className="product-placeholder"><Package size={36} /></span>
         )}

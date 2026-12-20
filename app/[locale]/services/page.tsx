@@ -7,17 +7,19 @@ import { problemIndex } from '../../../lib/services/problems';
 import { ServicesExplorer } from '../../../components/services/services-explorer';
 import { FeaturedProbe } from '../../../components/services/featured-probe';
 import { getPublicSettings } from '../../../lib/commerce/store';
+import { pageMetadata } from '../../../lib/seo';
 
 export async function generateMetadata({ params }: { params: Promise<{ locale: string }> }): Promise<Metadata> {
-  const { locale } = await params;
-  const fr = locale === 'fr';
-  return {
-    title: fr ? 'Diagnostic gratuit de site, e-mail et domaine' : 'Free site, e-mail and domain checks',
-    description: fr
+  const { locale: raw } = await params;
+  const locale = raw === 'en' ? 'en' : 'fr';
+  return pageMetadata({
+    locale,
+    path: `/${locale}/services`,
+    title: locale === 'fr' ? 'Diagnostic gratuit de site, e-mail et domaine' : 'Free site, e-mail and domain checks',
+    description: locale === 'fr'
       ? 'Identifiez votre problème (site lent, sécurité, référencement, e-mails, vente en ligne…) et lancez un test gratuit directement depuis le navigateur, puis découvrez la prestation qui le résout.'
       : 'Identify your issue (slow site, security, SEO, email, online sales…) and run a free test right in your browser, then discover the service that resolves it.',
-    alternates: { canonical: `/${locale}/services`, languages: { fr: '/fr/services', en: '/en/services' } },
-  };
+  });
 }
 
 export const dynamic = 'force-dynamic';

@@ -910,3 +910,13 @@ h2.display { font-size: clamp(1.6rem, 2.8vw, 2.4rem); }
 .ship-hint-warn { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; color: var(--danger, #b42318); }
 .spin { animation: av-spin 900ms linear infinite; }
 @keyframes av-spin { to { transform: rotate(360deg); } }
+
+/* Price of the cheapest carrier inside a delivery-method card: small, tabular, right-aligned. */
+.choice-card .ship-from {
+  display: block;
+  margin-top: 4px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent-strong, #b45309);
+}
