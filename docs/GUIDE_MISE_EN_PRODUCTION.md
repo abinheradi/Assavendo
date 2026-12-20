@@ -62,7 +62,7 @@ Variables système comme `NODE_ENV` et celles fournies automatiquement par Verce
 1. Dans Vercel → **Project → Settings → Domains**, ajoutez `assavendo.store`, `www.assavendo.store`, `assavendo.shop` et éventuellement `www.assavendo.shop` selon la politique retenue. Suivez les enregistrements DNS exacts que Vercel affiche ; ne devinez pas les cibles CNAME/A/AAAA.
 2. Choisissez un seul hôte canonique. Recommandation : `https://assavendo.store`; redirigez en 301 `www.assavendo.store`, `assavendo.shop` et `www.assavendo.shop` vers l'URL canonique, en conservant chemin et paramètres utiles. N'exposez pas deux boutiques indépendantes sur ces domaines par inadvertance.
 3. Vérifiez que Vercel indique les domaines comme **Valid Configuration** et que le certificat TLS est émis. Testez HTTP→HTTPS, variantes www/non-www et redirections dans un navigateur et avec `curl -I`.
-4. Définissez `APP_URL=https://assavendo.store` dans les variables **Production**, puis redéployez. Le site construit son `metadataBase` depuis cette valeur. La route checkout refuse un `Origin` qui ne correspond pas à `APP_URL`.
+4. Définissez `APP_URL=https://www.assavendo.store` dans les variables **Production**, puis redéployez. Le site construit son `metadataBase` depuis cette valeur. La route checkout refuse un `Origin` qui ne correspond pas à `APP_URL` (le domaine employé doit donc être exactement celui de `APP_URL` : Vercel redirige `assavendo.store` vers `www.assavendo.store`, c'est l'hôte `www` qui est servi).
 5. Le site utilise les chemins localisés `/fr/...` et `/en/...` (redirection selon cookie/Accept-Language), pas des chemins juridiques « slug » comme `/mentions-legales`. Le DNS seul ne déplace pas la production : vérifiez que les domaines Vercel pointent vers le **bon projet**.
 6. Les en-têtes configurés dans `next.config.ts` comprennent HSTS avec `includeSubDomains; preload`. Avant d'ajouter le domaine à une liste HSTS preload, assurez-vous que **tous** ses sous-domaines seront servis en HTTPS de façon permanente.
 
@@ -169,7 +169,7 @@ Dans l'admin, avant toute ouverture :
 NEXT_PUBLIC_SUPABASE_URL=https://<projet-production>.supabase.co
 NEXT_PUBLIC_SUPABASE_ANON_KEY=<clé-publishable-ou-anon-du-projet>
 SUPABASE_SERVICE_ROLE_KEY=<clé-secrète-service-du-même-projet>
-APP_URL=https://assavendo.store
+APP_URL=https://www.assavendo.store
 STRIPE_SECRET_KEY=<sk_live_...>
 NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=<pk_live_...>
 STRIPE_WEBHOOK_SECRET=<whsec_...-endpoint-live>
