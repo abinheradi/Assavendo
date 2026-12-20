@@ -29,6 +29,7 @@ oublié. Voir `docs/FOURNISSEUR_DOMAINNAMEAPI.md`.
 | `GATEWAY_TOKEN` | jeton partagé avec le site ; `Authorization: Bearer …` obligatoire |
 | `DNA_API_BASE` | facultatif : vide = production, `https://ote.domainresellerapi.com/api/v1` = test |
 | `DNA_TIMEOUT_MS` | facultatif : délai maximum par appel DNA (12 000 par défaut) |
+| `ALLOW_PAID` | `1` pour armer les opérations payantes. Fermé par défaut : sans cette variable, `/v1/domains/register` répond 403 |
 
 ## Routes
 
@@ -38,15 +39,18 @@ oublié. Voir `docs/FOURNISSEUR_DOMAINNAMEAPI.md`.
 | POST | `/v1/domains/search` | `{"domainName":"monprojet.com"}` → disponibilité |
 | GET | `/v1/balance` | solde du compte revendeur |
 | GET | `/v1/products/tlds?currency=USD` | grille revendeur par extension (coût 1 an enregistrement + renouvellement), cache mémoire 1 h |
+| GET | `/v1/domains/info?domainName=` | état, expiration, mode de renouvellement, serveurs de noms (l'authCode n'est pas relayé) |
+| POST | `/v1/domains/register` | **inscription réelle** : `{confirm:true, domainName, period, nameServers, contacts}` — débitte le solde |
 
 `/v1/products/tlds` ne renvoie que le nécessaire pour fixer un prix de vente : nom de
 l'extension, prix d'enregistrement et de renouvellement pour un an, périodes vendables et drapeaux
 « justificatif / trustee ». L'appel est gratuit chez DNA et hors quota ; la passerelle le garde une
 heure en mémoire.
 
-Aucune route n'inscrit, ne renouvelle ni ne dépense : le solde ne peut pas être débité par la
-passerelle. L'inscription sera ajoutée séparément, quand les contacts, les serveurs de noms et les
-pièces justificatives seront décidés.
+L'inscription est la seule route qui dépense. Elle est **armée explicitement** (`ALLOW_PAID=1`)
+et **confirmée à chaque appel** (`confirm: true`), parce qu'une inscription ne se dédouble pas et
+qu'elle débitte le solde : une variable oubliée ne doit pas pouvoir enregistrer un domaine.
+Aucune route ne renouvelle, ne transfère ni ne restaure encore.
 
 ## Local
 

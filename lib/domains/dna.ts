@@ -105,3 +105,89 @@ export async function fetchTldCatalogue(currency = 'USD'): Promise<TldPrice[] | 
     return null;
   }
 }
+
+export interface DomainRegistrationRequest {
+  domainName: string;
+  period: number;
+  nameServers: string[];
+  contacts: unknown[];
+  tldAttributes?: Record<string, unknown>;
+}
+
+export interface DomainRegistrationResult {
+  ok: boolean;
+  status: number;
+  domainId?: string | null;
+  statusName?: string | null;
+  expirationDate?: string | null;
+  errorCode?: string | null;
+  errorMessage?: string | null;
+  correlationId?: string | null;
+}
+
+/**
+ * Inscription réelle : débitte le solde du compte revendeur.
+ * La passerelle refuse l'appel si ALLOW_PAID n'est pas armé — c'est voulu.
+ */
+export async function registerDomain(request: DomainRegistrationRequest): Promise<DomainRegistrationResult> {
+  const config = gateway();
+  if (!config) return { ok: false, status: 0, errorCode: 'gateway_unconfigured' };
+  const correlationId = `order-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  try {
+    const response = await fetch(`${config.url}/v1/domains/register`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${config.token}`, 'Content-Type': 'application/json', 'X-Correlation-ID': correlationId },
+      body: JSON.stringify({ ...request, confirm: true }),
+      cache: 'no-store',
+      signal: AbortSignal.timeout(90_000),
+    });
+    const payload = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!response.ok) {
+      return {
+        ok: false,
+        status: response.status,
+        errorCode: typeof payload.code === 'string' ? payload.code : typeof payload.error === 'string' ? payload.error : 'registration_failed',
+        errorMessage: typeof payload.message === 'string' ? payload.message : null,
+        correlationId,
+      };
+    }
+    return {
+      ok: true,
+      status: 200,
+      domainId: typeof payload.domainId === 'string' ? payload.domainId : null,
+      statusName: typeof payload.status === 'string' ? payload.status : null,
+      expirationDate: typeof payload.expirationDate === 'string' ? payload.expirationDate : null,
+      correlationId,
+    };
+  } catch (error) {
+    console.error('Domain registration unreachable', error instanceof Error ? error.message : 'unknown');
+    return { ok: false, status: 0, errorCode: 'gateway_unreachable', correlationId };
+  }
+}
+
+export interface DomainInfo {
+  domainName: string;
+  status: string | null;
+  statusReason: string | null;
+  expirationDate: string | null;
+  remainingDay: number | null;
+  renewalMode: string | null;
+  nameservers: string[];
+}
+
+export async function fetchDomainInfo(domainName: string): Promise<DomainInfo | null> {
+  const config = gateway();
+  if (!config) return null;
+  try {
+    const response = await fetch(`${config.url}/v1/domains/info?domainName=${encodeURIComponent(domainName)}`, {
+      headers: { Authorization: `Bearer ${config.token}` },
+      cache: 'no-store',
+      signal: AbortSignal.timeout(20_000),
+    });
+    if (!response.ok) return null;
+    return (await response.json()) as DomainInfo;
+  } catch (error) {
+    console.error('Domain info unreachable', error instanceof Error ? error.message : 'unknown');
+    return null;
+  }
+}

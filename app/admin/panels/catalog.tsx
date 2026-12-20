@@ -279,8 +279,8 @@ export function CatalogPanel({
               <h2 style={{ fontSize: 16 }}>{fr ? 'Prix des extensions' : 'Extension prices'}</h2>
               <p>
                 {fr
-                  ? 'Calculés depuis le tarif revendeur DomainNameAPI du jour, marge appliquée puis arrondi au ,90 supérieur. Aucun prix n’est deviné.'
-                  : 'Computed from today’s DomainNameAPI reseller price, margin applied, rounded up to ,90. No price is guessed.'}
+                  ? 'Repris de la liste de prix DomainNameAPI du jour. La marge commerciale se règle dans le panneau DNA (Reseller Settings › Price List), pas ici : le prix du site doit être celui que DNA annonce.'
+                  : 'Taken from today’s DomainNameAPI price list. Commercial margin is set in the DNA panel (Reseller Settings › Price List), not here: the site must show the price DNA quotes.'}
               </p>
             </div>
             <Btn size="sm" variant="secondary" loading={priceBusy} onClick={() => void loadPrices()}>
@@ -324,7 +324,9 @@ export function CatalogPanel({
                   {fr ? 'Appliquer ces prix' : 'Apply these prices'}
                 </Btn>
                 <span style={{ fontSize: 12.5, color: 'var(--adm-ink-3)' }}>
-                  {fr ? `Marge appliquée : ${priceMargin ?? 0} %` : `Margin applied: ${priceMargin ?? 0}%`}
+                  {priceMargin
+                    ? (fr ? `Marge locale : ${priceMargin} %` : `Local margin: ${priceMargin}%`)
+                    : (fr ? 'Prix DNA repris tels quels' : 'DNA prices used as-is')}
                 </span>
               </div>
             </div>

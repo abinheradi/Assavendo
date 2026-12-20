@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { Copy, Mail, Package, Phone, RefreshCw, Save, Truck, Wallet } from 'lucide-react';
+import { Copy, Mail, Package, Phone, RefreshCw, Save, ShieldCheck, Truck, Wallet } from 'lucide-react';
 import { formatMoney } from '../../../lib/money';
 import { useAdmin } from '../context';
 import type { AdminLang } from '../i18n';
@@ -16,6 +16,7 @@ interface Detail {
   payments: Row[];
   jobs: Row[];
   downloads: Row[];
+  registrations: Row[];
 }
 
 /** Quote returned by the supplier-order route: lines, carriers, balance and blockers. */
@@ -64,9 +65,11 @@ export function OrderDetailModal({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  /* Domain lines are registered by hand in the registrar panel until the API access is
-     wired: the value is copied from here, so a typo cannot reach the registry. */
-  const [copiedDomain, setCopiedDomain] = useState<string | null>(null);
+  /* Chaque domaine est enregistré chez DomainNameAPI depuis ici : l'appel débitte le solde,
+     il n'est donc jamais automatique. Le statut renvoyé (Active, WaitingForDocument…) fait foi. */
+  const [domainBusy, setDomainBusy] = useState<string | null>(null);
+  const [domainError, setDomainError] = useState('');
+  const [domainNotice, setDomainNotice] = useState('');
   const [status, setStatus] = useState(order.status);
   const [fulfillmentStatus, setFulfillmentStatus] = useState(order.fulfillment_status);
   const [paymentStatus, setPaymentStatus] = useState(order.payment_status);
@@ -97,6 +100,57 @@ export function OrderDetailModal({
       setLoading(false);
     }
   }, [api, order.id, fr]);
+
+  const registerDomain = useCallback(
+    async (itemId: string, domain: string) => {
+      const ok = await confirm({
+        title: fr ? 'Enregistrer ce domaine ?' : 'Register this domain?',
+        message: fr
+          ? `${domain} sera inscrit chez DomainNameAPI et le solde revendeur sera débité. Cette action est définitive.`
+          : `${domain} will be registered at DomainNameAPI and the reseller balance charged. This cannot be undone.`,
+        confirmLabel: fr ? 'Enregistrer' : 'Register',
+        danger: true,
+      });
+      if (!ok) return;
+      setDomainBusy(itemId);
+      setDomainError('');
+      setDomainNotice('');
+      try {
+        const res = await api('/api/admin/domains/registration', 'POST', { orderId: order.id, orderItemId: itemId });
+        const suffix = String(res.domainId || '').slice(0, 8);
+        setDomainNotice(
+          fr
+            ? `${domain} enregistré (${res.dnaStatus || 'statut inconnu'})${suffix ? ` · réf. ${suffix}` : ''}.`
+            : `${domain} registered (${res.dnaStatus || 'unknown status'})${suffix ? ` · ref. ${suffix}` : ''}.`,
+        );
+        toast('success', fr ? 'Domaine enregistré.' : 'Domain registered.');
+        await load();
+      } catch (e) {
+        setDomainError(e instanceof Error ? e.message : (fr ? 'Inscription impossible.' : 'Registration failed.'));
+      } finally {
+        setDomainBusy(null);
+      }
+    },
+    [api, confirm, fr, load, order.id, toast],
+  );
+
+  const refreshDomain = useCallback(
+    async (itemId: string) => {
+      setDomainBusy(itemId);
+      setDomainError('');
+      try {
+        const res = await api('/api/admin/domains/registration', 'PUT', { orderId: order.id, orderItemId: itemId });
+        setDomainNotice(`${res.domainName} : ${res.dnaStatus || '—'}${res.remainingDay != null ? ` · ${res.remainingDay} j` : ''}`);
+        await load();
+      } catch (e) {
+        setDomainError(e instanceof Error ? e.message : (fr ? 'Lecture impossible.' : 'Could not read the domain.'));
+      } finally {
+        setDomainBusy(null);
+      }
+    },
+    [api, fr, load, order.id],
+  );
+
 
   useEffect(() => { void load(); }, [load]);
 
@@ -353,41 +407,62 @@ export function OrderDetailModal({
           )}
 
           {domainLines.length > 0 && (
-            <div className="adm-card" style={{ marginTop: 16 }}>
+            <div className="adm-card" style={{ marginBottom: 18 }}>
               <div className="adm-card-head">
                 <div>
                   <h2>{fr ? 'Domaines à enregistrer' : 'Domains to register'}</h2>
                   <p>
                     {fr
-                      ? 'Inscription faite à la main chez DomainNameAPI. Copiez le domaine, enregistrez-le dans le panneau, puis passez la commande en « traitée ».'
-                      : 'Registration is done by hand at DomainNameAPI. Copy the domain, register it in the panel, then move the order to “fulfilled”.'}
+                      ? 'Enregistrement réel chez DomainNameAPI avec les coordonnées du titulaire. Le solde revendeur est débité à chaque inscription : rien ne part sans confirmation.'
+                      : 'Real registration at DomainNameAPI with the registrant’s details. The reseller balance is charged on each registration: nothing is sent without confirmation.'}
                   </p>
                 </div>
-                <a className="btn btn-sm btn-outline" href="https://m.domainnameapi.com" target="_blank" rel="noreferrer">
+                <a className="btn btn-sm btn-outline" href="https://dm.domainnameapi.com" target="_blank" rel="noreferrer">
                   {fr ? 'Ouvrir le panneau DNA' : 'Open DNA panel'}
                 </a>
               </div>
               <div className="adm-card-section">
+                {domainError && <Alert kind="error">{domainError}</Alert>}
+                {domainNotice && <Alert kind="success">{domainNotice}</Alert>}
                 {domainLines.map((it) => {
                   const value = String(it.customer_input);
                   const tld = `.${value.split('.').pop() ?? ''}`;
+                  const reg = (detail?.registrations ?? []).find((r) => r.order_item_id === it.id) ?? null;
+                  const state = String(reg?.state ?? '');
+                  const dnaStatus = String(reg?.dna_status ?? '');
+                  const pendingAttention = Boolean(reg) && dnaStatus !== 'Active';
                   return (
-                    <div key={it.id} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10, padding: '8px 0', borderBottom: '1px solid var(--adm-line)' }}>
+                    <div key={it.id} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10, padding: '10px 0', borderBottom: '1px solid var(--adm-line)' }}>
                       <code style={{ fontSize: 13.5, fontWeight: 600 }}>{value}</code>
                       <Chip>{tld}</Chip>
+                      {state === 'registered' && <Chip tone="ok">{dnaStatus || (fr ? 'enregistré' : 'registered')}</Chip>}
+                      {state === 'failed' && <Chip tone="danger">{fr ? 'échec' : 'failed'}</Chip>}
+                      {state === 'pending' && <Chip>{fr ? 'envoi…' : 'sending…'}</Chip>}
+                      {reg?.expires_at ? (
+                        <span className="cell-sub">{fr ? 'expire le ' : 'expires '}{fmtDate(reg.expires_at)}</span>
+                      ) : null}
+                      {reg?.error_message ? <span className="cell-sub">{String(reg.error_message)}</span> : null}
+                      {pendingAttention && !reg?.error_message ? (
+                        <span className="cell-sub">
+                          {fr ? 'En attente chez DNA — vérifiez les documents ou l’e-mail de validation.' : 'Waiting at DNA — check documents or the verification e-mail.'}
+                        </span>
+                      ) : null}
                       <span className="cell-sub" style={{ marginLeft: 'auto' }}>{money(it.line_total_minor, it.currency || currency)}</span>
-                      <Btn
-                        size="sm"
-                        icon={<Copy size={13} />}
-                        onClick={() => {
-                          void navigator.clipboard?.writeText(value).then(() => {
-                            setCopiedDomain(value);
-                            setTimeout(() => setCopiedDomain(null), 2000);
-                          });
-                        }}
-                      >
-                        {copiedDomain === value ? (fr ? 'Copié' : 'Copied') : (fr ? 'Copier' : 'Copy')}
-                      </Btn>
+                      {state === 'registered' ? (
+                        <Btn size="sm" variant="secondary" loading={domainBusy === it.id} onClick={() => void refreshDomain(it.id)}>
+                          {fr ? 'Rafraîchir' : 'Refresh'}
+                        </Btn>
+                      ) : (
+                        <Btn
+                          size="sm"
+                          variant="primary"
+                          icon={<ShieldCheck size={13} />}
+                          loading={domainBusy === it.id}
+                          onClick={() => void registerDomain(it.id, value)}
+                        >
+                          {fr ? 'Enregistrer chez DNA' : 'Register at DNA'}
+                        </Btn>
+                      )}
                     </div>
                   );
                 })}

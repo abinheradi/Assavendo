@@ -12,9 +12,13 @@
  *   POST /v1/domains/search      disponibilité d'un domaine (lecture seule, 1 point de quota)
  *   GET  /v1/balance             solde du compte revendeur
  *   GET  /v1/products/tlds       grille des extensions et de leurs prix (gratuit chez DNA)
+ *   GET  /v1/domains/info        état, expiration et serveurs de noms d'un domaine
+ *   POST /v1/domains/register    inscription réelle (débitte le solde) — désactivée par défaut
  *
- * Elle n'inscrit rien : l'inscription débitte le solde et exige des contacts, des serveurs
- * de noms et parfois des pièces justificatives. On l'ajoutera quand ces décisions seront prises.
+ * L'inscription est une opération payante : elle n'est armée que si ALLOW_PAID=1 et si la
+ * requête porte `confirm: true`. Sans ces deux conditions la route répond 403 et rien ne
+ * part chez DNA. Une inscription acceptée n'est pas une inscription terminée : le statut
+ * renvoyé (`Active`, `WaitingForDocument`, …) fait foi, voir docs/DOMAINES.md.
  */
 import { createServer } from 'node:http';
 import { timingSafeEqual } from 'node:crypto';
@@ -25,6 +29,9 @@ const DNA_KEY = process.env.DNA_API_KEY || '';
 const DNA_RESELLER = process.env.DNA_RESELLER_ID || '';
 const GATEWAY_TOKEN = process.env.GATEWAY_TOKEN || '';
 const TIMEOUT_MS = Number(process.env.DNA_TIMEOUT_MS || 12_000);
+/* Inscription = appel payant. Fermé par défaut : une variable mal recopiée ne doit pas
+   pouvoir enregistrer un domaine par accident. */
+const ALLOW_PAID = /^(1|true|yes|on)$/i.test(String(process.env.ALLOW_PAID || ''));
 
 /* Le catalogue TLD est gratuit mais volumineux : on le garde une heure en mémoire. */
 const TLD_TTL_MS = 60 * 60 * 1000;
@@ -73,7 +80,7 @@ async function readJson(req, limit = 4096) {
 }
 
 /** Appel DNA, une requête à la fois, avec délai maximum. */
-async function dna(path, body) {
+async function dna(path, body, correlationId) {
   const previous = queue;
   let release;
   queue = new Promise((resolve) => { release = resolve; });
@@ -92,6 +99,7 @@ async function dna(path, body) {
           __reseller: String(DNA_RESELLER),
           'Content-Type': 'application/json',
           Accept: 'application/json',
+          ...(correlationId ? { 'X-Correlation-ID': correlationId } : {}),
         },
         body: body ? JSON.stringify(body) : undefined,
         signal: controller.signal,
@@ -127,7 +135,7 @@ const server = createServer(async (req, res) => {
       dnaConfigured: Boolean(DNA_KEY && DNA_RESELLER),
       tokenConfigured: Boolean(GATEWAY_TOKEN),
       base: DNA_BASE,
-      register: false,
+      register: ALLOW_PAID,
     });
   }
 
@@ -194,6 +202,102 @@ const server = createServer(async (req, res) => {
         isPremium: info.isPremium === true,
         isDocumentRequired: info.isDocumentRequired === true,
         period: Number(info.period ?? 1) || 1,
+        correlationId,
+      });
+    }
+
+    if (url.pathname === '/v1/domains/info' && req.method === 'GET') {
+      const domainName = String(url.searchParams.get('domainName') || '').trim().toLowerCase();
+      if (!DOMAIN_RE.test(domainName)) return json(res, 400, { error: 'invalid_domain_name' });
+
+      const { status, payload } = await dna(`/domains/info?domainName=${encodeURIComponent(domainName)}`, null, correlationId);
+      const refused = whitelistError(payload);
+      if (refused) return json(res, 401, { error: refused.error, clientIp: refused.clientIp, message: refused.message, correlationId });
+      if (status >= 400) return json(res, status, { error: 'dna_error', code: payload?.code ?? payload?.error?.code ?? null, message: payload?.message ?? payload?.error?.message ?? null, correlationId });
+
+      /* On ne renvoie pas l'authCode (secret de transfert) ni les contacts complets. */
+      return json(res, 200, {
+        domainName: payload?.domainName ?? domainName,
+        status: payload?.status ?? null,
+        statusReason: payload?.statusReason ?? null,
+        startDate: payload?.startDate ?? null,
+        expirationDate: payload?.expirationDate ?? null,
+        remainingDay: payload?.remainingDay ?? null,
+        rgpStatus: payload?.rgpStatues ?? null,
+        renewalMode: payload?.renewalMode ?? null,
+        lockStatus: payload?.lockStatus ?? null,
+        privacyProtection: payload?.privacyProtectionStatus === true,
+        nameservers: Array.isArray(payload?.nameservers) ? payload.nameservers : [],
+        correlationId,
+      });
+    }
+
+    if (url.pathname === '/v1/domains/register' && req.method === 'POST') {
+      if (!ALLOW_PAID) return json(res, 403, { error: 'paid_disabled', message: 'Set ALLOW_PAID=1 on the gateway to register domains.' });
+      const body = await readJson(req, 16_384);
+      if (body.confirm !== true) return json(res, 400, { error: 'confirm_required' });
+
+      const domainName = String(body.domainName || '').trim().toLowerCase();
+      if (!DOMAIN_RE.test(domainName)) return json(res, 400, { error: 'invalid_domain_name' });
+
+      const period = Number(body.period);
+      if (!Number.isInteger(period) || period < 1 || period > 10) return json(res, 400, { error: 'invalid_period' });
+
+      const nameServers = (Array.isArray(body.nameServers) ? body.nameServers : [])
+        .map((host) => String(host || '').trim().toLowerCase())
+        .filter((host) => DOMAIN_RE.test(host));
+      if (nameServers.length < 1) return json(res, 400, { error: 'nameservers_required' });
+
+      const contacts = Array.isArray(body.contacts) ? body.contacts : [];
+      if (!contacts.length || contacts.length > 4) return json(res, 400, { error: 'contacts_required' });
+      const missing = contacts.findIndex((c) => !c || !c.firstName || !c.lastName || !c.eMail || !c.address || !c.city || !c.country || !c.phoneCountryCode || !c.phone);
+      if (missing !== -1) return json(res, 400, { error: 'contact_incomplete', index: missing });
+
+      const request = {
+        domainName,
+        period,
+        nameServers,
+        contacts: contacts.map((c) => ({
+          contactType: c.contactType || 'Registrant',
+          firstName: String(c.firstName),
+          lastName: String(c.lastName),
+          ...(c.companyName ? { companyName: String(c.companyName) } : {}),
+          eMail: String(c.eMail),
+          address: String(c.address),
+          city: String(c.city),
+          state: String(c.state || c.city),
+          postalCode: String(c.postalCode || ''),
+          country: String(c.country).toUpperCase(),
+          phoneCountryCode: String(c.phoneCountryCode).replace(/\D/g, ''),
+          phone: String(c.phone).replace(/\D/g, ''),
+        })),
+        ...(body.tldAttributes && typeof body.tldAttributes === 'object' ? { tldAttributes: body.tldAttributes } : {}),
+        ...(body.useTrusteeContact === true ? { useTrusteeContact: true } : {}),
+      };
+
+      const { status, payload } = await dna('/domains/register-with-contacts', request, correlationId);
+      const refused = whitelistError(payload);
+      if (refused) return json(res, 401, { error: refused.error, clientIp: refused.clientIp, message: refused.message, correlationId });
+
+      const dnaError = payload?.error ?? null;
+      if (status >= 400 || (dnaError && typeof dnaError === 'object')) {
+        return json(res, status >= 400 ? status : 422, {
+          error: 'dna_error',
+          code: dnaError?.code ?? payload?.code ?? null,
+          message: dnaError?.message ?? payload?.reason ?? payload?.message ?? null,
+          details: dnaError?.details ?? null,
+          correlationId,
+        });
+      }
+
+      /* Un 200 dit « accepté », pas « en ligne » : on renvoie le statut tel quel. */
+      return json(res, 200, {
+        success: payload?.success !== false,
+        domainId: payload?.domainId ?? null,
+        domainName,
+        status: payload?.status ?? null,
+        expirationDate: payload?.expirationDate ?? null,
+        message: payload?.message ?? null,
         correlationId,
       });
     }

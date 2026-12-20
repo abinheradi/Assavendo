@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import Stripe from 'stripe';
 import { attachCartCookie, tokenFromRequest } from '../../../lib/commerce/cookies';
+import { buildDnaContacts } from '../../../lib/domains/contacts';
 import { createPublicClient } from '../../../lib/supabase/admin';
 import {
   attachStripeSession,
@@ -177,6 +178,43 @@ async function handleCheckout(request: NextRequest) {
   }
   const billingAddress = cleanAddress(body.billingAddress) ?? shippingAddress ?? null;
 
+  /* Un domaine vendu doit porter les coordonnées de son titulaire : le registre les exige
+     et refuse l'inscription sans elles. On les valide avec les règles de DomainNameAPI
+     avant d'encaisser, pour ne jamais prendre un paiement qu'on ne peut pas livrer. */
+  const hasDomainLines = payload.lines.some((line) => Boolean(line.customerInput));
+  let registrant: Record<string, string> | null = null;
+  if (hasDomainLines) {
+    const raw = (body.registrant ?? {}) as Record<string, unknown>;
+    const text = (key: string) => (typeof raw[key] === 'string' ? (raw[key] as string).trim().slice(0, 256) : '');
+    const candidate = {
+      fullName: text('fullName') || name,
+      company: text('company'),
+      email,
+      address: text('address'),
+      address2: text('address2'),
+      city: text('city'),
+      state: text('state'),
+      postalCode: text('postalCode'),
+      country: text('country').toUpperCase(),
+      phoneCountryCode: text('phoneCountryCode').replace(/\D/g, ''),
+      phone: text('phone').replace(/\D/g, ''),
+    };
+    const built = buildDnaContacts(candidate);
+    if (!built.ok) {
+      return fail(
+        {
+          error: locale === 'fr'
+            ? `Coordonnées du titulaire incomplètes ou invalides (${built.problem}). Le registre exige un nom complet, une adresse postale, une ville, un code postal, un pays et un téléphone.`
+            : `Domain holder details are incomplete or invalid (${built.problem}). The registry requires a full name, postal address, city, postal code, country and phone.`,
+          code: 'registrant_invalid',
+          field: built.problem,
+        },
+        400,
+      );
+    }
+    registrant = candidate as unknown as Record<string, string>;
+  }
+
   // Create the order in pending state; stock reservations happen atomically here.
   let order: { orderId: string; orderNumber: string };
   try {
@@ -189,6 +227,7 @@ async function handleCheckout(request: NextRequest) {
       shippingAddress: hasPhysical ? shippingAddress : null,
       billingAddress,
       metadata: {
+        ...(registrant ? { registrant, registrant_kind: 'domain' } : {}),
         stripe_mode: stripeConfigured ? 'live_or_test' : 'unconfigured',
         terms_accepted_at: new Date().toISOString(),
         immediate_digital_delivery_consent: hasPhysical ? undefined : true,
