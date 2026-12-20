@@ -9,16 +9,18 @@ requête n'est acceptée avant, même avec une clé valide.
 
 ## 1. Ce que la boutique utilise aujourd'hui
 
-Rien n'appelle encore DNA depuis le site : le produit « Nom de domaine » enregistre le domaine
-saisi par le client (`cart_items.customer_input` → `order_items.customer_input`), et la
-fourniture est manuelle (`metadata.provisioning = "manual"`). Vous inscrivez donc le domaine
-dans le panneau, comme aujourd'hui.
+**Décision prise le 2026-12-20 : aucun appel à l'API depuis le site pour l'instant.** Le site
+tourne sur Vercel, qui ne garantit pas d'adresse IP sortante fixe, alors que la liste blanche DNA
+en exige une. L'inscription reste donc **manuelle**, sans rien configurer de plus.
 
-L'API entre en jeu seulement si l'on veut, dans l'ordre :
+Concrètement, le produit « Nom de domaine » enregistre le domaine saisi par le client
+(`cart_items.customer_input` → `order_items.customer_input`) et la commande affiche, dans l'admin,
+un bloc **« Domaines à enregistrer »** : le domaine en clair, son extension, le montant payé, un
+bouton pour le copier et un lien vers le panneau DNA. Vous enregistrez le domaine à la main, puis
+vous passez la commande en « traitée ».
 
-1. vérifier la disponibilité d'un domaine **en direct** sur la fiche produit ;
-2. créer le domaine **automatiquement** après paiement (et le SSL) ;
-3. envoyer les renouvellements automatiquement.
+**Objectif retenu : l'inscription automatique.** Elle suppose un accès API depuis une adresse fixe
+(voir §4, option B) ; la feuille de route est au §7.
 
 ## 2. Étape 2 du panneau : « Configure API access »
 
@@ -63,13 +65,13 @@ fonctions n'ont pas d'IP sortante garantie. Trois options :
 
 | Option | Coût | Effet |
 | --- | --- | --- |
-| **A. Pas d'appel API depuis le site** (état actuel) | 0 € | La vérification et l'inscription restent faites à la main dans le panneau. Le tunnel de commande fonctionne déjà. |
-| **B. Passerelle à IP fixe** (petit VPS : Hetzner, Contabo, Scaleway…) | ~4 €/mois | Le site appelle la passerelle, qui seule détient la clé DNA et sort avec l'IP whitelistée. C'est la seule option propre pour une vérification en direct et une inscription automatique. |
+| **A. Pas d'appel API depuis le site** ✅ *retenue aujourd'hui* | 0 € | La vérification et l'inscription restent faites à la main dans le panneau. Le tunnel de commande fonctionne déjà. |
+| **B. Passerelle à IP fixe** (petit VPS : Hetzner, Contabo, Scaleway…) — *cible pour l'inscription automatique* | ~4 €/mois | Le site appelle la passerelle, qui seule détient la clé DNA et sort avec l'IP whitelistée. Seule option propre pour une vérification en direct et une inscription automatique. |
 | **C. Whitelister une plage cloud** (`/16` AWS par exemple) | 0 € | Déconseillé : toute la plage peut utiliser la clé si elle fuit. |
 
 Rien ne presse : l'option A est déjà en place et honnête (la fiche produit annonce une
-vérification sous un jour ouvré). L'option B se justifie quand le volume de commandes rend la
-saisie manuelle pénible.
+vérification sous un jour ouvré). L'option B devient nécessaire le jour où l'inscription
+automatique est mise en service.
 
 ## 5. Règles de sécurité
 
@@ -89,3 +91,27 @@ DNA_RESELLER_ID=            # Reseller ID numérique, reçu par e-mail
 DNA_API_KEY=                # clé de l'environnement appelé (production ou test)
 DNA_API_BASE=               # vide = production ; https://ote.domainresellerapi.com/api/v1 = test
 ```
+
+## 7. Feuille de route de l'inscription automatique
+
+Rien à écrire avant que le transport (option B) existe, mais voici ce qu'il faudra, dans l'ordre :
+
+1. **Adresse fixe + clé** : passerelle qui détient `DNA_API_KEY`, IP ajoutée à la liste blanche.
+2. **Contacts registrant** : DNA exige quatre rôles (registrant, administrateur, technique, facturation).
+   Ils se créent une fois (`POST /contacts`) puis se réutilisent par code de handle. L'e-mail du
+   registrant doit être vérifié, sinon le domaine peut être suspendu.
+3. **Serveurs de noms** : `ns1`/`ns2` par défaut à figer, ou ceux de l'hébergement vendu.
+4. **Champs propres à certaines extensions** : `.fr` (contact de type association, code NIC),
+   `.eu`, `.africa`… La liste est dans la page TLD de la documentation DNA et dans
+   `GET /api/v1/products/tlds`.
+5. **Prix** : comparer notre prix de vente au prix revendeur du moment (`domains/search` renvoie le
+   prix, `products/tlds` donne la grille). Aujourd'hui les prix sont figés dans la migration.
+6. **Idempotence** : une ligne de commande = une inscription maximum. La référence DNA doit être
+   stockée sur `order_items.supplier_order_ref` avant tout renvoi, et le solde vérifié avant l'appel.
+7. **Échec** : domaine pris, fonds insuffisants, extension refusée → commande à rembourser ou à
+   traiter à la main ; l'admin doit voir le motif renvoyé par l'API.
+8. **Journalisation** : garder `X-Correlation-ID` et `traceId` de chaque opération payante pour le
+   support DNA.
+
+Le point 6 est le plus important : sans lui, un double clic ou un webhook rejoué inscrit deux
+domaines payants.
