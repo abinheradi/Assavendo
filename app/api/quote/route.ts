@@ -159,6 +159,7 @@ export async function POST(request: NextRequest) {
       physical: l.physical,
       supplierId: l.supplierId,
       currency: l.currency,
+      customerInput: l.customerInput,
     })),
     shippingGroups: pricing.shippingGroups,
     subtotalMinor: pricing.subtotalMinor,

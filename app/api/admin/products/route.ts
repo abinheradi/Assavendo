@@ -318,7 +318,8 @@ export async function PATCH(request: NextRequest) {
       'publish_at', 'unpublish_at', 'cost_price_minor', 'pricing_mode', 'margin_percent', 'tier_mode',
       'allow_fractional', 'gallery', 'video_urls', 'length_mm', 'width_mm', 'height_mm', 'hs_code',
       'barcode', 'origin_country', 'condition', 'warranty_months', 'processing_days', 'specs',
-      'supplier_sku', 'supplier_url',
+      'supplier_sku', 'supplier_url', 'customer_input_kind',
+      'customer_input_label_fr', 'customer_input_label_en', 'customer_input_help_fr', 'customer_input_help_en',
     ];
     const changes: Record<string, unknown> = {};
     for (const key of allowed) if (has(body.changes, key)) changes[key] = body.changes[key];
@@ -329,6 +330,12 @@ export async function PATCH(request: NextRequest) {
     if (has(changes, 'product_type') && !types.has(String(changes.product_type))) return NextResponse.json({ error: 'Invalid product type.' }, { status: 400 });
     if (has(changes, 'status') && !statuses.has(String(changes.status))) return NextResponse.json({ error: 'Invalid product status.' }, { status: 400 });
     if (has(changes, 'base_currency')) changes.base_currency = String(changes.base_currency).toUpperCase();
+    /* Only the two kinds the storefront knows how to validate; anything else disables the field. */
+    if (has(changes, 'customer_input_kind')) {
+      const kind = changes.customer_input_kind === null || changes.customer_input_kind === '' ? null : String(changes.customer_input_kind);
+      if (kind !== null && kind !== 'domain' && kind !== 'text') return NextResponse.json({ error: 'Invalid customer input kind.' }, { status: 400 });
+      changes.customer_input_kind = kind;
+    }
     if (has(changes, 'title_en') && (!String(changes.title_en ?? '').trim() || String(changes.title_en).length > 180)) return NextResponse.json({ error: 'English title is required (180 characters maximum).' }, { status: 400 });
     if (has(changes, 'title_fr') && (!String(changes.title_fr ?? '').trim() || String(changes.title_fr).length > 180)) return NextResponse.json({ error: 'French title is required (180 characters maximum).' }, { status: 400 });
     if (has(changes, 'min_order_quantity') && !(Number(changes.min_order_quantity) > 0)) return NextResponse.json({ error: 'Minimum quantity must be greater than zero.' }, { status: 400 });

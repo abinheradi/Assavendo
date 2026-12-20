@@ -257,7 +257,7 @@ async function handleCheckout(request: NextRequest) {
           currency: displayCurrency.toLowerCase(),
           unit_amount: Math.max(1, converted),
           product_data: {
-            name: `${line.title}${qtyLabel}`.slice(0, 250),
+            name: `${line.title}${line.customerInput ? ` — ${line.customerInput}` : ''}${qtyLabel}`.slice(0, 250),
             metadata: { line_key: line.key, product_id: line.productId, type: line.type },
           },
         },

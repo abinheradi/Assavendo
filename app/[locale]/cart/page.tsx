@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { ArrowRight, Download, Loader2, Minus, Package, Plus, ShoppingBag, Trash2, Truck, Wrench } from 'lucide-react';
-import { useStore } from '../../../components/shop/store-provider';
+import { useStore, type CartLineClient } from '../../../components/shop/store-provider';
 import { countLabel, createTranslator, issueMessage, PRODUCT_TYPE_LABELS, unitLabel } from '../../../lib/i18n';
 import { formatMinor, formatQuantity } from '../../../lib/format';
 import { useDestinationCountries } from '../../../components/shop/use-destinations';
@@ -115,6 +115,11 @@ export default function CartPage({ params }: { params: Promise<{ locale: string 
                     {PRODUCT_TYPE_LABELS[line.type]?.[locale] ?? line.type}
                     {line.sku ? ` · ${line.sku}` : ''}
                   </span>
+                  {/* Services sold with a value from the buyer (domain name): shown here and
+                      editable, so a typo does not force the buyer to redo the whole cart. */}
+                  {(line.customerInputKind || line.customerInput) && (
+                    <LineInput line={line} locale={locale} />
+                  )}
                   <span className="cart-line-meta">
                     {money(line.effectiveUnitPriceMinor, line.currency)}
                     {line.type === 'digital_download' || line.type === 'digital_license' || line.type === 'digital_subscription'
@@ -304,3 +309,60 @@ export default function CartPage({ params }: { params: Promise<{ locale: string 
   );
 }
 
+
+/**
+ * The value the buyer supplies for a service line (a domain name). Kept next to the line
+ * rather than on the product page only: it can be fixed here, and the server re-validates it.
+ */
+function LineInput({ line, locale }: { line: CartLineClient; locale: 'fr' | 'en' }) {
+  const store = useStore();
+  const t = createTranslator(locale);
+  const [value, setValue] = useState(line.customerInput ?? '');
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => { setValue(line.customerInput ?? ''); }, [line.customerInput]);
+
+  if (!line.customerInputKind) {
+    return (
+      <span className="cart-line-meta" style={{ fontWeight: 500 }}>
+        {line.customerInput}
+      </span>
+    );
+  }
+
+  const save = async () => {
+    setError(null);
+    const result = await store.setLineInput(line.itemId, value.trim());
+    if (!result.ok) setError(result.error || t('customerInputInvalidDomain'));
+  };
+
+  return (
+    <form
+      className="cart-line-input"
+      onSubmit={(event) => { event.preventDefault(); void save(); }}
+    >
+      <label htmlFor={`line-input-${line.itemId}`} className="cart-line-meta" style={{ fontWeight: 500 }}>
+        {line.customerInputLabel || t('customerInputDefaultLabel')}
+      </label>
+      <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+        <input
+          id={`line-input-${line.itemId}`}
+          className="input"
+          style={{ maxWidth: 260, fontSize: '0.86rem' }}
+          value={value}
+          onChange={(event) => { setValue(event.target.value); setError(null); }}
+          placeholder={locale === 'fr' ? 'monprojet.com' : 'myproject.com'}
+          inputMode="url"
+          autoComplete="off"
+          autoCapitalize="none"
+          spellCheck={false}
+          maxLength={253}
+        />
+        <button type="submit" className="btn btn-sm btn-outline" disabled={store.cartBusy || value.trim() === (line.customerInput ?? '')}>
+          {t('customerInputSave')}
+        </button>
+      </div>
+      {error && <p className="field-hint" style={{ color: 'var(--danger)' }}>{error}</p>}
+    </form>
+  );
+}

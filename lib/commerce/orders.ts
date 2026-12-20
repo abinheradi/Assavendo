@@ -24,6 +24,8 @@ export interface QuoteLine {
   physical: boolean;
   supplierId: string | null;
   currency: string;
+  /** Buyer-supplied value carried from the cart line (domain name for a service). */
+  customerInput?: string | null;
 }
 
 export interface QuotePayload {
@@ -234,6 +236,7 @@ export async function createPendingOrder(input: CreateOrderInput): Promise<{ ord
     discount_minor: Math.max(0, line.savedMinor),
     line_total_minor: line.lineTotalMinor,
     currency: line.currency,
+    customer_input: line.customerInput ?? null,
     supplier_order_ref: null,
     snapshot: {
       slug: line.slug,
@@ -246,6 +249,7 @@ export async function createPendingOrder(input: CreateOrderInput): Promise<{ ord
       effective_unit_price_minor: line.effectiveUnitPriceMinor,
       line_total_minor: line.lineTotalMinor,
       supplier_id: line.supplierId,
+      customer_input: line.customerInput ?? null,
     },
   }));
   const { error: itemsError } = await sb.from('order_items').insert(items);
@@ -514,7 +518,10 @@ export async function markOrderPaid(orderId: string, details: PaidSessionDetails
       orderNumber: order.order_number,
       totalLabel: formatMinor(Number(order.total_minor), currency, 'fr'),
       itemLines: orderItems.map((item) => ({
-        title: item.title_snapshot,
+        /* The requested domain is part of what was bought: it belongs in the confirmation. */
+        title: (item as { customer_input?: string | null }).customer_input
+          ? `${item.title_snapshot} — ${(item as { customer_input?: string | null }).customer_input}`
+          : item.title_snapshot,
         quantity: Number(item.quantity),
         totalLabel: formatMinor(Number(item.line_total_minor ?? item.unit_price_minor ?? 0), currency, 'fr'),
       })),

@@ -34,6 +34,7 @@ interface SupplierQuote {
     costMinor: number | null;
     resolved: boolean;
     note: string | null;
+    customerInput?: string | null;
   }>;
   freight: Array<{ logisticName: string; price: number; aging: string }>;
   balance: { amount: number; currency: string } | null;
@@ -331,6 +332,9 @@ export function OrderDetailModal({
                       <td>
                         <span className="cell-main">{it.title_snapshot || it.sku || (fr ? 'Article' : 'Item')}</span>
                         <span className="cell-sub">{it.variant_name ? `${it.variant_name} · ` : ''}{statusLabel(it.product_type, lang)}{it.sku ? ` · ${it.sku}` : ''}{it.supplier_order_ref ? ` · ${fr ? 'réf' : 'ref'} ${it.supplier_order_ref}` : ''}</span>
+                        {it.customer_input ? (
+                          <span className="cell-sub" style={{ fontWeight: 600, color: 'var(--adm-brand)' }}>{fr ? 'Demandé : ' : 'Requested: '}{it.customer_input}</span>
+                        ) : null}
                       </td>
                       <td className="cell-num">{String(it.quantity)}</td>
                       <td className="cell-num">{money(it.unit_price_minor, it.currency || currency)}</td>
@@ -446,6 +450,9 @@ export function OrderDetailModal({
                       <tr key={item.id}>
                         <td>
                           <span className="cell-main">{item.title}</span>
+                          {item.customerInput ? (
+                            <div className="cell-sub" style={{ fontWeight: 600 }}>{item.customerInput}</div>
+                          ) : null}
                           {item.productUrl ? (
                             <a href={item.productUrl} target="_blank" rel="noreferrer" className="cell-sub" style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}>
                               {fr ? 'Fiche fournisseur' : 'Supplier page'}

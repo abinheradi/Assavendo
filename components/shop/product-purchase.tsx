@@ -47,6 +47,11 @@ function previewTier(base: number, tiers: CatalogCard['tiers'], qty: number, mod
  * A supplier sometimes names its variant after the product itself. Showing that would print the
  * title once per option, so such a name falls back to a numbered model.
  */
+/** Same shape the database accepts: a bare hostname, no scheme, no path. */
+function isDomainLike(value: string): boolean {
+  return /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}$/i.test(value.trim());
+}
+
 function variantDisplayName(name: string, title: string, index: number, locale: 'fr' | 'en'): string {
   const key = (value: string) => value.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '');
   const clean = String(name ?? '').trim();
@@ -73,6 +78,9 @@ export function ProductPurchase({ product, locale }: { product: CatalogCard; loc
   const [variantQuery, setVariantQuery] = useState('');
   const [modelsOpen, setModelsOpen] = useState(variants.length <= 6);
   const [quantity, setQuantity] = useState<number>(Math.max(1, product.minOrderQuantity));
+  /* Services such as domain names only make sense with a value the buyer supplies. */
+  const needsInput = Boolean(product.customerInputKind);
+  const [customerInput, setCustomerInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [added, setAdded] = useState(false);
@@ -143,6 +151,18 @@ export function ProductPurchase({ product, locale }: { product: CatalogCard; loc
 
   const handleAdd = async () => {
     setError(null);
+    if (needsInput) {
+      const value = customerInput.trim();
+      if (!value) {
+        setError(t('customerInputRequired'));
+        return;
+      }
+      if (product.customerInputKind === 'domain' && !isDomainLike(value)) {
+        setError(t('customerInputInvalidDomain'));
+        return;
+      }
+    }
+    const input = needsInput ? customerInput.trim() : null;
     if (multiVariant) {
       /* Every chosen model becomes its own cart line, with its own quantity. */
       const chosen = variants.filter((entry) => (picks[entry.id] ?? 0) > 0);
@@ -152,7 +172,7 @@ export function ProductPurchase({ product, locale }: { product: CatalogCard; loc
       }
       setBusy(true);
       for (const entry of chosen) {
-        const result = await store.addToCart(product.id, normalize(picks[entry.id] ?? 0), entry.id);
+        const result = await store.addToCart(product.id, normalize(picks[entry.id] ?? 0), entry.id, input);
         if (!result.ok) {
           setBusy(false);
           setError(result.error || t('errorGeneric'));
@@ -165,13 +185,14 @@ export function ProductPurchase({ product, locale }: { product: CatalogCard; loc
       return;
     }
     setBusy(true);
-    const result = await store.addToCart(product.id, quantity, variantId || null);
+    const result = await store.addToCart(product.id, quantity, variantId || null, input);
     setBusy(false);
     if (!result.ok) {
       setError(result.error || t('errorGeneric'));
       return;
     }
     setAdded(true);
+    setCustomerInput('');
   };
 
   const label = PRODUCT_TYPE_LABELS[product.type]?.[locale] ?? product.type;
@@ -286,7 +307,12 @@ export function ProductPurchase({ product, locale }: { product: CatalogCard; loc
                   <span className="variant-name">
                     <b title={label}>{label}</b>
                     {entry.priceMinor !== null && (
-                      <small>{store.formatPrice(entry.priceMinor, entry.currency)}</small>
+                      <small>
+                        {store.formatPrice(entry.priceMinor, entry.currency)}
+                        {entry.renewalMinor
+                          ? ` · ${locale === 'fr' ? 'renouv.' : 'renewal'} ${store.formatPrice(entry.renewalMinor, entry.currency)}`
+                          : ''}
+                      </small>
                     )}
                   </span>
                   <div className="qty-picker sm">
@@ -366,8 +392,36 @@ export function ProductPurchase({ product, locale }: { product: CatalogCard; loc
         {product.allowFractional && <span className="rule-chip">{t('fractionalAllowed')}</span>}
       </div>
 
+      {needsInput && (
+        <div className="detail-block" style={{ marginBottom: 0 }}>
+          <label htmlFor="customer-input" style={{ display: 'block', fontWeight: 600, fontSize: '0.9rem', marginBottom: 6 }}>
+            {product.customerInputLabel || t('customerInputDefaultLabel')}
+            <span aria-hidden="true"> *</span>
+          </label>
+          <input
+            id="customer-input"
+            className="input"
+            value={customerInput}
+            onChange={(event) => { setCustomerInput(event.target.value); setAdded(false); }}
+            placeholder={locale === 'fr' ? 'monprojet.com' : 'myproject.com'}
+            inputMode="url"
+            autoComplete="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            maxLength={253}
+            required
+            aria-describedby={product.customerInputHelp ? 'customer-input-help' : undefined}
+          />
+          {product.customerInputHelp && (
+            <p className="field-hint" id="customer-input-help">{product.customerInputHelp}</p>
+          )}
+        </div>
+      )}
+
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center' }}>
-        {!multiVariant && <div className="qty-picker">
+        {/* One domain, one certificate: a quantity stepper would only suggest a choice that
+            does not exist. It stays for everything that can genuinely be bought twice. */}
+        {!multiVariant && effectiveMax !== 1 && <div className="qty-picker">
           <button type="button" aria-label="−" disabled={quantity <= min} onClick={() => changeQuantity(quantity - multiple)}><Minus size={15} /></button>
           <input
             type="number"

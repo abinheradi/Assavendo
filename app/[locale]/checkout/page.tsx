@@ -759,6 +759,9 @@ export default function CheckoutPage() {
               <span style={{ fontSize: '0.86rem' }}>
                 {line.title}
                 {line.variantName ? ` (${line.variantName})` : ''} × {line.quantity}
+                {line.customerInput ? (
+                  <span className="muted" style={{ display: 'block', fontSize: '0.8rem' }}>{line.customerInput}</span>
+                ) : null}
               </span>
               <strong style={{ whiteSpace: 'nowrap', fontSize: '0.86rem' }}>{money(line.lineTotalMinor, line.currency)}</strong>
             </div>

@@ -61,7 +61,7 @@ export async function GET(request: NextRequest) {
     }
 
     const [{ data: items }, { data: events }, { data: grants }, { data: jobs }] = await Promise.all([
-      sb.from('order_items').select('title_snapshot,quantity,line_total_minor,product_type,currency,snapshot').eq('order_id', order.id),
+      sb.from('order_items').select('title_snapshot,quantity,line_total_minor,product_type,currency,snapshot,customer_input').eq('order_id', order.id),
       sb.from('order_events').select('type,message,created_at').eq('order_id', order.id).order('created_at'),
       sb.from('download_grants').select('token,title,expires_at,max_downloads,download_count,revoked_at').eq('order_id', order.id).order('created_at'),
       sb.from('fulfillment_jobs').select('status,tracking_number,tracking_url').eq('order_id', order.id),
@@ -85,6 +85,7 @@ export async function GET(request: NextRequest) {
           totalMinor: i.line_total_minor,
           type: i.product_type,
           currency: i.currency,
+          customerInput: (i as { customer_input?: string | null }).customer_input ?? null,
         })),
         events: events ?? [],
         downloads: (grants ?? [])
