@@ -11,9 +11,14 @@ import { countLabel, createTranslator, issueMessage, PRODUCT_TYPE_LABELS } from 
 import { formatMinor, formatQuantity, countryName, currencyName } from '../../lib/format';
 import { SHOP_COUNTRIES, DISPLAY_CURRENCIES } from '../../lib/commerce/options';
 
+/**
+ * Brand lockup: the gold badge next to the name. The image is decorative (the link already says
+ * "Assavendo" for screen readers), so the alt stays empty.
+ */
 export function Wordmark({ locale }: { locale: 'fr' | 'en' }) {
   return (
     <Link href={`/${locale}`} className="wordmark" aria-label={locale === 'fr' ? 'Assavendo, accueil' : 'Assavendo, home'}>
+      <img className="wordmark-mark" src="/brand/logo-128.png" alt="" width={36} height={36} />
       assa<span>vendo</span>
     </Link>
   );

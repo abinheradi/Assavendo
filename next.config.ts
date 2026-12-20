@@ -44,11 +44,25 @@ const cachedPages = [
   '/:locale(fr|en)/product/:slug',
 ];
 
+/**
+ * Cart, checkout, account and order pages are client-side views with no useful crawlable text.
+ * `robots.txt` already keeps them out; this header stops the indexing even if a crawler lands
+ * on one through a shared link.
+ */
+const noindexedPages = [
+  '/:locale(fr|en)/cart',
+  '/:locale(fr|en)/checkout',
+  '/:locale(fr|en)/account',
+  '/:locale(fr|en)/order/:orderNumber',
+];
+const noindex = [{ key: 'X-Robots-Tag', value: 'noindex, nofollow' }];
+
 const nextConfig: NextConfig = {
   poweredByHeader: false,
   async headers() {
     return [
       ...cachedPages.map((source) => ({ source, headers: pageCache })),
+      ...noindexedPages.map((source) => ({ source, headers: noindex })),
       { source: '/:path*', headers: securityHeaders },
     ];
   },
