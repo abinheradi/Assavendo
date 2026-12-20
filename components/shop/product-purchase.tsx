@@ -1,7 +1,7 @@
 'use client';
 
-import { useMemo, useState } from 'react';
-import { Check, ChevronDown, Download, Loader2, Minus, Plus, Search, ShieldCheck, Truck, Wrench } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { Check, ChevronDown, Download, Globe2, Loader2, Minus, Plus, Search, ShieldCheck, Truck, Wrench } from 'lucide-react';
 import { useStore } from './store-provider';
 import { collapseRepeatedParagraphs } from '../../lib/text';
 import { PRODUCT_TYPE_LABELS, createTranslator, isNeutralUnit, issueMessage, unitLabel } from '../../lib/i18n';
@@ -94,6 +94,18 @@ export function ProductPurchase({ product, locale }: { product: CatalogCard; loc
   const [added, setAdded] = useState(false);
 
   const variant = variants.find((v) => v.id === variantId) ?? null;
+  /* Le prix dépend de l'extension : un domaine doit être vendu avec la variante de SON
+     extension, sinon un `.store` saisi pendant qu'un `.com` est sélectionné part au prix du
+     `.com` — et le registre refuse ou facture autre chose. */
+  const isDomainProduct = product.customerInputKind === 'domain';
+  const tldOf = (value: string) => {
+    const match = String(value).trim().toLowerCase().match(/\.([a-z0-9-]{2,24})$/);
+    return match ? `.${match[1]}` : '';
+  };
+  const variantTld = (name: string) => `.${String(name).trim().toLowerCase().replace(/^\./, '')}`;
+  const typedTld = tldOf(customerInput);
+  const matchingVariant = typedTld ? variants.find((entry) => variantTld(entry.name) === typedTld) ?? null : null;
+  const tldNotSold = Boolean(isDomainProduct && typedTld && variants.length > 0 && !matchingVariant);
   const chosenCount = Object.values(picks).filter((value) => value > 0).length;
   /* The shipping preview quotes what would leave the warehouse if the buyer added this page. */
   const shippingPreviewQuantity = multiVariant
@@ -194,8 +206,17 @@ export function ProductPurchase({ product, locale }: { product: CatalogCard; loc
      On refuse l'ajout et on renvoie vers un devis. */
   const premiumBlocked = availability?.status === 'available' && availability.premium;
 
+  useEffect(() => {
+    if (!isDomainProduct || !matchingVariant) return;
+    setVariantId((current) => (current === matchingVariant.id ? current : matchingVariant.id));
+  }, [isDomainProduct, matchingVariant]);
+
   const handleAdd = async () => {
     setError(null);
+    if (tldNotSold) {
+      setError(t('domainTldNotSold'));
+      return;
+    }
     if (premiumBlocked) {
       setError(t('domainPremiumBlocked'));
       return;
@@ -247,8 +268,10 @@ export function ProductPurchase({ product, locale }: { product: CatalogCard; loc
   const label = PRODUCT_TYPE_LABELS[product.type]?.[locale] ?? product.type;
   const delivery = product.type === 'physical_dropship'
     ? { icon: <Truck size={17} />, title: t('deliveryPhysical'), text: t('deliveryPhysicalText') }
-    : product.type === 'web_service'
-      ? { icon: <Wrench size={17} />, title: t('deliveryService'), text: t('deliveryServiceText') }
+    : isDomainProduct
+      ? { icon: <Globe2 size={17} />, title: t('deliveryDomain'), text: t('deliveryDomainText') }
+      : product.type === 'web_service'
+        ? { icon: <Wrench size={17} />, title: t('deliveryService'), text: t('deliveryServiceText') }
       : { icon: <Download size={17} />, title: t('deliveryDigital'), text: t('deliveryDigitalText') };
 
   return (
@@ -329,7 +352,7 @@ export function ProductPurchase({ product, locale }: { product: CatalogCard; loc
         >
           <summary>
             <span>
-              {locale === 'fr' ? 'Modèles' : 'Models'}
+              {isDomainProduct ? (locale === 'fr' ? 'Extensions' : 'Extensions') : (locale === 'fr' ? 'Modèles' : 'Models')}
               <span className="variant-count"> · {variants.length}</span>
               {chosenCount > 0 && <span className="variant-count"> · {chosenCount} {locale === 'fr' ? 'choisi(s)' : 'selected'}</span>}
             </span>

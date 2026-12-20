@@ -196,6 +196,9 @@ export type RoundingStrategy = 'none' | 'nearest_unit' | 'ending_99';
 
 /** Applies the configured display rounding strategy to a display-currency minor amount. */
 export function applyDisplayRounding(amountMinor: number, currency: string, strategy: string | undefined): number {
+  /* Zéro reste zéro : « arrondi au ,99 » transformait une livraison nulle en 0,99 sur un
+     panier de services, et le paiement refusait ensuite le total. */
+  if (amountMinor <= 0) return 0;
   const exp = currencyExponent(currency);
   if (exp === 0 || !strategy || strategy === 'none') return Math.max(0, Math.round(amountMinor));
   const factor = 10 ** exp;

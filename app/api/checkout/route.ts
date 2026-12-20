@@ -215,6 +215,27 @@ async function handleCheckout(request: NextRequest) {
     }
     registrant = candidate as unknown as Record<string, string>;
 
+    /* L'extension vendue doit être celle du nom saisi : un `.store` payé au prix d'un `.com`
+       serait soit refusé par le registre, soit livré à un autre tarif. */
+    const tldOf = (value: string) => {
+      const match = String(value).trim().toLowerCase().match(/\.([a-z0-9-]{2,24})$/);
+      return match ? match[1] : '';
+    };
+    const mismatch = payload.lines.find(
+      (line) => line.customerInput && line.variantName && tldOf(line.variantName) !== tldOf(line.customerInput),
+    );
+    if (mismatch) {
+      return fail(
+        {
+          error: locale === 'fr'
+            ? `L’extension choisie ne correspond pas à ${mismatch.customerInput}. Retirez la ligne du panier et reprenez la recherche : le prix dépend de l’extension.`
+            : `The selected extension does not match ${mismatch.customerInput}. Remove the line and search again: the price depends on the extension.`,
+          code: 'domain_variant_mismatch',
+        },
+        409,
+      );
+    }
+
     /* Dernière vérification avant l'encaissement : un nom déjà pris, invalide ou premium ne
        doit pas être payé au tarif de son extension. On ne bloque pas si le registre ne
        répond pas (`unknown`) : la passerelle gratuite dort parfois, et l'inscription reste
@@ -368,7 +389,14 @@ async function handleCheckout(request: NextRequest) {
     const quotedTotal = payload.display.totalMinor;
     const countedTotal = lineSum + (physicalGroups.length > 0 ? displayShipping : 0) - payload.display.discountMinor;
     const drift = quotedTotal - countedTotal;
-    if (Math.abs(drift) > 10) {
+    /* Le devis arrondit le sous-total global (« arrondi au ,99 »), pas chaque ligne : l'écart
+       légitime peut atteindre une unité de la devise affichée. Au-delà, le panier a réellement
+       changé depuis le devis et il faut le recalculer. */
+    const tolerance = Math.max(10, 10 ** currencyExponent(displayCurrency));
+    /* Écart positif : le devis affichait un peu plus (arrondi) — on l'ajoute pour que le client
+       paie exactement ce qu'il a vu. Écart négatif : on facturerait plus que l'affiché, on
+       s'arrête. */
+    if (drift < 0 || drift > tolerance) {
       await cancelPendingOrder(order.orderId, 'quote total mismatch', locale);
       await logCheckoutEvent({
         stage: 'total_mismatch',
