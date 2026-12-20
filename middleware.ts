@@ -1,15 +1,6 @@
 import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
 
-/** Canonical origin from `APP_URL` (production: `https://assavendo.store`); null when malformed. */
-function canonicalOrigin(): URL | null {
-  try {
-    return new URL(process.env.APP_URL || 'https://assavendo.store');
-  } catch {
-    return null;
-  }
-}
-
 const PUBLIC_FILE = /\.(?:png|jpg|jpeg|gif|svg|ico|webp|avif|css|js|map|txt|xml|woff2?|webmanifest)$/i;
 
 /**
@@ -28,15 +19,6 @@ function preferredLocale(request: NextRequest): 'fr' | 'en' {
 
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
-
-  // One host, one canonical: both `assavendo.store` and `www.assavendo.store` answer today,
-  // which splits links and search signals. `APP_URL` decides which one wins.
-  const canonical = canonicalOrigin();
-  const host = request.headers.get('host')?.toLowerCase() || '';
-  if (canonical && host === `www.${canonical.host.toLowerCase()}`) {
-    const target = new URL(`${request.nextUrl.pathname}${request.nextUrl.search}`, canonical.origin);
-    return NextResponse.redirect(target, 308);
-  }
 
   // Public API, admin console and static assets are served without a locale prefix.
   /* `/og` is the share image (a root route handler): a locale prefix would 404 it. */

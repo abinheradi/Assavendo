@@ -7,7 +7,7 @@ import { LOCALES, isLocale } from '../lib/i18n';
  * Products come from the live catalogue, so a new listing is discoverable the day it ships.
  */
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const base = (process.env.APP_URL || 'https://assavendo.store').replace(/\/$/, '');
+  const base = (process.env.APP_URL || 'https://www.assavendo.store').replace(/\/$/, '');
   const now = new Date();
 
   const staticPaths = ['', '/shop', '/services', '/contact', '/track', '/legal/terms', '/legal/privacy', '/legal/shipping', '/legal/returns'];

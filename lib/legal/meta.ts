@@ -15,7 +15,7 @@ export const LEGAL_UPDATED_AT = '2026-12-16';
 export const LEGAL_VERSION = `legal-${LEGAL_UPDATED_AT}`;
 
 /** Public, canonical storefront URL shown in the legal documents (matches APP_URL in production). */
-export const OFFICIAL_SITE = 'https://assavendo.store';
+export const OFFICIAL_SITE = 'https://www.assavendo.store';
 
 /** Verified store operator details (Companies House 17155782), used if the back office fields are empty. */
 export const LEGAL_DEFAULTS = {

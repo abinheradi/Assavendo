@@ -226,9 +226,10 @@ européenne.
   vide, au lieu de n'afficher aucun e-mail.
 - **Indexation** : `X-Robots-Tag: noindex, nofollow` ajouté sur panier, paiement, compte et suivi
   de commande (`next.config.ts`) — `robots.txt` ne suffit pas quand un lien est partagé.
-- **Hôte canonique** : `www.assavendo.store` répondait sans redirection, en double du domaine
-  principal. Le middleware renvoie maintenant un **308** vers l'hôte de `APP_URL`
-  (`assavendo.store`), en conservant chemin et paramètres.
+- **Hôte canonique** : Vercel redirige déjà `assavendo.store` → `www.assavendo.store` (308) au
+  niveau du domaine. Une redirection inverse dans le middleware créait une boucle : elle a été
+  retirée, et toutes les URLs canoniques (métadonnées, `sitemap.xml`, `robots.txt`, JSON-LD,
+  mentions légales) pointent désormais sur `https://www.assavendo.store`, l'hôte réellement servi.
 - **Titres manquants** : `/track` et `/account` héritaient du titre de l'accueil (et `/en/track`
   affichait le titre français). Chacune a son `layout.tsx` de métadonnées ; `/account` est
   explicitement `noindex`.
