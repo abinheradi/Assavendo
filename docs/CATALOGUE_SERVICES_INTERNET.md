@@ -58,7 +58,7 @@ Exemple, marge 40 %, `.com` : coût 11,40 USD → vente **15,90**, renouvellemen
 | --- | --- | --- |
 | Produit « domaine », « SSL » | `products` (une ligne par offre) | Pas de table parallèle : même modèle que le reste de la boutique. |
 | Extensions (`.fr`, `.com`, …) avec prix | `product_variants` du produit `nom-de-domaine` | Une extension = une variante (`price_override_minor`). Le prix d'enregistrement et le prix de renouvellement sont dans `attributes`. |
-| Catégories de la page d'accueil | `categories` : `services-internet` + `services-internet-domaines`, `-hebergement`, `-ssl` | La catégorie porte `attribute_schema`, donc les champs affichés en fiche produit. |
+| Catégories de la page d'accueil | `categories` : `services-internet` + `services-internet-domaines`, `-ssl` | La catégorie porte `attribute_schema`, donc les champs affichés en fiche produit. |
 | Libellés FR/EN en dur | `title_fr/en`, `short_description_fr/en`, `description_fr/en`, `specs` | `specs` alimente le tableau « Détails » (aucune modification de l'UI nécessaire). |
 | Saisie du nom de domaine dans le tunnel Assaheb | `products.customer_input_kind` + `cart_items.customer_input` + `order_items.customer_input` | Nouveau champ générique (voir §2). |
 | Pas de fournisseur déclaré | `metadata.provisioning = "manual"` | La fourniture est humaine : commande visible dans l'admin avec la valeur demandée. |
