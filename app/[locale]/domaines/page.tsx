@@ -31,11 +31,11 @@ export default async function DomainsPage({ params }: { params: Promise<{ locale
   const locale = isLocale(raw) ? raw : 'fr';
   const fr = locale === 'fr';
 
-  /* Le produit domaine n'est plus une fiche : son URL renvoie ici. */
-  const offer = await (async () => {
-    await syncDomainPrices().catch(() => null);
-    return loadDomainOffer();
-  })();
+  /* La grille est réalignée sur DNA en tâche de fond : la page ne doit pas attendre le réveil de
+     l'instance Render gratuite (jusqu'à une minute). La recherche, elle, attend la
+     synchronisation — c'est là que le prix doit être juste. */
+  void syncDomainPrices().catch(() => null);
+  const offer = await loadDomainOffer();
   const currency = offer.currency;
   const tiers = offer.tiers;
   const sellable = Boolean(offer.productId) && tiers.length > 0;
