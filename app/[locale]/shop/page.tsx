@@ -3,15 +3,19 @@ import { getPublishedCatalog, getStoreCategories, publicProduct, type StoreCateg
 import { createTranslator, isLocale } from '../../../lib/i18n';
 import { ShopBrowser } from '../../../components/shop/shop-browser';
 import type { Metadata } from 'next';
+import { pageMetadata } from '../../../lib/seo';
 
 export async function generateMetadata({ params }: { params: Promise<{ locale: string }> }): Promise<Metadata> {
-  const { locale } = await params;
-  const fr = locale === 'fr';
-  return {
-    title: fr ? 'Boutique' : 'Shop',
-    description: fr ? 'Tout le catalogue Assavendo : produits numériques, services web et articles expédiés.' : 'The whole Assavendo catalogue: digital products, web services and shipped items.',
-    alternates: { canonical: `/${locale}/shop`, languages: { fr: '/fr/shop', en: '/en/shop' } },
-  };
+  const { locale: raw } = await params;
+  const locale = raw === 'en' ? 'en' : 'fr';
+  return pageMetadata({
+    locale,
+    path: `/${locale}/shop`,
+    title: locale === 'fr' ? 'Boutique' : 'Shop',
+    description: locale === 'fr'
+      ? 'Tout le catalogue Assavendo : produits numériques, services web et articles expédiés.'
+      : 'The whole Assavendo catalogue: digital products, web services and shipped items.',
+  });
 }
 
 export const dynamic = 'force-dynamic';

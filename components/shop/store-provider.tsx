@@ -107,6 +107,8 @@ interface StoreContextValue {
   formatPrice: (baseMinor: number | null | undefined, currency?: string) => string;
   /** Converts a base-currency amount into the display currency (minor units). */
   convertFromBase: (baseMinor: number | null | undefined) => number;
+  /** Converts an amount from any currency into the display currency (minor units). */
+  convertMinor: (amountMinor: number | null | undefined, fromCurrency: string | null | undefined) => number;
   /** The shipping service the buyer picked, kept across pages until checkout. */
   shippingChoice: ShippingChoice | null;
   setShippingChoice: (choice: ShippingChoice | null) => void;
@@ -339,6 +341,18 @@ export function StoreProvider({
     setCountryBusy(false);
   }, [cartAction, country]);
 
+  /* The cart is quoted in ONE currency: the visitor's. Without this the cart stayed in the
+     currency of the session that created it (usually USD) while the shop displayed the local one,
+     so the summary mixed both (a converted amount printed with the base symbol). */
+  const currencySync = useRef<string | null>(null);
+  useEffect(() => {
+    if (!pricing || !currency) return;
+    if (String(pricing.currency || '').toUpperCase() === currency.toUpperCase()) return;
+    if (currencySync.current === currency) return;
+    currencySync.current = currency;
+    void cartAction({ action: 'currency', currency });
+  }, [pricing, currency, cartAction]);
+
   /* The detected country also becomes the cart's delivery country (shipping zones and prices
      depend on it). Runs once, and only when the cart has no country yet. */
   const countrySynced = useRef(false);
@@ -354,6 +368,15 @@ export function StoreProvider({
     if (result.ok) setCartOpen(true);
     return result;
   }, [cartAction]);
+
+  /* One conversion routine for the whole storefront: an amount is displayed in the visitor's
+     currency, whatever currency it was quoted in (supplier quotes are always in the base one). */
+  const convertMinor = useCallback((amountMinor: number | null | undefined, fromCurrency: string | null | undefined) => {
+    const valueMinor = Number(amountMinor ?? 0);
+    const from = String(fromCurrency || baseCurrency).toUpperCase();
+    if (from === currency) return Math.round(valueMinor);
+    return Math.round(valueMinor * appliedRate * 10 ** (currencyExponentSafe(currency) - currencyExponentSafe(from)));
+  }, [appliedRate, baseCurrency, currency]);
 
   const value = useMemo<StoreContextValue>(() => ({
     locale,
@@ -382,24 +405,15 @@ export function StoreProvider({
     clearCart: async () => { await cartAction({ action: 'clear' }); },
     applyCoupon: async (code) => { await cartAction({ action: 'coupon', code }); },
     refreshCart,
-    convertFromBase: (baseMinor) => {
-      const valueMinor = Number(baseMinor ?? 0);
-      if (baseCurrency === currency) return valueMinor;
-      return Math.round(valueMinor * appliedRate * 10 ** (currencyExponentSafe(currency) - currencyExponentSafe(baseCurrency)));
-    },
+    convertFromBase: (baseMinor) => convertMinor(baseMinor, baseCurrency),
+    convertMinor,
     shippingChoice,
     setShippingChoice,
-    formatPrice: (baseMinor, currencyOverride) => {
-      const from = (currencyOverride || baseCurrency).toUpperCase();
-      const valueMinor = Number(baseMinor ?? 0);
-      if (from === currency) return formatMinor(valueMinor, currency, locale);
-      const converted = Math.round(valueMinor * appliedRate * 10 ** (currencyExponentSafe(currency) - currencyExponentSafe(from)));
-      return formatMinor(converted, currency, locale);
-    },
+    formatPrice: (amountMinor, currencyOverride) => formatMinor(convertMinor(amountMinor, currencyOverride), currency, locale),
   }), [
     locale, settings, currency, baseCurrency, country, rate, appliedRate, rateAt, fxAvailable, theme, pricing,
     cartBusy, cartOpen, searchOpen, setTheme, setCurrency, setCountry, addToCart, cartAction, refreshCart,
-    shippingChoice, setShippingChoice,
+    shippingChoice, setShippingChoice, convertMinor,
   ]);
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;

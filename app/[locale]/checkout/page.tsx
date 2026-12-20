@@ -29,6 +29,15 @@ interface QuoteState {
   } | null;
 }
 
+/** Currency exponent (2 for USD, 0 for JPY): the server converts with the same rule. */
+function exponentOf(code: string): number {
+  try {
+    return new Intl.NumberFormat('en', { style: 'currency', currency: code }).resolvedOptions().maximumFractionDigits ?? 2;
+  } catch {
+    return 2;
+  }
+}
+
 interface AddressForm {
   full_name: string;
   company: string;
@@ -336,6 +345,59 @@ export default function CheckoutPage() {
   };
 
   const currency = quote?.currency || pricing?.currency || store.currency;
+  /* Line and carrier prices are quoted in their own currency: convert them once, with the same
+     rate the server used, so the summary never mixes symbols (a TZS shipping amount printed
+     with the dollar sign was the visible symptom). */
+  const toDisplay = (amountMinor: number, fromCurrency?: string | null) => {
+    const src = String(fromCurrency || pricing?.baseCurrency || currency).toUpperCase();
+    const dest = String(currency).toUpperCase();
+    const value = Number(amountMinor || 0);
+    if (src === dest) return Math.round(value);
+    const rate = pricing?.appliedRate || 1;
+    return Math.round(value * rate * 10 ** (exponentOf(dest) - exponentOf(src)));
+  };
+  const money = (amountMinor: number, fromCurrency?: string | null) => formatMinor(toDisplay(amountMinor, fromCurrency), currency, locale);
+  /* Before the final quote, the shipping line follows the carrier the buyer actually selected
+     (the cart's fallback rule used to freeze at $9 whatever the destination). */
+  const carrierPreview = (() => {
+    if (!hasPhysical || !shipOptions || !shipCarrier) return null;
+    const list = shipMethod === 'supplier' ? shipOptions.supplier.carriers : shipOptions.express.carriers;
+    return list.find((carrier) => carrier.name === shipCarrier) ?? null;
+  })();
+  const shippingShownMinor = quote
+    ? quote.display.shippingMinor
+    : carrierPreview
+      ? toDisplay(carrierPreview.priceMinor, carrierPreview.currency)
+      : pricing?.display.shippingMinor ?? 0;
+  /* The checkout must not diverge from the cart: the carrier selected here becomes the stored
+     choice, with its own quote, so going back shows the same service and the same price. */
+  const choiceRef = useRef<ShippingChoice | null>(null);
+  choiceRef.current = store.shippingChoice;
+  useEffect(() => {
+    if (!carrierPreview) return;
+    const current = choiceRef.current;
+    if (current && current.method === shipMethod && current.carrier === carrierPreview.name && current.priceMinor === carrierPreview.priceMinor) return;
+    store.setShippingChoice({
+      method: shipMethod,
+      carrier: carrierPreview.name,
+      priceMinor: carrierPreview.priceMinor,
+      currency: carrierPreview.currency,
+      minDays: carrierPreview.minDays,
+      maxDays: carrierPreview.maxDays,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [carrierPreview?.name, carrierPreview?.priceMinor, shipMethod]);
+
+  const shippingLabel = quote?.shipping?.carrier
+    ? `${quote.shipping.carrier}${quote.shipping.minDays !== null && quote.shipping.maxDays !== null ? ` · ${quote.shipping.minDays}–${quote.shipping.maxDays} ${fr ? 'j' : 'd'}` : ''}`
+    : carrierPreview
+      ? `${carrierPreview.name}${carrierPreview.minDays !== null && carrierPreview.maxDays !== null ? ` · ${carrierPreview.minDays}–${carrierPreview.maxDays} ${fr ? 'j' : 'd'}` : ''} · ${fr ? 'estimation' : 'estimate'}`
+      : null;
+  const totalShownMinor = quote
+    ? quote.display.totalMinor
+    : pricing
+      ? pricing.display.totalMinor - pricing.display.shippingMinor + shippingShownMinor
+      : 0;
 
   if (!pricing) {
     return (
@@ -550,6 +612,14 @@ export default function CheckoutPage() {
                             ? fr ? 'Tarifs et délais réels du fournisseur' : 'Real supplier rates and transit times'
                             : shipOptions.supplier.reason ?? (fr ? 'Indisponible pour cette destination' : 'Unavailable for this destination')}
                         </small>
+                        {shipOptions.supplier.available && shipOptions.supplier.carriers.length > 0 && (
+                          <small className="ship-from">
+                            {fr ? 'dès' : 'from'} {store.formatPrice(
+                              Math.min(...shipOptions.supplier.carriers.map((carrier) => carrier.priceMinor)),
+                              shipOptions.supplier.carriers[0]?.currency,
+                            )}
+                          </small>
+                        )}
                         {shipOptions.supplier.available && (
                           <small className="muted">
                             {shipOptions.supplier.autoEnabled
@@ -577,6 +647,14 @@ export default function CheckoutPage() {
                             ? fr ? 'Nos transporteurs, tarif au poids du colis (par kilo), commande traitée à la main' : 'Our carriers, priced on the parcel weight (per kg), handled manually'
                             : shipOptions.express.reason ?? (fr ? 'Aucun tarif express pour ce pays' : 'No express rate for this country')}
                         </small>
+                        {shipOptions.express.available && shipOptions.express.carriers.length > 0 && (
+                          <small className="ship-from">
+                            {fr ? 'dès' : 'from'} {store.formatPrice(
+                              Math.min(...shipOptions.express.carriers.map((carrier) => carrier.priceMinor)),
+                              shipOptions.express.carriers[0]?.currency,
+                            )}
+                          </small>
+                        )}
                       </span>
                     </label>
                   </div>
@@ -682,7 +760,7 @@ export default function CheckoutPage() {
                 {line.title}
                 {line.variantName ? ` (${line.variantName})` : ''} × {line.quantity}
               </span>
-              <strong style={{ whiteSpace: 'nowrap', fontSize: '0.86rem' }}>{formatMinor(line.lineTotalMinor, line.currency, locale)}</strong>
+              <strong style={{ whiteSpace: 'nowrap', fontSize: '0.86rem' }}>{money(line.lineTotalMinor, line.currency)}</strong>
             </div>
           ))}
           <div className="summary-row" style={{ borderTop: '1px solid var(--line)', paddingTop: 12 }}>
@@ -698,16 +776,13 @@ export default function CheckoutPage() {
           <div className="summary-row">
             <span>
               {t('shipping')}
-              {quote?.shipping?.carrier && (
+              {shippingLabel && (
                 <small className="summary-note" style={{ display: 'block', margin: 0 }}>
-                  {quote.shipping.carrier}
-                  {quote.shipping.minDays !== null && quote.shipping.maxDays !== null
-                    ? ` · ${quote.shipping.minDays}–${quote.shipping.maxDays} ${fr ? 'j' : 'd'}`
-                    : ''}
+                  {shippingLabel}
                 </small>
               )}
             </span>
-            <span>{formatMinor((quote ?? pricing).display.shippingMinor, currency, locale)}</span>
+            <span>{formatMinor(shippingShownMinor, currency, locale)}</span>
           </div>
           <div className="summary-row">
             <span>{t('tax')}</span>
@@ -715,7 +790,7 @@ export default function CheckoutPage() {
           </div>
           <div className="summary-row total">
             <span>Total</span>
-            <strong>{formatMinor((quote ?? pricing).display.totalMinor, currency, locale)}</strong>
+            <strong>{formatMinor(totalShownMinor, currency, locale)}</strong>
           </div>
 
           {checkoutPaused && (

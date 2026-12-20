@@ -4,14 +4,17 @@ import { getPublishedCatalog, publicProduct } from '../../lib/commerce/store';
 import { createTranslator, isLocale, PRODUCT_TYPE_FAMILIES } from '../../lib/i18n';
 import { ProductCard } from '../../components/shop/product-card';
 import type { Metadata } from 'next';
+import { HOME_TITLE, SITE_DESCRIPTION, pageMetadata } from '../../lib/seo';
 
 export async function generateMetadata({ params }: { params: Promise<{ locale: string }> }): Promise<Metadata> {
-  const { locale } = await params;
-  const fr = locale === 'fr';
-  return {
-    title: fr ? 'Assavendo — Produits numériques, services web et articles expédiés' : 'Assavendo — Digital products, web services and shipped items',
-    alternates: { canonical: `/${locale}`, languages: { fr: '/fr', en: '/en' } },
-  };
+  const { locale: raw } = await params;
+  const locale = raw === 'en' ? 'en' : 'fr';
+  return pageMetadata({
+    locale,
+    path: `/${locale}`,
+    title: HOME_TITLE[locale],
+    description: SITE_DESCRIPTION[locale],
+  });
 }
 
 export const dynamic = 'force-dynamic';

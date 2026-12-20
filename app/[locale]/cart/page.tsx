@@ -15,6 +15,15 @@ import { ShippingChooser } from '../../../components/shop/shipping-chooser';
  * response or a pricing failure returns fewer fields). Reading them defensively
  * avoids a blank page on the exact spot that used to crash.
  */
+/** Currency exponent (2 for USD, 0 for JPY): the server converts with the same rule. */
+function exponentOf(code: string): number {
+  try {
+    return new Intl.NumberFormat('en', { style: 'currency', currency: code }).resolvedOptions().maximumFractionDigits ?? 2;
+  } catch {
+    return 2;
+  }
+}
+
 function physicalGroups(pricing: { shippingGroups?: Array<{ type: string }> } | null): Array<{ type: string }> {
   return Array.isArray(pricing?.shippingGroups) ? pricing.shippingGroups : [];
 }
@@ -37,16 +46,35 @@ export default function CartPage({ params }: { params: Promise<{ locale: string 
     return () => clearTimeout(id);
   }, [pricing, loaded]);
 
+  /* Every amount on this page is shown in the cart's currency: display.* already are, line and
+     carrier prices are converted once with the same rate the server used. */
   const currency = pricing?.currency || store.currency;
+  const toDisplay = (amountMinor: number, fromCurrency?: string | null) => {
+    const src = String(fromCurrency || pricing?.baseCurrency || currency).toUpperCase();
+    const dest = String(currency).toUpperCase();
+    const value = Number(amountMinor || 0);
+    if (src === dest) return Math.round(value);
+    const rate = pricing?.appliedRate || 1;
+    return Math.round(value * rate * 10 ** (exponentOf(dest) - exponentOf(src)));
+  };
+  const money = (amountMinor: number, fromCurrency?: string | null) => formatMinor(toDisplay(amountMinor, fromCurrency), currency, locale);
   const blocking = pricing?.issues.filter((i) => i.severity === 'error' && !i.lineKey) ?? [];
   const canCheckout = Boolean(pricing && pricing.lines.length > 0 && !pricing.issues.some((i) => i.severity === 'error'));
-  /* The buyer's carrier decides the shipping line: preview it here instead of the fallback rule. */
+  /* The buyer's carrier decides the shipping line: its own quote (in the supplier currency) is
+     converted once, here, into the currency the rest of the summary uses. */
   const choice = store.shippingChoice;
-  const choicePriceMinor = choice && typeof choice.priceMinor === 'number' && (!choice.currency || choice.currency.toUpperCase() === store.baseCurrency.toUpperCase())
-    ? store.convertFromBase(choice.priceMinor)
+  const chosenShippingMinor = choice && typeof choice.priceMinor === 'number' && choice.priceMinor >= 0
+    ? toDisplay(choice.priceMinor, choice.currency || pricing?.baseCurrency)
     : null;
-  const shippingPreviewMinor = choicePriceMinor !== null ? choicePriceMinor : pricing?.display.shippingMinor ?? 0;
-  const totalPreviewMinor = pricing ? pricing.display.totalMinor - pricing.display.shippingMinor + shippingPreviewMinor : 0;
+  const ruleShippingMinor = pricing?.display.shippingMinor ?? 0;
+  /* The window shown is the one of the service the buyer picked, not the cart's fallback rule. */
+  const deliveryWindow = (group: { minDays: number | null; maxDays: number | null }) => {
+    const min = choice?.minDays ?? group.minDays;
+    const max = choice?.maxDays ?? group.maxDays;
+    return min !== null && max !== null ? ` · ${t('deliveryEstimate')} ${min}–${max} ${t('days')}` : '';
+  };
+  const shippingPreviewMinor = chosenShippingMinor ?? ruleShippingMinor;
+  const totalPreviewMinor = pricing ? pricing.display.totalMinor - ruleShippingMinor + shippingPreviewMinor : 0;
 
   return (
     <div className="container">
@@ -78,7 +106,7 @@ export default function CartPage({ params }: { params: Promise<{ locale: string 
             {pricing.lines.map((line) => (
               <div key={line.key} className="cart-line">
                 <span className="cart-thumb">
-                  {line.image ? <img src={line.image} alt="" /> : <Package size={22} />}
+                  {line.image ? <img src={line.image} alt={line.title} width={72} height={72} loading="lazy" decoding="async" /> : <Package size={22} />}
                 </span>
                 <div className="cart-line-info">
                   <Link href={`/${locale}/product/${line.slug}`} className="cart-line-title">{line.title}</Link>
@@ -88,13 +116,13 @@ export default function CartPage({ params }: { params: Promise<{ locale: string 
                     {line.sku ? ` · ${line.sku}` : ''}
                   </span>
                   <span className="cart-line-meta">
-                    {formatMinor(line.effectiveUnitPriceMinor, line.currency, locale)}
+                    {money(line.effectiveUnitPriceMinor, line.currency)}
                     {line.type === 'digital_download' || line.type === 'digital_license' || line.type === 'digital_subscription'
                       ? ''
                       : ` / ${unitLabel(locale, line.unitLabel)}`}
                     {line.savedMinor > 0 && (
                       <span className="saving-pill" style={{ marginLeft: 8 }}>
-                        {t('tierSave')} {formatMinor(line.savedMinor, line.currency, locale)}
+                        {t('tierSave')} {money(line.savedMinor, line.currency)}
                       </span>
                     )}
                   </span>
@@ -130,8 +158,8 @@ export default function CartPage({ params }: { params: Promise<{ locale: string 
                   ))}
                 </div>
                 <div className="cart-line-price">
-                  <span className="muted" style={{ fontSize: '0.8rem' }}>{formatQuantity(line.quantity, locale)} × {formatMinor(line.effectiveUnitPriceMinor, line.currency, locale)}</span>
-                  <span className="line-total">{formatMinor(line.lineTotalMinor, line.currency, locale)}</span>
+                  <span className="muted" style={{ fontSize: '0.8rem' }}>{formatQuantity(line.quantity, locale)} × {money(line.effectiveUnitPriceMinor, line.currency)}</span>
+                  <span className="line-total">{money(line.lineTotalMinor, line.currency)}</span>
                 </div>
               </div>
             ))}
@@ -146,11 +174,11 @@ export default function CartPage({ params }: { params: Promise<{ locale: string 
                       {g.type === 'digital' ? t('groupDigital') : g.type === 'service' ? t('groupService') : `${t('groupPhysical')}${g.supplierName ? ` · ${g.supplierName}` : ''}`}
                     </span>
                     <span className="group-meta">
-                      {formatMinor(g.subtotalMinor, pricing.baseCurrency, locale)}
+                      {money(g.subtotalMinor, pricing.baseCurrency)}
                       {' · '}
                       {g.type === 'physical'
                         ? g.destinationCountry
-                          ? `${g.destinationCountry}${g.minDays !== null ? ` · ${t('deliveryEstimate')} ${g.minDays}–${g.maxDays} ${t('days')}` : ''} · ${g.freeShipping ? t('free') : formatMinor(g.shippingMinor, pricing.baseCurrency, locale)}`
+                          ? `${g.destinationCountry}${deliveryWindow(g)}`
                           : t('issue_shipping_country_required')
                         : g.type === 'digital' ? t('deliveryDigital') : t('deliveryService')}
                     </span>
@@ -216,22 +244,24 @@ export default function CartPage({ params }: { params: Promise<{ locale: string 
 
             <div className="summary-row">
               <span>{t('subtotal')}</span>
-              <strong>{formatMinor(pricing.display.subtotalMinor, currency, locale)}</strong>
+              <strong>{money(pricing.display.subtotalMinor, currency)}</strong>
             </div>
             {pricing.display.discountMinor > 0 && (
               <div className="summary-row discount">
                 <span>{t('discount')}</span>
-                <strong>−{formatMinor(pricing.display.discountMinor, currency, locale)}</strong>
+                <strong>−{money(pricing.display.discountMinor, currency)}</strong>
               </div>
             )}
             <div className="summary-row">
               <span>{t('shipping')}</span>
               <span>
-                {choicePriceMinor !== null
-                  ? <>{formatMinor(shippingPreviewMinor, currency, locale)}<span className="summary-note" style={{ display: 'block', margin: 0, fontSize: '0.72rem' }}>{choice?.carrier}</span></>
+                {chosenShippingMinor !== null
+                  ? <>{money(shippingPreviewMinor, currency)}<span className="summary-note" style={{ display: 'block', margin: 0, fontSize: '0.72rem' }}>{choice?.carrier}{choice?.minDays != null && choice?.maxDays != null ? ` · ${choice.minDays}–${choice.maxDays} ${t('days')}` : ''}</span></>
                   : physicalGroups(pricing).length > 0
-                    ? pricing.countryCode ? formatMinor(pricing.display.shippingMinor, currency, locale) : t('calculatedAtCheckout')
-                    : pricing.display.shippingMinor === 0 ? t('free') : formatMinor(pricing.display.shippingMinor, currency, locale)}
+                    ? pricing.countryCode
+                      ? <>{money(ruleShippingMinor, currency)}<span className="summary-note" style={{ display: 'block', margin: 0, fontSize: '0.72rem' }}>{locale === 'fr' ? 'estimation — choisissez un transporteur' : 'estimate — choose a carrier'}</span></>
+                      : t('calculatedAtCheckout')
+                    : ruleShippingMinor === 0 ? t('free') : money(ruleShippingMinor, currency)}
               </span>
             </div>
             <div className="summary-row">
@@ -240,7 +270,7 @@ export default function CartPage({ params }: { params: Promise<{ locale: string 
             </div>
             <div className="summary-row total">
               <span>{t('total')}</span>
-              <strong>{formatMinor(totalPreviewMinor, currency, locale)}</strong>
+              <strong>{money(totalPreviewMinor, currency)}</strong>
             </div>
 
             {blocking.length > 0 && (

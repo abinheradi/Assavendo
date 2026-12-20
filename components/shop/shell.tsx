@@ -257,7 +257,7 @@ export function SearchDialog() {
             filtered.map((p) => (
               <Link key={p.id} className="search-result" href={`/${locale}/product/${p.slug}`} onClick={() => store.setSearchOpen(false)}>
                 <span className="search-result-thumb">
-                  {p.image ? <img src={p.image} alt="" /> : <Package size={18} />}
+                  {p.image ? <img src={p.image} alt={p.title ?? ''} width={44} height={44} loading="lazy" decoding="async" /> : <Package size={18} />}
                 </span>
                 <span className="search-result-body">
                   <span className="search-result-title">{p.title}</span>
@@ -349,7 +349,7 @@ export function CartDrawer() {
               {pricing.lines.map((line) => (
                 <div key={line.key} style={{ padding: '12px 0', borderBottom: '1px solid var(--line)', display: 'flex', gap: 12 }}>
                   <span className="cart-thumb" style={{ width: 56, height: 56 }}>
-                    {line.image ? <img src={line.image} alt="" /> : <Package size={18} />}
+                    {line.image ? <img src={line.image} alt={line.title} width={44} height={44} loading="lazy" decoding="async" /> : <Package size={18} />}
                   </span>
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <Link href={`/${locale}/product/${line.slug}`} onClick={() => store.setCartOpen(false)} style={{ fontWeight: 600, fontSize: '0.9rem' }}>
@@ -388,7 +388,7 @@ export function CartDrawer() {
           <div className="drawer-foot">
             <div className="summary-row">
               <span>{t('subtotal')}</span>
-              <strong>{formatMinor(pricing.subtotalMinor, pricing.baseCurrency, locale)}</strong>
+              <strong>{formatMinor(pricing.display.subtotalMinor, pricing.currency, locale)}</strong>
             </div>
             {pricing.discountMinor > 0 && (
               <div className="summary-row discount">

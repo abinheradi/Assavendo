@@ -2,19 +2,21 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { ArrowLeft, CheckCircle2, Clock, ShieldCheck } from 'lucide-react';
 import { createTranslator, isLocale } from '../../../lib/i18n';
+import { pageMetadata } from '../../../lib/seo';
 import { getPublicSettings } from '../../../lib/commerce/store';
 import { ContactForm } from '../../../components/services/contact-form';
 
 export async function generateMetadata({ params }: { params: Promise<{ locale: string }> }): Promise<Metadata> {
-  const { locale } = await params;
-  const fr = locale === 'fr';
-  return {
-    title: fr ? 'Contact — décrivez votre problème, réponse sous 1 jour ouvré' : 'Contact — describe your issue, reply within 1 business day',
-    description: fr
+  const { locale: raw } = await params;
+  const locale = raw === 'en' ? 'en' : 'fr';
+  return pageMetadata({
+    locale,
+    path: `/${locale}/contact`,
+    title: locale === 'fr' ? 'Contact — réponse sous 1 jour ouvré' : 'Contact — reply within 1 business day',
+    description: locale === 'fr'
       ? 'Un problème sur votre site, vos e-mails ou votre boutique ? Écrivez-nous : diagnostic gratuit, réponse sous 1 jour ouvré, périmètre et délai annoncés à l’avance.'
       : 'An issue with your site, your email or your shop? Write to us: free diagnosis, reply within 1 business day, scope and lead time announced upfront.',
-    alternates: { canonical: `/${locale}/contact`, languages: { fr: '/fr/contact', en: '/en/contact' } },
-  };
+  });
 }
 
 export const dynamic = 'force-dynamic';
