@@ -1098,7 +1098,7 @@ export default function AdminConsole() {
         <main className="adm-login-shell">
           <section className="adm-login-art">
             <div>
-              <a className="adm-wordmark" href="/">assa<span>vendo</span>®</a>
+              <a className="adm-wordmark" href="/"><img src="/brand/logo-128.png" alt="" width={28} height={28} />assa<span>vendo</span>®</a>
               <h2>{lang === 'fr' ? 'Gérez la boutique depuis un espace calme et complet.' : 'Run the store from one calm, complete workspace.'}</h2>
               <p>{lang === 'fr' ? 'Catalogue, commandes, transmissions fournisseurs, promotions et règles commerciales — bilingue, auditable et conçu pour votre fonctionnement réel.' : 'Catalogue, orders, supplier hand-offs, promotions and business rules — bilingual, auditable and built for the way you actually operate.'}</p>
               <ul className="adm-login-points">
@@ -1111,7 +1111,7 @@ export default function AdminConsole() {
           </section>
           <section className="adm-login-card-wrap">
             <div className="adm-login-card">
-              <a className="adm-wordmark" href="/">assa<span>vendo</span>®</a>
+              <a className="adm-wordmark" href="/"><img src="/brand/logo-128.png" alt="" width={28} height={28} />assa<span>vendo</span>®</a>
               {accessDenied ? (
                 <>
                   <div className="adm-login-lock"><ShieldAlert size={22} /></div>
@@ -1207,7 +1207,7 @@ export default function AdminConsole() {
           {drawerOpen && <div className="adm-sidebar-backdrop" onClick={() => setDrawerOpen(false)} aria-hidden="true" />}
           <aside className={`adm-sidebar${drawerOpen ? ' open' : ''}`} id="adm-sidebar" aria-label={lang === 'fr' ? 'Navigation d’administration' : 'Administration navigation'}>
             <div className="adm-side-head">
-              <a className="adm-wordmark" href="/">assa<span>vendo</span>®</a>
+              <a className="adm-wordmark" href="/"><img src="/brand/logo-128.png" alt="" width={28} height={28} />assa<span>vendo</span>®</a>
               <button type="button" className="adm-side-close" onClick={() => setDrawerOpen(false)} aria-label={lang === 'fr' ? 'Fermer la navigation' : 'Close navigation'}>
                 <X size={20} />
               </button>

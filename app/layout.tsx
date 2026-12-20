@@ -73,6 +73,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                 name: SITE_NAME,
                 url: SITE_URL,
                 description: SITE_DESCRIPTION.fr,
+                logo: `${SITE_URL}/brand/logo.png`,
               },
               {
                 '@type': 'WebSite',

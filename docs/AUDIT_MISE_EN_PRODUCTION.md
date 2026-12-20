@@ -130,7 +130,7 @@ européenne.
 | **E-mails** | 1 seul envoi réussi, 2 « skipped » historiques : refaire un test complet (confirmation, expédition, remboursement) après configuration Resend | 1 h |
 | **Fuite de marge** | la description publiée cite le prix fournisseur (« 11,11 € l'unité à partir de 40 unités ») dans une boutique en USD : à retirer du prompt de génération | 1 h |
 | **Session compte client** | le middleware ne rafraîchit la session que sur `/admin`, pas sur `/account` → déconnexions inattendues | 30 min |
-| **Mentions légales** | le document indique `assavendo.shop` alors que le site est `assavendo.store` ; numéro de TVA vide | 15 min |
+| ~~Mentions légales~~ | **Corrigé** : site et e-mail de contact par défaut passés sur `assavendo.store` (le `.shop` n'existait pas) ; la TVA reste masquée tant qu'aucun numéro n'est saisi dans **Réglages → Boutique** | — |
 | **Schéma SQL** | `supabase/schema.sql` ne reflète plus la prod (colonnes produit/fournisseur ajoutées depuis) → un nouvel environnement serait incomplet | 1 h |
 | **Synchro fournisseur** | cron **quotidien** (limite Hobby) et fournisseur unique **sans flux** : l'automatisation est prête mais inutilisée | 30 min |
 | **Contact en attente** | 1 demande client non traitée dans la console | 10 min |
@@ -183,7 +183,7 @@ européenne.
 - [ ] E-mails transactionnels vérifiés (confirmation, expédition, remboursement)
 - [ ] `robots.txt` + `sitemap.xml` en ligne, fiche produit indexable (JSON-LD présent)
 - [ ] Pages d'erreur et 404 de marque
-- [ ] Mentions légales corrigées (`assavendo.store`, TVA, adresse complète)
+- [x] Mentions légales corrigées (`assavendo.store`, e-mail de contact ; TVA à saisir quand elle sera attribuée)
 - [ ] Surveillance active (Sentry) et alerte en cas d'échec de paiement
 - [ ] Sauvegarde/restauration Supabase vérifiée
 
@@ -215,6 +215,29 @@ européenne.
   `ingestPendingProductImages()` — les fiches dont la photo pointe encore sur un CDN
   fournisseur sont rapatriées automatiquement, quelques-unes par jour, dans la limite du temps
   d'exécution. Le bouton admin reste là pour un rapatriement immédiat.
+
+- **Identité visuelle** : le logo fourni (badge doré) remplace le wordmark texte dans l'en-tête,
+  le tiroir mobile, le pied de page et la console admin ; il sert aussi de favicon (`app/icon.png`,
+  `app/apple-icon.png`, `app/favicon.ico`), d'icône d'application (`app/manifest.ts`), de logo
+  `Organization` dans le JSON-LD et de visuel de la carte Open Graph (`/og`).
+- **Mentions légales** : le domaine affiché (`assavendo.shop`) et l'e-mail de contact par défaut
+  (`contact@assavendo.shop`) ne correspondaient pas au site ; les deux pointent désormais sur
+  `assavendo.store`. Les pages contact et services reprennent cette adresse quand le réglage est
+  vide, au lieu de n'afficher aucun e-mail.
+- **Indexation** : `X-Robots-Tag: noindex, nofollow` ajouté sur panier, paiement, compte et suivi
+  de commande (`next.config.ts`) — `robots.txt` ne suffit pas quand un lien est partagé.
+- **Hôte canonique** : `www.assavendo.store` répondait sans redirection, en double du domaine
+  principal. Le middleware renvoie maintenant un **308** vers l'hôte de `APP_URL`
+  (`assavendo.store`), en conservant chemin et paramètres.
+- **Titres manquants** : `/track` et `/account` héritaient du titre de l'accueil (et `/en/track`
+  affichait le titre français). Chacune a son `layout.tsx` de métadonnées ; `/account` est
+  explicitement `noindex`.
+- **Langue par défaut** : une requête sans `Accept-Language` (robot, curl, premier lien partagé)
+  partait sur `/en` ; elle part désormais sur `/fr`, la langue principale de la boutique.
+- **Session client** : le middleware rafraîchit la session Supabase sur `/fr/account` et
+  `/en/account`, plus seulement sur `/admin`.
+- **Dépendances** : `node-html-parser` 7 → 9 (chaîne `css-select`/`css-what`) ; `npm audit` ne
+  remonte plus aucune vulnérabilité, en production comme en développement.
 
 ### Vérifications faites sur le build de production
 

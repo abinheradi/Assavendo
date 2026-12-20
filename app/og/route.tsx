@@ -1,4 +1,11 @@
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
 import { ImageResponse } from 'next/og';
+
+/** The badge is embedded once at build time: the image route makes no request of its own. */
+const logoPromise = readFile(path.join(process.cwd(), 'public', 'brand', 'logo-192.png')).then(
+  (buffer) => `data:image/png;base64,${buffer.toString('base64')}`,
+);
 
 /**
  * Share card for every page (Open Graph / Twitter). Rendered once and cached: a stable URL is
@@ -9,7 +16,8 @@ export const dynamic = 'force-static';
 export const revalidate = false;
 const size = { width: 1200, height: 630 };
 
-export function GET() {
+export async function GET() {
+  const logo = await logoPromise;
   return new ImageResponse(
     (
       <div
@@ -26,21 +34,8 @@ export function GET() {
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 18 }}>
-          <div
-            style={{
-              width: 60,
-              height: 60,
-              borderRadius: 16,
-              background: '#d9744a',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              fontSize: 34,
-              fontWeight: 700,
-            }}
-          >
-            A
-          </div>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={logo} alt="" width={72} height={72} style={{ borderRadius: 36 }} />
           <div style={{ fontSize: 34, fontWeight: 600, letterSpacing: -0.5 }}>assavendo</div>
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>

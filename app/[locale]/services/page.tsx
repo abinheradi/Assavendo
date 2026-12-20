@@ -8,6 +8,7 @@ import { ServicesExplorer } from '../../../components/services/services-explorer
 import { FeaturedProbe } from '../../../components/services/featured-probe';
 import { getPublicSettings } from '../../../lib/commerce/store';
 import { pageMetadata } from '../../../lib/seo';
+import { LEGAL_DEFAULTS } from '../../../lib/legal/meta';
 
 export async function generateMetadata({ params }: { params: Promise<{ locale: string }> }): Promise<Metadata> {
   const { locale: raw } = await params;
@@ -39,7 +40,7 @@ export default async function ServicesPage({
   const index = problemIndex(locale);
   const focusSlug = typeof sp.focus === 'string' ? sp.focus : undefined;
   const settings = await getPublicSettings().catch(() => null);
-  const contactEmail = settings?.contact_email || undefined;
+  const contactEmail = settings?.contact_email || LEGAL_DEFAULTS.contactEmail;
 
   return (
     <>

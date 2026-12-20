@@ -1,6 +1,15 @@
 import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
 
+/** Canonical origin from `APP_URL` (production: `https://assavendo.store`); null when malformed. */
+function canonicalOrigin(): URL | null {
+  try {
+    return new URL(process.env.APP_URL || 'https://assavendo.store');
+  } catch {
+    return null;
+  }
+}
+
 const PUBLIC_FILE = /\.(?:png|jpg|jpeg|gif|svg|ico|webp|avif|css|js|map|txt|xml|woff2?|webmanifest)$/i;
 
 /**
@@ -12,11 +21,22 @@ function preferredLocale(request: NextRequest): 'fr' | 'en' {
   if (cookie === 'fr' || cookie === 'en') return cookie;
   const header = request.headers.get('accept-language') || '';
   const first = header.split(',')[0]?.toLowerCase() || '';
-  return first.startsWith('fr') ? 'fr' : 'en';
+  // A crawler or a bare request sends no preference: French is the shop's first language.
+  if (!first) return 'fr';
+  return first.startsWith('en') ? 'en' : 'fr';
 }
 
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
+
+  // One host, one canonical: both `assavendo.store` and `www.assavendo.store` answer today,
+  // which splits links and search signals. `APP_URL` decides which one wins.
+  const canonical = canonicalOrigin();
+  const host = request.headers.get('host')?.toLowerCase() || '';
+  if (canonical && host === `www.${canonical.host.toLowerCase()}`) {
+    const target = new URL(`${request.nextUrl.pathname}${request.nextUrl.search}`, canonical.origin);
+    return NextResponse.redirect(target, 308);
+  }
 
   // Public API, admin console and static assets are served without a locale prefix.
   /* `/og` is the share image (a root route handler): a locale prefix would 404 it. */
@@ -42,9 +62,10 @@ export async function middleware(request: NextRequest) {
     return NextResponse.next({ request });
   }
 
-  // Session refresh for Supabase auth on account and admin routes.
+  // Session refresh for Supabase auth on account and admin routes. `/account` needs it too:
+  // without the server-side refresh the cookie expires mid-visit and the customer is logged out.
   let response = NextResponse.next({ request });
-  const needsAuthRefresh = pathname.startsWith('/admin');
+  const needsAuthRefresh = pathname.startsWith('/admin') || /^\/(?:fr|en)\/account(?:\/|$)/.test(pathname);
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   if (!needsAuthRefresh || !url || !key) return response;

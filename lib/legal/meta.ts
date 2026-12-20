@@ -14,15 +14,15 @@ export const LEGAL_UPDATED_AT = '2026-12-16';
 /** Version identifier stored with each order's consent record (app/api/checkout/route.ts). */
 export const LEGAL_VERSION = `legal-${LEGAL_UPDATED_AT}`;
 
-/** Public, canonical storefront URL shown in the legal documents. */
-export const OFFICIAL_SITE = 'https://assavendo.shop';
+/** Public, canonical storefront URL shown in the legal documents (matches APP_URL in production). */
+export const OFFICIAL_SITE = 'https://assavendo.store';
 
 /** Verified store operator details (Companies House 17155782), used if the back office fields are empty. */
 export const LEGAL_DEFAULTS = {
   legalName: 'AL-HADDAD FOR TRADING AND CONTRACTING LIMITED',
   companyNumber: '17155782',
   registeredAddress: 'Unit 7 Initial Business Centre, Wilson Business Park, Manchester, England, M40 8WN',
-  contactEmail: 'contact@assavendo.shop',
+  contactEmail: 'contact@assavendo.store',
   registry: 'Companies House',
   country: 'GB',
 };

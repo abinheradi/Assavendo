@@ -5,6 +5,7 @@ import { createTranslator, isLocale } from '../../../lib/i18n';
 import { pageMetadata } from '../../../lib/seo';
 import { getPublicSettings } from '../../../lib/commerce/store';
 import { ContactForm } from '../../../components/services/contact-form';
+import { LEGAL_DEFAULTS } from '../../../lib/legal/meta';
 
 export async function generateMetadata({ params }: { params: Promise<{ locale: string }> }): Promise<Metadata> {
   const { locale: raw } = await params;
@@ -33,7 +34,8 @@ export default async function ContactPage({
   const sp = await searchParams;
   const t = createTranslator(locale);
   const settings = await getPublicSettings();
-  const contactEmail = settings.contact_email || '';
+  // Fall back to the published operator address: an empty setting must not leave the page without a contact.
+  const contactEmail = settings.contact_email || LEGAL_DEFAULTS.contactEmail;
   const problemTitle = typeof sp.problem === 'string' ? sp.problem.slice(0, 200) : undefined;
   const testTool = typeof sp.tool === 'string' ? sp.tool.slice(0, 40) : undefined;
   const testTarget = typeof sp.target === 'string' ? sp.target.slice(0, 300) : undefined;
