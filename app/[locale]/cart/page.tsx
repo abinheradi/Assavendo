@@ -290,9 +290,11 @@ export default function CartPage({ params }: { params: Promise<{ locale: string 
               {t('checkout')} <ArrowRight size={17} />
             </Link>
             <p className="summary-note">
-              {pricing.fxAvailable
-                ? `${t('pricesConverted')}: ${pricing.baseCurrency} → ${currency} (${pricing.appliedRate.toFixed(4)})${pricing.fxRateAt ? ` · ${pricing.fxRateAt}` : ''}`
-                : issueMessage(locale, 'fx_unavailable')}
+              {!pricing.fxAvailable
+                ? issueMessage(locale, 'fx_unavailable')
+                : pricing.baseCurrency.toUpperCase() === currency.toUpperCase()
+                  ? (locale === 'fr' ? `Tous les montants sont en ${currency}.` : `All amounts are in ${currency}.`)
+                  : `${t('pricesConverted')}: ${pricing.baseCurrency} → ${currency} (${pricing.appliedRate.toFixed(4)})${pricing.fxRateAt ? ` · ${pricing.fxRateAt}` : ''}`}
             </p>
             <Link href={`/${locale}/shop`} className="btn btn-ghost btn-block">{t('continueShopping')}</Link>
           </aside>
