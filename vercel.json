@@ -7,6 +7,10 @@
     {
       "path": "/api/cron/suppliers",
       "schedule": "0 5 * * *"
+    },
+    {
+      "path": "/api/cron/domains",
+      "schedule": "30 3 * * *"
     }
   ]
 }
