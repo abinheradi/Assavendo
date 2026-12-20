@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 
 /** Canonical host: the storefront, unless a deployment overrides it. */
-export const SITE_URL = (process.env.APP_URL || 'https://assavendo.store').replace(/\/+$/, '');
+export const SITE_URL = (process.env.APP_URL || 'https://www.assavendo.store').replace(/\/+$/, '');
 export const SITE_NAME = 'Assavendo';
 
 export const SITE_DESCRIPTION = {

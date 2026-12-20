@@ -5,7 +5,7 @@ import type { MetadataRoute } from 'next';
  * the checkout stay out of the index — they are private or meaningless in a search result.
  */
 export default function robots(): MetadataRoute.Robots {
-  const base = (process.env.APP_URL || 'https://assavendo.store').replace(/\/$/, '');
+  const base = (process.env.APP_URL || 'https://www.assavendo.store').replace(/\/$/, '');
   return {
     rules: [
       {
