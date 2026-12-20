@@ -2,6 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { checkDomainAvailability, dnaGatewayConfigured, isDomainName } from '../../../../lib/domains/dna';
 
 export const dynamic = 'force-dynamic';
+/* Le réveil de l'instance gratuite Render peut prendre une minute : on laisse à la fonction
+   le temps d'attendre au lieu de rendre une erreur que l'utilisateur lirait comme un bug. */
+export const maxDuration = 60;
 
 /* Chaque vérification coûte un point de quota chez le revendeur : on la garde manuelle côté
    interface, on met les réponses en cache 10 minutes et on limite les appels par adresse. */

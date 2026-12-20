@@ -57,7 +57,7 @@ DNA_RESELLER_ID=12345 DNA_API_KEY=la_cle node scripts/dna-check.mjs --balance
 
 Le script est en lecture seule : il ne réserve, n'inscrit et ne paie rien.
 
-## 4. La passerelle Render
+## 4. La passerelle Render (plan gratuit)
 
 ### Pourquoi une passerelle
 
@@ -68,66 +68,97 @@ blanche DNA accepte justement les plages (`/16` maximum, 10 entrées).
 | Solution | Coût | Verdict |
 | --- | --- | --- |
 | Vercel → DNA directement | 0 € | Impossible : pas d'IP fixe. |
-| Render, plages de sortie partagées, whitelistées côté DNA | ~7 $/mois (instance Starter) | **Retenu.** |
-| Render, IP dédiées | 100 $/mois par jeu de 3 IP (plan Pro) | Disproportionné pour un point d'entrée qui ne fait que lire. |
+| **Render gratuit, plages de sortie whitelistées** | **0 €** | **Retenu.** Le service s'endort, voir plus bas. |
+| Render Starter | ~7 $/mois | Supprime l'attente au réveil, pas nécessaire aujourd'hui. |
+| Render IP dédiées | 100 $/mois par jeu de 3 IP | Hors sujet. |
 
 Contrepartie assumée : les plages Render sont partagées avec d'autres clients Render. Si la clé DNA
-fuitait, elle resterait inutilisable en dehors de ces plages — c'est justement le rôle de la liste
-blanche — mais elle serait utilisable depuis n'importe quel service Render de la même région. D'où
-la règle : clé uniquement dans les variables d'environnement Render, jamais dans le site.
+fuitait, elle resterait inutilisable en dehors de ces plages — c'est le rôle de la liste blanche —
+mais elle serait utilisable depuis n'importe quel service Render de la même région. D'où la règle :
+clé uniquement dans les variables Render, jamais dans le site.
 
-### Déployer
+### Ce que le plan gratuit implique
 
-Le code est déjà dans le dépôt : `services/dna-gateway/` (Node, sans dépendance) et `render.yaml`.
+| Point | Gratuit | Conséquence |
+| --- | --- | --- |
+| Ressources | 0,1 CPU / 512 Mo | Largement suffisant : la passerelle ne fait que relayer du JSON. |
+| Endormissement | Après **15 minutes** sans trafic | La première vérification attend le réveil. |
+| Réveil | **~1 minute** | Le site affiche « le service se réveille » au bout de 4 secondes, et laisse jusqu'à 50 s à l'appel. |
+| Heures | **750 h/mois** pour tout l'espace de travail | Un service maintenu éveillé 24/7 en consomme ~744 : ça tient, mais un seul. |
+| Bande passante | 5 Go/mois | Des réponses de quelques centaines d'octets : sans objet. |
 
-1. **Render** → *New* → **Blueprint** → choisir le dépôt `abinheradi/Assavendo`. Render lit
-   `render.yaml`, crée le service `dna-gateway` (région Francfort, instance Starter, santé `/health`).
-2. Renseigner les deux variables demandées, avec ce que l'e-mail DNA contient :
-   `DNA_RESELLER_ID` et `DNA_API_KEY`.
-3. `GATEWAY_TOKEN` est généré par Render : **copiez sa valeur** (Environment → GATEWAY_TOKEN), elle
-   servira au site.
-4. Attendre l'état *Live*, puis vérifier :
+Rien à payer, donc. Deux façons de vivre avec l'endormissement :
 
-   ```bash
-   curl https://dna-gateway-xxxx.onrender.com/health
-   # {"ok":true,"dnaConfigured":true,"tokenConfigured":true,...,"register":false}
+1. **Ne rien faire** : la vérification reste possible, elle est juste lente la première fois après
+   un quart d'heure de calme. Acceptable pour un bouton facultatif.
+2. **Maintenir le service éveillé** (recommandé) : un surveillant gratuit (cron-job.org,
+   UptimeRobot, Better Stack) appelle `https://votre-service.onrender.com/health` toutes les
+   10 minutes. Le service ne s'endort plus, la vérification répond en une seconde. `/health`
+   n'expose aucune donnée sensible, c'est sans risque.
 
-   curl -X POST https://dna-gateway-xxxx.onrender.com/v1/domains/search \
-     -H "Authorization: Bearer $GATEWAY_TOKEN" \
-     -H 'Content-Type: application/json' \
-     -d '{"domainName":"monprojet.com"}'
-   ```
+### Vérifier les réglages du service
 
-   Sans `Blueprint`, la même chose à la main : *New* → *Web Service* → dépôt →
-   **Root Directory** `services/dna-gateway`, **Build** `npm install --omit=dev`,
-   **Start** `node server.mjs`, **Health Check Path** `/health`, instance **Starter**.
+Sur Render, ouvrir le service créé, puis **Settings** :
+
+| Réglage | Valeur attendue |
+| --- | --- |
+| **Root Directory** | `services/dna-gateway` |
+| **Build Command** | `npm install --omit=dev` (aucune dépendance : instantané) |
+| **Start Command** | `node server.mjs` |
+| **Health Check Path** | `/health` |
+| **Instance Type** | `Free` |
+| **Region** | Francfort (ou la plus proche) |
+
+Si le journal de déploiement parle de Next.js, le *Root Directory* est resté à la racine du dépôt :
+c'est le seul réglage qui casse tout. Corriger, puis **Manual Deploy → Deploy latest commit**.
+
+> Le `render.yaml` du dépôt décrit désormais la même chose (`plan: free`) : il sert si vous recréez
+> le service un jour via *New › Blueprint*.
+
+### Variables d'environnement
+
+**Environment** sur Render, trois variables :
+
+| Variable | Valeur |
+| --- | --- |
+| `DNA_RESELLER_ID` | Reseller ID numérique, reçu par e-mail depuis le panneau DNA |
+| `DNA_API_KEY` | la clé API du même e-mail (celle de production) |
+| `GATEWAY_TOKEN` | un secret long que **vous** inventez : bouton **Generate** dans Render, puis copiez la valeur |
+
+`DNA_API_BASE` est facultatif (vide = production). Enregistrer : Render redéploie automatiquement.
 
 ### Autoriser l'adresse de Render chez DNA
 
-1. Dans Render : ouvrir le service → **Connect** → onglet **Outbound** → la liste des plages CIDR.
-2. Dans le panneau DNA : `Developer › API & Access` → **Add secure IP** → saisir chaque plage
-   (exemple `216.24.57.0/24`), une entrée par plage, avec le code 2FA. 10 entrées maximum.
-3. Vérifier depuis la passerelle, pas depuis votre machine :
+1. Render : ouvrir le service → **Connect** → onglet **Outbound** → la liste des plages CIDR.
+2. Panneau DNA : `Developer › API & Access` → **Add secure IP** → une entrée par plage
+   (par exemple `216.24.57.0/24`), avec le code 2FA. 10 entrées maximum.
+3. Tester depuis la passerelle, pas depuis votre machine :
 
    ```bash
-   curl -X POST https://dna-gateway-xxxx.onrender.com/v1/domains/search \
-     -H "Authorization: Bearer $GATEWAY_TOKEN" -H 'Content-Type: application/json' \
+   curl https://votre-service.onrender.com/health
+   # {"ok":true,"dnaConfigured":true,"tokenConfigured":true,"register":false}
+
+   curl -X POST https://votre-service.onrender.com/v1/domains/search \
+     -H "Authorization: Bearer $GATEWAY_TOKEN" \
+     -H 'Content-Type: application/json' \
      -d '{"domainName":"monprojet.com"}'
+   # {"domainName":"monprojet.com","status":"AVAILABLE",...}
    ```
 
-   Si DNA refuse encore, la réponse contient `clientIp` : c'est l'adresse exacte à ajouter.
+   Si DNA refuse l'adresse, la réponse contient `clientIp` : c'est l'adresse exacte à ajouter.
 
-### Brancher le site
+### Brancher le site (Vercel)
 
-Dans Vercel (Settings → Environment Variables), puis redéployer :
+Les deux valeurs suivantes, puis **redéployer** (les variables ne sont lues qu'au démarrage) :
 
 ```bash
-DNA_GATEWAY_URL=https://dna-gateway-xxxx.onrender.com
-DNA_GATEWAY_TOKEN=le_jeton_genere_par_render
+DNA_GATEWAY_URL=https://votre-service.onrender.com
+DNA_GATEWAY_TOKEN=le_GATEWAY_TOKEN_copied_depuis_Render
 ```
 
 Sans préfixe `NEXT_PUBLIC_` : rien de tout cela ne doit atteindre le navigateur. Le bouton
-« Vérifier la disponibilité » de la fiche produit s'affiche dès que ces deux valeurs existent.
+« Vérifier la disponibilité » s'affiche sur la fiche produit dès que ces deux valeurs existent ;
+sans elles, il disparaît et le reste de la boutique fonctionne normalement.
 
 ### Ce que la passerelle fait et ne fait pas
 
@@ -142,11 +173,6 @@ Sans préfixe `NEXT_PUBLIC_` : rien de tout cela ne doit atteindre le navigateur
 Chaque vérification coûte 1 point de quota DNA. La passerelle sérialise les appels (DNA limite à
 2 par seconde), le site met les réponses en cache 10 minutes et limite à 12 vérifications par
 minute et par visiteur.
-
-### Le cas de l'instance gratuite
-
-Une instance Render gratuite s'endort : la première vérification attendrait 30 à 60 secondes, ce qui
-donne l'impression que le bouton est cassé. Prendre l'instance Starter (toujours allumée).
 
 ## 4 bis. Confirmer l'e-mail du registrant
 

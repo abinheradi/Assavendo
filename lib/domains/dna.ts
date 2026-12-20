@@ -45,7 +45,10 @@ export async function checkDomainAvailability(domain: string): Promise<DomainChe
       headers: { Authorization: `Bearer ${config.token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ domainName: value }),
       cache: 'no-store',
-      signal: AbortSignal.timeout(10_000),
+      /* Sur l'instance Render gratuite, le service s'endort après 15 minutes sans trafic et
+         met jusqu'à une minute à se réveiller : un délai court transformerait ce réveil en
+         panne. La route qui l'appelle est elle aussi autorisée à durer (maxDuration). */
+      signal: AbortSignal.timeout(50_000),
     });
     const payload = (await response.json().catch(() => ({}))) as Record<string, unknown>;
     if (!response.ok) {

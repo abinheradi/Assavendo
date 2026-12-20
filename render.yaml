@@ -1,11 +1,16 @@
 services:
   # Passerelle vers l'API DomainNameAPI. Déploiement : Render › New › Blueprint, ce fichier
   # est lu automatiquement. Détails dans docs/FOURNISSEUR_DOMAINNAMEAPI.md.
+  #
+  # plan: free = instance gratuite (0,1 CPU / 512 Mo). Elle s'endort après 15 minutes sans
+  # trafic : la première vérification attend jusqu'à une minute. Un ping toutes les 10 minutes
+  # la maintient éveillée, dans les 750 heures gratuites mensuelles. Passer à `starter`
+  # (~7 $/mois) supprime l'attente si le site reçoit du trafic en continu.
   - type: web
     name: dna-gateway
     runtime: node
     rootDir: services/dna-gateway
-    plan: starter
+    plan: free
     region: frankfurt
     buildCommand: npm install --omit=dev
     startCommand: node server.mjs

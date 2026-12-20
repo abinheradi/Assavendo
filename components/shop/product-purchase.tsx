@@ -84,6 +84,9 @@ export function ProductPurchase({ product, locale }: { product: CatalogCard; loc
   /* Vérification de disponibilité : bouton explicite, jamais à la frappe — chaque appel
      consomme du quota chez le revendeur. Masqué si la passerelle n'est pas configurée. */
   const [checking, setChecking] = useState(false);
+  /* L'instance gratuite Render peut mettre une minute à se réveiller : au bout de 4 secondes on
+     le dit, plutôt que de laisser un bouton qui tourne sans explication. */
+  const [checkSlow, setCheckSlow] = useState(false);
   const [checkHidden, setCheckHidden] = useState(false);
   const [availability, setAvailability] = useState<{ status: string; premium: boolean; needsDocuments: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -158,7 +161,9 @@ export function ProductPurchase({ product, locale }: { product: CatalogCard; loc
     const value = customerInput.trim();
     if (!value || checking) return;
     setChecking(true);
+    setCheckSlow(false);
     setAvailability(null);
+    const slowTimer = setTimeout(() => setCheckSlow(true), 4000);
     try {
       const response = await fetch('/api/domains/check', {
         method: 'POST',
@@ -178,7 +183,9 @@ export function ProductPurchase({ product, locale }: { product: CatalogCard; loc
     } catch {
       setAvailability({ status: 'unknown', premium: false, needsDocuments: false });
     } finally {
+      clearTimeout(slowTimer);
       setChecking(false);
+      setCheckSlow(false);
     }
   };
 
@@ -459,6 +466,11 @@ export function ProductPurchase({ product, locale }: { product: CatalogCard; loc
                 {checking ? <Loader2 size={13} className="spin" aria-hidden="true" /> : <Search size={13} aria-hidden="true" />}
                 {t('checkAvailability')}
               </button>
+              {checking && checkSlow && (
+                <span style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+                  {t('domainCheckWaking')}
+                </span>
+              )}
               {availability && (
                 <span
                   role="status"
