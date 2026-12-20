@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import Stripe from 'stripe';
 import { attachCartCookie, tokenFromRequest } from '../../../lib/commerce/cookies';
 import { buildDnaContacts } from '../../../lib/domains/contacts';
+import { checkDomainAvailability } from '../../../lib/domains/dna';
 import { createPublicClient } from '../../../lib/supabase/admin';
 import {
   attachStripeSession,
@@ -213,6 +214,40 @@ async function handleCheckout(request: NextRequest) {
       );
     }
     registrant = candidate as unknown as Record<string, string>;
+
+    /* Dernière vérification avant l'encaissement : un nom déjà pris, invalide ou premium ne
+       doit pas être payé au tarif de son extension. On ne bloque pas si le registre ne
+       répond pas (`unknown`) : la passerelle gratuite dort parfois, et l'inscription reste
+       confirmée par un humain avant tout débit. */
+    const names = payload.lines.map((line) => line.customerInput).filter((value): value is string => Boolean(value));
+    for (const name of names) {
+      const check = await checkDomainAvailability(name);
+      if (!check) break;
+      if (check.status === 'taken' || check.status === 'invalid' || check.status === 'unsupported') {
+        return fail(
+          {
+            error: locale === 'fr'
+              ? `Le domaine ${name} n’est plus disponible. Retirez-le du panier et choisissez un autre nom.`
+              : `${name} is no longer available. Remove it from the cart and pick another name.`,
+            code: 'domain_unavailable',
+            domain: name,
+          },
+          409,
+        );
+      }
+      if (check.status === 'available' && check.premium) {
+        return fail(
+          {
+            error: locale === 'fr'
+              ? `${name} est un nom premium : le registre le facture bien au-delà du prix de l’extension. Il ne peut pas être payé à ce tarif — écrivez-nous pour un devis.`
+              : `${name} is a premium name: the registry charges far more than the extension price. It cannot be sold at this price — contact us for a quote.`,
+            code: 'domain_premium',
+            domain: name,
+          },
+          409,
+        );
+      }
+    }
   }
 
   // Create the order in pending state; stock reservations happen atomically here.
