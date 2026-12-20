@@ -147,6 +147,7 @@ export async function syncDomainPrices(force = false): Promise<SyncResult> {
         priced_at: pricedAt,
         priced_currency: currency,
         price_source: 'domainnameapi',
+        is_require_document: cost.isRequireDocument === true,
       };
       const unchanged =
         variant.active !== false
