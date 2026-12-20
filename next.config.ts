@@ -31,10 +31,26 @@ const securityHeaders = [
   { key: 'Strict-Transport-Security', value: 'max-age=63072000; includeSubDomains; preload' },
 ];
 
+/**
+ * Public pages are the same document for every visitor (no cookie, no header), so the CDN may
+ * keep them: 60 s matches the data cache, and `stale-while-revalidate` serves the previous copy
+ * while the new one is built. Personal pages (cart, checkout, account, orders) keep Next's
+ * `private, no-store`.
+ */
+const pageCache = [{ key: 'Cache-Control', value: 'public, s-maxage=60, stale-while-revalidate=300' }];
+const cachedPages = [
+  '/:locale(fr|en)',
+  '/:locale(fr|en)/shop',
+  '/:locale(fr|en)/product/:slug',
+];
+
 const nextConfig: NextConfig = {
   poweredByHeader: false,
   async headers() {
-    return [{ source: '/:path*', headers: securityHeaders }];
+    return [
+      ...cachedPages.map((source) => ({ source, headers: pageCache })),
+      { source: '/:path*', headers: securityHeaders },
+    ];
   },
 };
 
