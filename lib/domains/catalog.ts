@@ -56,7 +56,7 @@ export interface DomainOffer {
 
 export interface SyncResult {
   ok: boolean;
-  reason?: 'not_configured' | 'product_missing' | 'gateway_unavailable';
+  reason?: 'not_configured' | 'product_missing' | 'gateway_unavailable' | 'write_failed';
   /** Raison précise de l'échec : code renvoyé par la passerelle, statut HTTP, suspension. */
   detail?: string;
   status?: number;
@@ -72,6 +72,10 @@ export interface SyncResult {
   excludedNoPrice?: number;
   excludedNoYear?: number;
   excludedUnsupported?: number;
+  /** Variantes réellement vendables en base après écriture. */
+  activeVariants?: number | null;
+  /** Écritures refusées par la base, une entrée par paquet : lisible dans l'écran admin. */
+  writeErrors?: string[];
 }
 
 function tldOfName(name: string | null | undefined, attributes: Record<string, unknown> | null): string {
@@ -275,6 +279,10 @@ export async function syncDomainPrices(force = false): Promise<SyncResult> {
       { rows: updates, existing: true },
       { rows: inserts, existing: false },
     ];
+    /* Un paquet en échec ne doit pas emporter les autres : on note l'erreur, on continue, et
+       on écrit quand même les compteurs. Un seul lot fautif laissait auparavant la page sur un
+       catalogue périmé, sans autre trace qu'un 500. */
+    const writeErrors: string[] = [];
     for (const batch of batches) {
       for (let index = 0; index < batch.rows.length; index += UPSERT_CHUNK) {
         const chunk = batch.rows.slice(index, index + UPSERT_CHUNK);
@@ -282,19 +290,20 @@ export async function syncDomainPrices(force = false): Promise<SyncResult> {
           .from('product_variants')
           .upsert(chunk, batch.existing ? { onConflict: 'id' } : { ignoreDuplicates: true });
         if (error) {
-          console.error('Domain variant write failed', error.message);
-          return done({
-            ok: false,
-            reason: 'product_missing',
-            currency,
-            detail: `write_failed: ${error.message}`,
-            created,
-            updated,
-            dropped,
-          });
+          const sample = chunk.slice(0, 3).map((row) => row.sku ?? row.name_en ?? row.id ?? '?').join(', ');
+          writeErrors.push(`${error.message} (${sample}${chunk.length > 3 ? `, +${chunk.length - 3}` : ''})`);
+          console.error('Domain variant write failed', error.message, sample);
         }
       }
     }
+
+    /* Ce qui est réellement en base fait foi pour les compteurs : `created` compte les
+       tentatives, pas les lignes écrites. */
+    const { count: activeVariants } = await sb
+      .from('product_variants')
+      .select('id', { count: 'exact', head: true })
+      .eq('product_id', product.id)
+      .eq('active', true);
 
     if (cheapest !== null) {
       const metadata = (product.metadata && typeof product.metadata === 'object' ? product.metadata : {}) as Record<string, unknown>;
@@ -309,7 +318,7 @@ export async function syncDomainPrices(force = false): Promise<SyncResult> {
             priced_currency: currency,
             catalogue_total: fetched.totalCount ?? null,
             catalogue_returned: fetched.items.length,
-            catalogue_sellable: byTld.size - excludedNoYear,
+            catalogue_sellable: activeVariants ?? byTld.size - excludedNoYear,
             catalogue_excluded: {
               no_price: excludedNoPrice,
               no_one_year: excludedNoYear,
@@ -323,7 +332,8 @@ export async function syncDomainPrices(force = false): Promise<SyncResult> {
     }
 
     return done({
-      ok: true,
+      ok: writeErrors.length === 0,
+      ...(writeErrors.length ? { reason: 'write_failed' as const, detail: writeErrors[0] } : {}),
       currency,
       created,
       updated,
@@ -331,6 +341,8 @@ export async function syncDomainPrices(force = false): Promise<SyncResult> {
       priceGroup: fetched.priceGroup ?? null,
       catalogueTotal: fetched.totalCount ?? null,
       catalogueReturned: fetched.items.length,
+      activeVariants: activeVariants ?? null,
+      writeErrors,
       excludedNoPrice,
       excludedNoYear,
       excludedUnsupported,
