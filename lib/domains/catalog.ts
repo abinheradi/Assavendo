@@ -200,7 +200,7 @@ export async function syncDomainPrices(force = false): Promise<SyncResult> {
       if (periods.length > 0 && !periods.includes(1)) {
         excludedNoYear += 1;
         if (previous && previous.active !== false) {
-          updates.push({ ...previous, active: false, attributes: { ...attributes, tld: `.${tld}` }, updated_at: now });
+          updates.push({ ...previous, product_id: product.id, active: false, attributes: { ...attributes, tld: `.${tld}` }, updated_at: now });
           dropped += 1;
         }
         continue;
@@ -253,7 +253,7 @@ export async function syncDomainPrices(force = false): Promise<SyncResult> {
         cheapest = cheapest === null || price < cheapest ? price : cheapest;
         continue;
       }
-      updates.push({ ...previous, price_override_minor: price, active: true, attributes: nextAttributes, updated_at: now });
+      updates.push({ ...previous, product_id: product.id, price_override_minor: price, active: true, attributes: nextAttributes, updated_at: now });
       updated += 1;
       cheapest = cheapest === null || price < cheapest ? price : cheapest;
     }
@@ -264,7 +264,7 @@ export async function syncDomainPrices(force = false): Promise<SyncResult> {
       if (byTld.has(tld)) continue;
       if (variant.active === false) continue;
       const attributes = (variant.attributes && typeof variant.attributes === 'object' ? variant.attributes : {}) as Record<string, unknown>;
-      updates.push({ ...variant, active: false, attributes: { ...attributes, tld: `.${tld}` }, updated_at: now });
+      updates.push({ ...variant, product_id: product.id, active: false, attributes: { ...attributes, tld: `.${tld}` }, updated_at: now });
       dropped += 1;
     }
 

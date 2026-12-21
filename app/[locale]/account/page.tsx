@@ -6,6 +6,7 @@ import { createBrowserClient } from '@supabase/ssr';
 import { Download, LogOut, Package, ShoppingBag } from 'lucide-react';
 import { useStore } from '../../../components/shop/store-provider';
 import { formatMinor, formatDate } from '../../../lib/format';
+import DomainsPanel from './domains-panel';
 
 interface AccountOrder {
   id: string;
@@ -182,6 +183,7 @@ export default function AccountPage() {
           <LogOut size={15} /> {locale === 'fr' ? 'Se déconnecter' : 'Sign out'}
         </button>
       </div>
+      <DomainsPanel locale={locale === 'en' ? 'en' : 'fr'} />
       <div className="order-grid">
         <section className="panel">
           <h2><ShoppingBag size={17} style={{ display: 'inline', verticalAlign: '-3px' }} /> {locale === 'fr' ? 'Mes commandes' : 'My orders'}</h2>
