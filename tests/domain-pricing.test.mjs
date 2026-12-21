@@ -48,6 +48,24 @@ test('aucun prix ne descend sous le coût, même à marge nulle', () => {
   }
 });
 
+/* Le mode « voir les vrais prix DNA » : à marge zéro, le client paie le tarif revendeur, au
+   centime près. Aucun arrondi, aucun « + 1 $ » — sans quoi un achat d'essai coûterait plus cher
+   que le coût réel du domaine. */
+test('marge zéro : le prix est exactement le coût DNA, sans arrondi', () => {
+  for (const cost of [0.99, 1.99, 2.99, 5.0, 11.99, 58.49, 44.99, 71.44]) {
+    assert.equal(salePriceMinor(cost, 0), Math.round(cost * 100), `coût ${cost}`);
+  }
+  assert.equal(salePriceMinor(58.49, 0), 5849);
+  assert.equal(salePriceMinor(11.99, 0), 1199);
+  assert.equal(salePriceMinor(1.99, 0), 199);
+});
+
+test('marge zéro explicite : ni null ni undefined ne rétablissent un supplément', () => {
+  assert.equal(salePriceMinor(11.99, null), 1199);
+  assert.equal(salePriceMinor(11.99, undefined), 1199);
+  assert.equal(salePriceMinor(11.99, -5), 1199);
+});
+
 test('marge nette : frais d’encaissement déduits, aucune vente à perte à 25 %', () => {
   const costs = [9.99, 11.99, 13.99, 16.79, 19.49, 25.9, 44.99, 71.44];
   for (const cost of costs) {
