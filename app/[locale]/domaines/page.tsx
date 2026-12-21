@@ -23,8 +23,18 @@ export async function generateMetadata({ params }: { params: Promise<{ locale: s
   });
 }
 
-export default async function DomainsPage({ params }: { params: Promise<{ locale: string }> }) {
+export default async function DomainsPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ locale: string }>;
+  /* `?name=` vient de la barre de recherche de l'en-tête : le client tape son domaine
+     n'importe où dans la boutique et arrive ici avec la recherche déjà lancée. */
+  searchParams: Promise<{ name?: string }>;
+}) {
   const { locale: raw } = await params;
+  const { name: rawName } = await searchParams;
+  const initialTerm = typeof rawName === 'string' ? rawName.slice(0, 80) : '';
   const locale = isLocale(raw) ? raw : 'fr';
   const fr = locale === 'fr';
 
@@ -75,7 +85,7 @@ export default async function DomainsPage({ params }: { params: Promise<{ locale
             </div>
           </div>
         )}
-        <DomainSearch locale={locale} productId={offer.productId} />
+        <DomainSearch locale={locale} productId={offer.productId} initialTerm={initialTerm} />
       </div>
 
       {priced && (

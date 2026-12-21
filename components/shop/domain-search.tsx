@@ -34,7 +34,16 @@ interface Answer {
  * leur disponibilité réelle chez le registre et leur prix, puis on met celle qu'on veut au
  * panier — avec le nom complet déjà rempli.
  */
-export function DomainSearch({ locale, productId }: { locale: Locale; productId: string | null }) {
+export function DomainSearch({
+  locale,
+  productId,
+  initialTerm = '',
+}: {
+  locale: Locale;
+  productId: string | null;
+  /** Reprise de `?name=` (barre de recherche de l'en-tête) : la recherche part toute seule. */
+  initialTerm?: string;
+}) {
   const store = useStore();
   const fr = locale === 'fr';
   const [term, setTerm] = useState('');
@@ -47,10 +56,6 @@ export function DomainSearch({ locale, productId }: { locale: Locale; productId:
   const retried = useRef(false);
   const [added, setAdded] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    inputRef.current?.focus();
-  }, []);
 
   const search = useCallback(
     async (raw: string) => {
@@ -100,6 +105,19 @@ export function DomainSearch({ locale, productId }: { locale: Locale; productId:
     },
     [fr],
   );
+
+  /* `?name=` (barre de recherche de l'en-tête) : la recherche part une seule fois au montage. */
+  const autoSearched = useRef(false);
+  useEffect(() => {
+    const start = initialTerm.trim();
+    if (start && !autoSearched.current) {
+      autoSearched.current = true;
+      setTerm(start);
+      void search(start);
+      return;
+    }
+    inputRef.current?.focus();
+  }, [initialTerm, search]);
 
   const add = useCallback(
     async (row: Row) => {
