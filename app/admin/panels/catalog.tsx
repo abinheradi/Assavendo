@@ -84,6 +84,25 @@ export function CatalogPanel({
     invoiceUrl: string | null;
     updatedAt: string;
   }>>([]);
+  /* Diagnostic Stripe : clé, webhook, portail, état du renouvellement. */
+  const [stripeStatus, setStripeStatus] = useState<null | {
+    ok: boolean;
+    key: { present: boolean; mode: string; valid: boolean; livemode: boolean | null; error: string | null };
+    publishable: { present: boolean; mode: string };
+    webhook: {
+      secretConfigured: boolean;
+      expectedUrl: string | null;
+      found: boolean;
+      url: string | null;
+      missingEvents: string[];
+      error: string | null;
+      lastEvent: { type: string; receivedAt: string } | null;
+    };
+    portal: { configured: boolean; error: string | null };
+    renewal: { autopilot: boolean; customers?: number; cards?: number; registeredDomains?: number; autoRenewDomains?: number; dueSoon?: number };
+  }>(null);
+  const [stripeBusy, setStripeBusy] = useState(false);
+  const [stripeError, setStripeError] = useState('');
   const [syncInfo, setSyncInfo] = useState<{
     ok?: boolean;
     detail?: string | null;
@@ -171,6 +190,19 @@ export function CatalogPanel({
       toast('error', e instanceof Error ? e.message : (fr ? 'Impossible de modifier la sélection.' : 'Could not change the selection.'));
     }
   }, [api, fr, toast]);
+
+  const checkStripe = useCallback(async () => {
+    setStripeBusy(true);
+    setStripeError('');
+    try {
+      const res = await api('/api/admin/stripe/status', 'GET');
+      setStripeStatus(res);
+    } catch (e) {
+      setStripeError(e instanceof Error ? e.message : (fr ? 'Diagnostic Stripe indisponible.' : 'Stripe check unavailable.'));
+    } finally {
+      setStripeBusy(false);
+    }
+  }, [api, fr]);
 
   const applyPrices = useCallback(async () => {
     setPriceBusy(true);
@@ -444,6 +476,105 @@ export function CatalogPanel({
               </div>
             </div>
           )}
+          <div className="adm-card-section" style={{ paddingTop: 14, borderTop: '1px solid var(--adm-line)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'baseline', flexWrap: 'wrap' }}>
+              <div>
+                <h3 style={{ fontSize: 15 }}>{fr ? 'Paiement et renouvellement (Stripe)' : 'Payment and renewal (Stripe)'}</h3>
+                <p style={{ fontSize: 12.5, color: 'var(--adm-ink-3)', margin: '4px 0 0' }}>
+                  {fr
+                    ? 'Vérifie la clé, le webhook et le portail client, puis dit précisément ce qui manque.'
+                    : 'Checks the key, the webhook and the customer portal, then states exactly what is missing.'}
+                </p>
+              </div>
+              <Btn size="sm" variant="secondary" loading={stripeBusy} onClick={() => void checkStripe()}>
+                {fr ? 'Vérifier Stripe' : 'Check Stripe'}
+              </Btn>
+            </div>
+            {stripeError && <div style={{ marginTop: 10 }}><Alert kind="error">{stripeError}</Alert></div>}
+            {stripeStatus && (
+              <div style={{ display: 'grid', gap: 6, marginTop: 12, fontSize: 13 }}>
+                {(() => {
+                  const s = stripeStatus;
+                  const live = s.key.mode === 'live';
+                  const rows: Array<{ ok: boolean; label: string; detail: string }> = [
+                    {
+                      ok: s.key.valid && live,
+                      label: fr ? 'Clé secrète' : 'Secret key',
+                      detail: s.key.error
+                        ? s.key.error
+                        : live
+                          ? (fr ? 'live — les vrais paiements sont encaissés' : 'live — real payments are collected')
+                          : s.key.mode === 'test'
+                            ? (fr ? 'clé de TEST : aucun mandat réel n’est enregistré' : 'TEST key: no real mandate is stored')
+                            : (fr ? 'absente' : 'missing'),
+                    },
+                    {
+                      ok: s.publishable.mode === s.key.mode && s.publishable.present,
+                      label: fr ? 'Clé publiable' : 'Publishable key',
+                      detail: s.publishable.present
+                        ? (fr ? `mode ${s.publishable.mode} (doit être ${s.key.mode})` : `mode ${s.publishable.mode} (must be ${s.key.mode})`)
+                        : (fr ? 'absente' : 'missing'),
+                    },
+                    {
+                      ok: s.webhook.secretConfigured,
+                      label: fr ? 'Clé de signature du webhook' : 'Webhook signing secret',
+                      detail: s.webhook.secretConfigured ? 'whsec_…' : (fr ? 'STRIPE_WEBHOOK_SECRET absente' : 'STRIPE_WEBHOOK_SECRET missing'),
+                    },
+                    {
+                      ok: s.webhook.found && s.webhook.missingEvents.length === 0,
+                      label: fr ? 'Point d’entrée webhook' : 'Webhook endpoint',
+                      detail: !s.webhook.found
+                        ? (fr ? `aucun point d’entrée sur ${s.webhook.expectedUrl ?? '/api/stripe/webhook'}` : `no endpoint on ${s.webhook.expectedUrl ?? '/api/stripe/webhook'}`)
+                        : s.webhook.missingEvents.length
+                          ? (fr ? `événements manquants : ${s.webhook.missingEvents.join(', ')}` : `missing events: ${s.webhook.missingEvents.join(', ')}`)
+                          : (fr ? 'tous les événements attendus sont cochés' : 'all expected events are enabled'),
+                    },
+                    {
+                      ok: Boolean(s.webhook.lastEvent),
+                      label: fr ? 'Dernier événement reçu' : 'Last event received',
+                      detail: s.webhook.lastEvent
+                        ? `${s.webhook.lastEvent.type} · ${new Date(s.webhook.lastEvent.receivedAt).toLocaleString(fr ? 'fr-FR' : 'en-GB')}`
+                        : (fr ? 'aucun pour le moment' : 'none yet'),
+                    },
+                    {
+                      ok: s.portal.configured,
+                      label: fr ? 'Portail client' : 'Customer portal',
+                      detail: s.portal.configured
+                        ? (fr ? 'ouvrable — le client peut gérer sa carte' : 'available — the customer can manage their card')
+                        : s.portal.error === 'no_customer_yet'
+                          ? (fr ? 'pas encore de client enregistré : il faut une première vente' : 'no customer yet: a first sale is needed')
+                          : (fr ? `non ouvrable : ${s.portal.error ?? 'configuration incomplète'}` : `unavailable: ${s.portal.error ?? 'incomplete setup'}`),
+                    },
+                    {
+                      ok: s.renewal.autopilot,
+                      label: fr ? 'Débits automatiques' : 'Automatic charges',
+                      detail: s.renewal.autopilot
+                        ? (fr ? 'RENEWALS_AUTOPILOT=1 — les renouvellements sont débités' : 'RENEWALS_AUTOPILOT=1 — renewals are charged')
+                        : (fr ? 'RENEWALS_AUTOPILOT absent : constat seulement, aucun débit' : 'RENEWALS_AUTOPILOT missing: dry observation only'),
+                    },
+                  ];
+                  return (
+                    <>
+                      {rows.map((row) => (
+                        <div key={row.label} style={{ display: 'flex', gap: 10, alignItems: 'baseline' }}>
+                          <span aria-hidden="true" style={{ color: row.ok ? 'var(--adm-success, #1f6b45)' : 'var(--adm-danger, #b3261e)', fontWeight: 700 }}>
+                            {row.ok ? '✓' : '×'}
+                          </span>
+                          <span style={{ fontWeight: 600, minWidth: 200 }}>{row.label}</span>
+                          <span style={{ color: 'var(--adm-ink-3)' }}>{row.detail}</span>
+                        </div>
+                      ))}
+                      <div style={{ color: 'var(--adm-ink-3)', marginTop: 4 }}>
+                        {fr
+                          ? `${s.renewal.customers ?? 0} client(s) de facturation · ${s.renewal.cards ?? 0} carte(s) enregistrée(s) · ${s.renewal.autoRenewDomains ?? 0} domaine(s) en renouvellement automatique (${s.renewal.dueSoon ?? 0} sous 14 jours).`
+                          : `${s.renewal.customers ?? 0} billing customer(s) · ${s.renewal.cards ?? 0} saved card(s) · ${s.renewal.autoRenewDomains ?? 0} domain(s) on automatic renewal (${s.renewal.dueSoon ?? 0} within 14 days).`}
+                      </div>
+                    </>
+                  );
+                })()}
+              </div>
+            )}
+          </div>
           <div className="adm-card-section" style={{ paddingTop: 14, borderTop: '1px solid var(--adm-line)' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'baseline', flexWrap: 'wrap' }}>
               <h3 style={{ fontSize: 15 }}>{fr ? 'Domaines vendus — prochaines échéances' : 'Sold domains — next expiries'}</h3>

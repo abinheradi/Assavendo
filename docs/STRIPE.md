@@ -1,5 +1,33 @@
 # Configurer Stripe pour les domaines
 
+## Pas à pas, sans jargon
+
+Avant tout : dans l'admin, produit domaine, bouton **« Vérifier Stripe »**. Il interroge ton compte
+et affiche une croix rouge là où il manque quelque chose. C'est le point de départ et la preuve
+que tout est en place.
+
+**Ce que Stripe fait ici, en deux phrases.** Il encaisse le prix du domaine au moment de l'achat,
+et il garde la carte du client pour pouvoir la redébiter, un an plus tard, afin de renouveler le
+domaine sans que le client ait à refaire quoi que ce soit.
+
+1. **Récupérer les deux clés.** Stripe → *Développeurs* → *Clés API*. Copier la clé secrète
+   (`sk_live_…`) et la clé publiable (`pk_live_…`). Les deux doivent commencer par `pk_live_` et
+   `sk_live_` : une clé de test (`sk_test_…`) n'enregistre aucun mandat réel.
+2. **Les coller dans Vercel.** Projet → *Settings* → *Environment Variables* :
+   `STRIPE_SECRET_KEY` et `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`. Puis **Redeploy**.
+3. **Créer le webhook.** Stripe → *Développeurs* → *Webhooks* → *Ajouter un point de terminaison*.
+   URL `https://www.assavendo.store/api/stripe/webhook`, puis cocher les sept événements listés
+   plus bas. Copier la clé de signature (`whsec_…`).
+4. **La coller dans Vercel** sous `STRIPE_WEBHOOK_SECRET`, puis **Redeploy**.
+5. **Activer le portail client.** Stripe → *Paramètres* → *Facturation* → *Portail client* :
+   activer, cocher « mettre à jour le moyen de paiement » et « historique des factures ».
+6. **Renseigner l'entreprise.** Stripe → *Paramètres* → *Informations sur l'entreprise* :
+   c'est ce qui s'imprime sur la facture PDF du renouvellement.
+7. **Vérifier Radar**, puis rejouer **« Vérifier Stripe »** : tout doit être vert, sauf
+   « Débits automatiques » qui reste rouge tant que `RENEWALS_AUTOPILOT=1` n'est pas mis.
+
+Les sections qui suivent détaillent chaque étape et les cas particuliers.
+
 Ce que la boutique utilise de Stripe, dans l'ordre, et ce qu'il faut activer dans le tableau de
 bord. Rien n'est optionnel sauf mention explicite.
 
