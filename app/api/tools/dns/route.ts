@@ -25,7 +25,7 @@ function cleanTxt(value: string): string {
 export async function GET(request: NextRequest) {
   /* Outil gratuit côté visiteur, mais chaque appel sort sur Internet depuis nos serveurs :
      on plafonne par adresse pour qu'il ne devienne pas un relais. */
-  const limited = limitRequest(request, 'dns-lookup', { max: 30, windowMs: 10 * 60 * 1000 },
+  const limited = await limitRequest(request, 'dns-lookup', { max: 30, windowMs: 10 * 60 * 1000 },
     { fr: 'Trop d’analyses demandées. Réessayez dans quelques minutes.', en: 'Too many checks requested. Try again in a few minutes.' });
   if (limited) return limited;
 

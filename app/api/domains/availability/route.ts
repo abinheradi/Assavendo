@@ -81,7 +81,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(hit.payload, { headers: { 'Cache-Control': 'no-store' } });
   }
 
-  const limited = limitRequest(request, 'domain-availability', { max: PER_IP_MAX, windowMs: PER_IP_WINDOW_MS },
+  const limited = await limitRequest(request, 'domain-availability', { max: PER_IP_MAX, windowMs: PER_IP_WINDOW_MS },
     { fr: 'Trop de recherches de disponibilité. Patientez une minute.', en: 'Too many availability checks. Wait a minute.' });
   if (limited) return limited;
 

@@ -156,7 +156,7 @@ export async function registerOrderDomain(
   const servers = defaults.nameservers.length >= 2 ? defaults.nameservers : nameServers();
 
   /* La ligne de suivi est écrite *avant* l'appel au registraire : elle porte l'état, le titulaire
-     et les serveurs de noms. Son échec était ignoré — sans contrainte d'unicité, PostgreSQL
+     et les serveurs de noms. Son échec était ignoré, sans contrainte d'unicité, PostgreSQL
      refusait l'ordre et rien n'était stocké : le domaine disparaissait du suivi client, des
      relances de renouvellement et de la reprise opérateur. On refuse maintenant de continuer. */
   const { error: trackError } = await supabase.from('domain_registrations').upsert(
@@ -177,7 +177,7 @@ export async function registerOrderDomain(
   );
   if (trackError) {
     await alertAdmin({
-      subject: `Suivi de domaine impossible — ${domainName}`,
+      subject: `Suivi de domaine impossible, ${domainName}`,
       summary: `La ligne de suivi de ${domainName} n'a pas pu être enregistrée : l'enregistrement n'a pas été tenté.`,
       fields: [
         ['Commande', order.order_number],
@@ -214,7 +214,7 @@ export async function registerOrderDomain(
     /* L'exploitant doit l'apprendre dans la seconde, avec le message réel du registraire —
        le client, lui, ne verra qu'un incident technique. */
     await alertAdmin({
-      subject: `Domaine non enregistré — ${domainName}`,
+      subject: `Domaine non enregistré, ${domainName}`,
       summary: `L'enregistrement de ${domainName} a échoué. La commande est payée : il faut débloquer le domaine.`,
       fields: [
         ['Commande', order.order_number],

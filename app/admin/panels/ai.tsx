@@ -194,8 +194,8 @@ function AgentBudget({ startedAt, lang }: { startedAt: string | null; lang: Admi
   const left = Math.max(0, cap - elapsed);
   const over = elapsed >= cap;
   const label = lang === 'fr'
-    ? `${mm} min ${String(ss).padStart(2, '0')} s / 5 min max${over ? ' — repli en cours' : ` · ${Math.ceil(left / 60)} min restantes`}`
-    : `${mm}m ${String(ss).padStart(2, '0')}s / 5 min max${over ? ' — falling back' : ` · ${Math.ceil(left / 60)} min left`}`;
+    ? `${mm} min ${String(ss).padStart(2, '0')} s / 5 min max${over ? ', repli en cours' : ` · ${Math.ceil(left / 60)} min restantes`}`
+    : `${mm}m ${String(ss).padStart(2, '0')}s / 5 min max${over ? ', falling back' : ` · ${Math.ceil(left / 60)} min left`}`;
   return (
     <Chip tone={over ? 'warn' : elapsed > cap * 0.75 ? 'warn' : 'muted'}>
       {label}
@@ -1221,7 +1221,7 @@ export function AiPanel({ lang, onOpenProducts, openSupplierImport, onSupplierIm
                     checked={providerForm.domains.includes('drafting')}
                     onChange={() => toggleDomain('drafting')}
                   />
-                  <span>{uiText('fieldDomainDrafting')}{providerForm.preset === 'manus' ? (fr ? ' — agent : recherche uniquement' : ' — agent: research only') : ''}</span>
+                  <span>{uiText('fieldDomainDrafting')}{providerForm.preset === 'manus' ? (fr ? ', agent : recherche uniquement' : ', agent: research only') : ''}</span>
                 </label>
               </div>
             </div>

@@ -8,7 +8,8 @@
     "start": "next start -H 0.0.0.0",
     "lint": "tsc --noEmit",
     "test": "node --experimental-strip-types --test \"tests/*.test.mjs\"",
-    "verify": "npm run lint && npm run test && npm run build"
+    "verify": "npm run lint && npm run test && npm run build",
+    "test:e2e": "node --test \"tests/e2e/*.test.mjs\""
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",

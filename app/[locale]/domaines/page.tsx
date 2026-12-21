@@ -39,7 +39,7 @@ export default async function DomainsPage({
   const fr = locale === 'fr';
 
   /* Rafraîchissement en tâche de fond : la page ne doit pas attendre le réveil de la passerelle.
-     La recherche, elle, attend la grille — c'est là que le prix doit être juste. */
+     La recherche, elle, attend la grille, c'est là que le prix doit être juste. */
   void syncDomainPrices().catch(() => null);
   const offer = await loadDomainOffer();
   const currency = offer.currency;
@@ -52,14 +52,14 @@ export default async function DomainsPage({
         { title: '2. Choisissez votre extension', text: 'Le prix affiché est le prix annuel que vous payez, sans frais d’activation. Un nom déjà pris ou vendu en premium n’est pas proposé à l’achat.' },
         { title: '3. Passez commande', text: 'Au paiement, vous indiquez qui sera propriétaire du domaine : nom complet, adresse, pays et téléphone. C’est ce dossier qui crée votre domaine.' },
         { title: '4. Nous enregistrons sous un jour ouvré', text: 'Votre domaine est créé à votre nom, avec les serveurs adaptés à votre projet. Vous recevez la confirmation, puis vos informations de gestion.' },
-        { title: '5. Confirmez votre adresse e-mail', text: 'Un e-mail de confirmation vous est envoyé : cliquez sur le lien sous 15 jours. Passé ce délai, le domaine est suspendu — un clic suffit à le réactiver.' },
+        { title: '5. Confirmez votre adresse e-mail', text: 'Un e-mail de confirmation vous est envoyé : cliquez sur le lien sous 15 jours. Passé ce délai, le domaine est suspendu, un clic suffit à le réactiver.' },
       ]
     : [
         { title: '1. Search for your name', text: 'Type the name alone, for example “assavendo”. We check every extension we offer in one go.' },
         { title: '2. Pick your extension', text: 'The price shown is the yearly price you pay, with no setup fee. A name already taken, or sold as premium, is not offered for purchase.' },
         { title: '3. Place your order', text: 'At checkout you say who will own the domain: full name, address, country and phone. That record is what creates your domain.' },
         { title: '4. We register within one business day', text: 'Your domain is created in your name, with the name servers your project needs. You receive the confirmation, then your management details.' },
-        { title: '5. Confirm your e-mail address', text: 'We e-mail you a confirmation link: click it within 15 days. After that the domain is suspended — one click is enough to restore it.' },
+        { title: '5. Confirm your e-mail address', text: 'We e-mail you a confirmation link: click it within 15 days. After that the domain is suspended, one click is enough to restore it.' },
       ];
 
   return (

@@ -89,6 +89,23 @@ async function renewalPrices(sb: ReturnType<typeof createAdminClient>): Promise<
   return map;
 }
 
+/** Taux de TVA des renouvellements, réglé dans Admin › Réglages (0 = aucune TVA). */
+async function loadVatRate(sb: ReturnType<typeof createAdminClient>): Promise<number> {
+  try {
+    const { data } = await sb.from('store_settings').select('value').eq('key', 'store_vat_rate').maybeSingle();
+    const rate = Number((data as { value?: unknown } | null)?.value ?? 0);
+    return Number.isFinite(rate) && rate > 0 && rate <= 30 ? rate : 0;
+  } catch {
+    return 0;
+  }
+}
+
+/** TVA en unités mineures, arrondie au plus proche. */
+function vatOf(amountMinor: number, ratePercent: number): number {
+  if (!ratePercent) return 0;
+  return Math.round((amountMinor * ratePercent) / 100);
+}
+
 function stripeMessage(error: unknown): { code: string; message: string; declined: boolean } {
   if (error instanceof Stripe.errors.StripeCardError) {
     return {
@@ -137,7 +154,7 @@ export async function runDomainRenewals(
 
   const registrations = (rows ?? []) as unknown as RegistrationRow[];
   if (!registrations.length) return summary;
-  const prices = await renewalPrices(sb);
+  const [prices, vatRate] = await Promise.all([renewalPrices(sb), loadVatRate(sb)]);
 
   for (const row of registrations) {
     summary.checked += 1;
@@ -188,6 +205,10 @@ export async function runDomainRenewals(
       continue;
     }
     const currency = price.currency.toLowerCase();
+    /* TVA appliquée au renouvellement, si l'exploitant en a réglé une. Le montant stocké est le
+       total débité ; la part de TVA est conservée à côté pour la facture et la comptabilité. */
+    const vatMinor = vatOf(amountMinor, vatRate);
+    const totalMinor = amountMinor + vatMinor;
 
     /* 4. Journal : une ligne par échéance. Un renouvellement déjà payé n'est jamais rejoué. */
     const { data: existing } = await sb
@@ -218,7 +239,7 @@ export async function runDomainRenewals(
         .eq('id', existing.id);
       summary.attempts.push(await executeRenewal({
         sb, stripe, live, domain: row.domain_name, registrationId: row.id, termEnd, email,
-        amountMinor, currency, customerId: billing.stripeCustomerId, paymentMethodId: billing.paymentMethodId,
+        amountMinor: totalMinor, taxMinor: vatMinor, currency, customerId: billing.stripeCustomerId, paymentMethodId: billing.paymentMethodId,
         renewalId: existing.id, summary,
       }));
       await sleep(200);
@@ -231,7 +252,8 @@ export async function runDomainRenewals(
         registration_id: row.id,
         domain_name: row.domain_name,
         term_end: termEnd,
-        amount_minor: amountMinor,
+        amount_minor: totalMinor,
+        tax_minor: vatMinor,
         currency: currency.toUpperCase(),
         status: 'charging',
       })
@@ -246,7 +268,7 @@ export async function runDomainRenewals(
 
     summary.attempts.push(await executeRenewal({
       sb, stripe, live, domain: row.domain_name, registrationId: row.id, termEnd, email,
-      amountMinor, currency, customerId: billing.stripeCustomerId, paymentMethodId: billing.paymentMethodId,
+      amountMinor: totalMinor, taxMinor: vatMinor, currency, customerId: billing.stripeCustomerId, paymentMethodId: billing.paymentMethodId,
       renewalId: inserted.id, summary,
     }));
     await sleep(200);
@@ -264,6 +286,8 @@ async function executeRenewal(input: {
   termEnd: string;
   email: string;
   amountMinor: number;
+  /** Part de TVA incluse dans `amountMinor` (0 si aucune). */
+  taxMinor?: number;
   currency: string;
   customerId: string;
   paymentMethodId: string;
@@ -330,7 +354,7 @@ async function executeRenewal(input: {
     /* Double trace : le client reçoit son avis, l'exploitant reçoit l'alerte (e-mail + console). */
     if (!failure.declined) {
       await alertAdmin({
-        subject: `Renouvellement refusé — ${domain}`,
+        subject: `Renouvellement refusé, ${domain}`,
         summary: 'Le débit hors session du renouvellement a échoué. Le domaine n’a pas été renouvelé.',
         fields: [['Domaine', domain], ['Code', failure.code], ['Message', failure.message.slice(0, 300)]],
         action: 'Vérifier la carte du client (portail Stripe) ou renouveler manuellement avant l’échéance.',
@@ -350,7 +374,7 @@ async function executeRenewal(input: {
   }
 
   /* 7. L'argent est encaissé : le domaine doit être renouvelé. Si le registre refuse, la ligne
-     reste en échec avec l'identifiant du paiement — à reconcilier (remboursement ou reprise),
+     reste en échec avec l'identifiant du paiement, à reconcilier (remboursement ou reprise),
      jamais ignorée. */
   const renewed = await renewDomain(domain, { period: 1, check: false });
   if (!renewed.ok) {
@@ -366,7 +390,7 @@ async function executeRenewal(input: {
       .eq('id', input.renewalId);
     input.summary.failed += 1;
     await alertAdmin({
-      subject: `Carte débitée mais domaine non renouvelé — ${domain}`,
+      subject: `Carte débitée mais domaine non renouvelé, ${domain}`,
       summary: 'Le paiement a été encaissé puis le registre a refusé le renouvellement. À traiter : remboursement ou reprise.',
       fields: [['Domaine', domain], ['Paiement', intent.id], ['Code', renewed.error ?? 'gateway_failed_after_charge']],
       action: 'Reprendre le renouvellement depuis Admin › Réglages › Noms de domaine, ou rembourser le client.',
@@ -411,6 +435,7 @@ async function executeRenewal(input: {
   const invoice = await createRenewalInvoice(stripe, {
     customerId: input.customerId,
     amountMinor,
+    taxMinor: input.taxMinor ?? 0,
     currency,
     domain,
     termEnd: input.termEnd,

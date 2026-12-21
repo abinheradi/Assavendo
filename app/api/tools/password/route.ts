@@ -13,7 +13,7 @@ export const maxDuration = 20;
  */
 export async function POST(request: NextRequest) {
   /* Le test passe par l'API publique de Have I Been Pwned : on évite d'en faire un proxy. */
-  const limited = limitRequest(request, 'password-check', { max: 40, windowMs: 10 * 60 * 1000 },
+  const limited = await limitRequest(request, 'password-check', { max: 40, windowMs: 10 * 60 * 1000 },
     { fr: 'Trop de tests. Réessayez dans quelques minutes.', en: 'Too many checks. Try again in a few minutes.' });
   if (limited) return limited;
 

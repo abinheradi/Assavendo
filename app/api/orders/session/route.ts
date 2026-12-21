@@ -15,7 +15,7 @@ export const dynamic = 'force-dynamic';
 export async function GET(request: NextRequest) {
   /* Cette route interroge Stripe à chaque appel : sans plafond, quelques onglets ouverts ou un
      script suffisent à épuiser le quota d'API. */
-  const limited = limitRequest(request, 'order-session', { max: 30, windowMs: 5 * 60 * 1000 },
+  const limited = await limitRequest(request, 'order-session', { max: 30, windowMs: 5 * 60 * 1000 },
     { fr: 'Trop de vérifications. Patientez quelques minutes.', en: 'Too many checks. Please wait a few minutes.' });
   if (limited) return limited;
 
@@ -43,7 +43,7 @@ export async function GET(request: NextRequest) {
        page could stay on "payment pending" forever even after a real payment. */
     if (session.payment_status === 'paid' && order.payment_status !== 'paid') {
       try {
-        const { markOrderPaid } = await import('../../../../lib/commerce/orders');
+        const { markOrderPaid, recordStripeEvent } = await import('../../../../lib/commerce/orders');
         const details = session.collected_information?.shipping_details;
         const customer = session.customer_details;
         await markOrderPaid(order.id, {
@@ -61,6 +61,10 @@ export async function GET(request: NextRequest) {
             : null,
           stripeEventType: 'reconciled_from_success_page',
         });
+        /* Le registre `stripe_events` ne contenait que les événements reçus par le webhook : un
+           paiement constaté ici n'y laissait aucune trace. On inscrit donc la réconciliation. */
+        await recordStripeEvent(`reconcile:${session.id}`, 'checkout.session.reconciled', order.id);
+
         /* Même suite que le webhook : enregistrement du domaine, carte du renouvellement,
            facture. Sans ça, un paiement constaté ici restait payé « sans domaine ». */
         try {

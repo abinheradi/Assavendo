@@ -402,7 +402,7 @@ export default function AdminConsole() {
      session as the page unloads (link away, browser back, tab close) so the
      storefront never shows a customer connection from an abandoned
      authenticator step. A session that already reached the second factor
-     is kept — the endpoint only ends aal1 admin sessions. Switching apps
+     is kept, the endpoint only ends aal1 admin sessions. Switching apps
      to read the code does not unload the page, so the prompt stays usable. */
   useEffect(() => {
     if (!mfaPending) return;
@@ -685,8 +685,8 @@ export default function AdminConsole() {
     const ok = await confirm({
       title: lang === 'fr' ? 'Supprimer ce produit ?' : 'Delete this product?',
       message: lang === 'fr'
-        ? `« ${form.title_en || form.slug} » sera définitivement supprimé, sauf s’il apparaît dans d’anciennes commandes — il sera alors archivé.`
-        : `“${form.title_en || form.slug}” will be permanently removed unless it appears in past orders — in that case it is archived instead.`,
+        ? `« ${form.title_en || form.slug} » sera définitivement supprimé, sauf s’il apparaît dans d’anciennes commandes, il sera alors archivé.`
+        : `“${form.title_en || form.slug}” will be permanently removed unless it appears in past orders, in that case it is archived instead.`,
       confirmLabel: lang === 'fr' ? 'Supprimer le produit' : 'Delete product',
       danger: true,
     });
@@ -912,7 +912,7 @@ export default function AdminConsole() {
       const parts = lang === 'fr'
         ? [`${result.fetched} ligne(s) lue(s)`, `${result.updated} produit(s) mis à jour`, `${result.created} brouillon(s) créé(s)`, `${result.skipped} ignorée(s)`]
         : [`${result.fetched} row(s) read`, `${result.updated} product(s) updated`, `${result.created} draft(s) created`, `${result.skipped} skipped`];
-      toast(result.errors?.length ? 'error' : 'success', [parts.join(' · '), result.errors?.[0] ?? ''].filter(Boolean).join(' — '));
+      toast(result.errors?.length ? 'error' : 'success', [parts.join(' · '), result.errors?.[0] ?? ''].filter(Boolean).join(', '));
       await load();
     } catch (e) {
       toast('error', e instanceof Error ? e.message : 'Could not synchronise this supplier.');
@@ -1162,7 +1162,7 @@ export default function AdminConsole() {
             <div>
               <a className="adm-wordmark" href="/"><img src="/brand/logo-128.png" alt="" width={28} height={28} />assa<span>vendo</span>®</a>
               <h2>{lang === 'fr' ? 'Gérez la boutique depuis un espace calme et complet.' : 'Run the store from one calm, complete workspace.'}</h2>
-              <p>{lang === 'fr' ? 'Catalogue, commandes, transmissions fournisseurs, promotions et règles commerciales — bilingue, auditable et conçu pour votre fonctionnement réel.' : 'Catalogue, orders, supplier hand-offs, promotions and business rules — bilingual, auditable and built for the way you actually operate.'}</p>
+              <p>{lang === 'fr' ? 'Catalogue, commandes, transmissions fournisseurs, promotions et règles commerciales, bilingue, auditable et conçu pour votre fonctionnement réel.' : 'Catalogue, orders, supplier hand-offs, promotions and business rules, bilingual, auditable and built for the way you actually operate.'}</p>
               <ul className="adm-login-points">
                 <li><Check size={16} aria-hidden="true" /> {lang === 'fr' ? 'Statuts de commande, de paiement et de préparation suivis indépendamment' : 'Order, payment and fulfilment statuses tracked independently'}</li>
                 <li><Check size={16} aria-hidden="true" /> {lang === 'fr' ? 'Annonces bilingues avec paliers de volume et fichiers numériques' : 'Dual-language listings with volume tiers and digital files'}</li>
@@ -1183,7 +1183,7 @@ export default function AdminConsole() {
                     {userEmail ? <><b>{userEmail}</b></> : (lang === 'fr' ? 'Ce compte' : 'This account')}{' '}
                     {sessionAlive
                       ? (lang === 'fr' ? 'est connecté en tant que client et n’a pas accès à l’administration de la boutique. Continuez vers votre compte client, ou déconnectez-vous.' : 'is signed in as a customer and doesn’t have access to the store administration. Continue to your customer account, or sign out.')
-                      : (lang === 'fr' ? 'n’a pas accès à l’administration — la connexion a été refusée et aucune session n’a été conservée, vous n’êtes connecté nulle part. Pour utiliser votre compte client, connectez-vous depuis la boutique.' : 'doesn’t have administrator access — the sign-in was rejected and no session was kept, so you are not signed in anywhere. To use your customer account, sign in from the storefront.')}
+                      : (lang === 'fr' ? 'n’a pas accès à l’administration, la connexion a été refusée et aucune session n’a été conservée, vous n’êtes connecté nulle part. Pour utiliser votre compte client, connectez-vous depuis la boutique.' : 'doesn’t have administrator access, the sign-in was rejected and no session was kept, so you are not signed in anywhere. To use your customer account, sign in from the storefront.')}
                   </p>
                   <div className="adm-login-form">
                     <Btn variant="primary" icon={<ArrowRight size={15} />} onClick={goToAccount}>
@@ -1994,7 +1994,7 @@ function OverviewTab({
             <dl className="adm-kv">
               <dt>{fr ? 'Nouveaux messages' : 'New messages'}</dt>
               <dd>
-                {stats.newMessages > 0 ? <Chip tone="brand">{fr ? `${stats.newMessages} en attente de réponse` : `${stats.newMessages} awaiting reply`}</Chip> : <span style={{ color: 'var(--adm-ink-3)' }}>{fr ? 'Aucun — la boîte est vide' : 'None — inbox is clear'}</span>}
+                {stats.newMessages > 0 ? <Chip tone="brand">{fr ? `${stats.newMessages} en attente de réponse` : `${stats.newMessages} awaiting reply`}</Chip> : <span style={{ color: 'var(--adm-ink-3)' }}>{fr ? 'Aucun, la boîte est vide' : 'None, inbox is clear'}</span>}
                 {requests.length > 0 && <button type="button" className="adm-link-btn" style={{ marginLeft: 10 }} onClick={() => onGo('messages')}>{fr ? 'Ouvrir la boîte' : 'Open inbox'} <ChevronRight size={13} aria-hidden="true" /></button>}
               </dd>
               <dt>{fr ? 'File de préparation' : 'Fulfilment queue'}</dt>

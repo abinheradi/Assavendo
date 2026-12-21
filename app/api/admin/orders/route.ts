@@ -66,7 +66,7 @@ export async function PATCH(req: NextRequest) {
 
       /* Un domaine vendu n'est livré que s'il est réellement enregistré. Sans cette vérification,
          une commande dont l'inscription a été refusée par le registraire pouvait être marquée
-         « livrée » — le client lisait « livrée » pour un domaine qui n'existait pas. */
+         « livrée », le client lisait « livrée » pour un domaine qui n'existait pas. */
       const { data: domainItems } = await supabase
         .from('order_items')
         .select('customer_input, title_snapshot')

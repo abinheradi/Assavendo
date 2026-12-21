@@ -88,11 +88,11 @@ export function SupplierImportModal({
       if (createDraft) {
         const category = res.category as { name?: string | null; parentName?: string | null; created?: boolean } | undefined;
         const where = category?.name
-          ? ` — ${fr ? 'catégorie' : 'category'} ${category.parentName ? `${category.parentName} › ` : ''}${category.name}${category.created ? (fr ? ' (créée)' : ' (created)') : ''}`
+          ? `, ${fr ? 'catégorie' : 'category'} ${category.parentName ? `${category.parentName} › ` : ''}${category.name}${category.created ? (fr ? ' (créée)' : ' (created)') : ''}`
           : '';
         const imported = res.imported as ImportedProduct | undefined;
         const media = imported
-          ? ` — ${imported.images.length} ${fr ? 'photo(s)' : 'photo(s)'} · ${imported.videos.length} ${fr ? 'vidéo(s)' : 'video(s)'
+          ? `, ${imported.images.length} ${fr ? 'photo(s)' : 'photo(s)'} · ${imported.videos.length} ${fr ? 'vidéo(s)' : 'video(s)'
           } · ${imported.priceMinor !== null ? `${(imported.priceMinor / 100).toFixed(2)} ${imported.currency}` : (fr ? 'prix non fourni' : 'no price returned')}`
           : '';
         const variants = res.variants as { created?: number } | undefined;
@@ -102,8 +102,8 @@ export function SupplierImportModal({
           shipping?.created ? (fr ? `règle de livraison « ${shipping.zone} » créée` : `shipping rule « ${shipping.zone} » created`) : '',
         ].filter(Boolean).join(' · ');
         toast('success', fr
-          ? `Brouillon créé${where}${media}${extra ? ` — ${extra}` : ''}.`
-          : `Draft created${where}${media}${extra ? ` — ${extra}` : ''}.`);
+          ? `Brouillon créé${where}${media}${extra ? `, ${extra}` : ''}.`
+          : `Draft created${where}${media}${extra ? `, ${extra}` : ''}.`);
         onCreated();
         onClose();
         return;
@@ -165,7 +165,7 @@ export function SupplierImportModal({
               : 'As long as you copy the address of the product page, the id is found. The three forms below are accepted.'}
           </p>
           <p style={{ margin: '0 0 10px' }}>
-            <strong>CJ Dropshipping</strong> — {fr
+            <strong>CJ Dropshipping</strong>, {fr
               ? 'ouvrez le produit sur cjdropshipping.com, puis copiez la barre d’adresse. Elle se termine par « -p-… .html » :'
               : 'open the product on cjdropshipping.com, then copy the address bar. It ends with “-p-… .html”:'}
             <br />
@@ -179,7 +179,7 @@ export function SupplierImportModal({
             </span>
           </p>
           <p style={{ margin: '0 0 10px' }}>
-            <strong>AliExpress</strong> — {fr
+            <strong>AliExpress</strong>, {fr
               ? 'ouvrez la page du produit et copiez l’adresse : le numéro de l’article suit « /item/ ».'
               : 'open the product page and copy the address: the item number follows “/item/”.'}
             <br />

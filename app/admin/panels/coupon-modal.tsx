@@ -174,11 +174,11 @@ export function CouponModal({
             <input id="cp-end" className="input" type="datetime-local" value={form.ends_at} onChange={(e) => set({ ends_at: e.target.value })} />
           </div>
           <div className="field span-2">
-            <label htmlFor="cp-desc-en">{fr ? 'Description — Anglais' : 'Description — English'}</label>
+            <label htmlFor="cp-desc-en">{fr ? 'Description : Anglais' : 'Description : English'}</label>
             <input id="cp-desc-en" className="input" maxLength={200} value={form.description_en} onChange={(e) => set({ description_en: e.target.value })} />
           </div>
           <div className="field span-2">
-            <label htmlFor="cp-desc-fr">Description — Français</label>
+            <label htmlFor="cp-desc-fr">Description, Français</label>
             <input id="cp-desc-fr" className="input" maxLength={200} value={form.description_fr} onChange={(e) => set({ description_fr: e.target.value })} />
           </div>
         </div>

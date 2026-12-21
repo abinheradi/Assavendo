@@ -46,6 +46,7 @@ export interface ProductForm {
   backorder_allowed: boolean;
   allow_fractional: boolean;
   weight_grams: string;
+  requires_shipping: boolean;
   length_mm: string;
   width_mm: string;
   height_mm: string;
@@ -87,7 +88,7 @@ export function blankProduct(currency: string): ProductForm {
     visible: true, b2b_only: false, category_id: '', supplier_id: '', base_price: '', compare_at_price: '',
     base_currency: currency || 'USD', unit_label: 'unit', min_order_quantity: '1', order_multiple: '1',
     max_order_quantity: '', pack_size: '1', inventory_count: '', track_inventory: false, backorder_allowed: false,
-    allow_fractional: false, weight_grams: '', length_mm: '', width_mm: '', height_mm: '', hs_code: '', barcode: '',
+    allow_fractional: false, requires_shipping: false, weight_grams: '', length_mm: '', width_mm: '', height_mm: '', hs_code: '', barcode: '',
     origin_country: '', condition: 'new', warranty_months: '', processing_days: '', video_urls: '', specs: '', supplier_sku: '',
     customer_input_kind: '', customer_input_label_fr: '', customer_input_label_en: '', customer_input_help_fr: '', customer_input_help_en: '',
     supplier_url: '', tax_class: 'standard', tags: '', gallery: '', image_url: '',
@@ -148,6 +149,7 @@ export function productToForm(p: ProductRow | Row): ProductForm {
     track_inventory: p.track_inventory === true,
     backorder_allowed: p.backorder_allowed === true,
     allow_fractional: (p as Row).allow_fractional === true,
+    requires_shipping: (p as Row).requires_shipping === true,
     weight_grams: p.weight_grams != null ? String(p.weight_grams) : '',
     length_mm: (p as Row).length_mm != null ? String((p as Row).length_mm) : '',
     width_mm: (p as Row).width_mm != null ? String((p as Row).width_mm) : '',
@@ -318,6 +320,7 @@ export function ProductModal({
     description_fr: form.description_fr,
     image_url: form.image_url,
     gallery: form.gallery.split(/\r?\n/).map((x) => x.trim()).filter(Boolean),
+    requires_shipping: form.requires_shipping,
     weight_grams: form.weight_grams === '' ? null : Number(form.weight_grams),
     length_mm: form.length_mm === '' ? null : Number(form.length_mm),
     width_mm: form.width_mm === '' ? null : Number(form.width_mm),
@@ -557,11 +560,11 @@ export function ProductModal({
           <>
             <div className="adm-form-grid">
               <div className="field">
-                <label htmlFor="pm-title-en">{fr ? 'Nom du produit — Anglais' : 'Product name — English'}</label>
+                <label htmlFor="pm-title-en">{fr ? 'Nom du produit, Anglais' : 'Product name, English'}</label>
                 <input id="pm-title-en" className="input" required maxLength={180} value={form.title_en} onChange={(e) => set({ title_en: e.target.value })} />
               </div>
               <div className="field">
-                <label htmlFor="pm-title-fr">Nom du produit — Français</label>
+                <label htmlFor="pm-title-fr">Nom du produit, Français</label>
                 <input id="pm-title-fr" className="input" required maxLength={180} value={form.title_fr} onChange={(e) => set({ title_fr: e.target.value })} />
               </div>
               <div className="field">
@@ -591,9 +594,26 @@ export function ProductModal({
                 <div className="span-2">
                   <Alert kind="warn">
                     {fr
-                      ? 'Un lot est livré sans expédition : ne l’utilisez pas pour regrouper des articles physiques, le panier ne demanderait aucune adresse. Pour un lot physique, créez un produit « physique » unique.'
-                      : 'A bundle ships without delivery: do not use it to group physical items, the cart would not ask for an address. For a physical bundle, create a single “physical” product.'}
+                      ? 'Un lot est vendu sans expédition par défaut. S’il contient des articles physiques, cochez « Ce lot doit être expédié » juste en dessous : le panier demandera alors une adresse, des frais de port et une préparation de commande seront créés.'
+                      : 'A bundle ships without delivery by default. If it contains physical items, tick “This bundle must be shipped” just below: the cart will then ask for an address, charge shipping and create a fulfilment job.'}
                   </Alert>
+                </div>
+              )}
+              {!form.product_type.startsWith('physical') && (
+                <div className="span-2">
+                  <label className="checkbox-row" htmlFor="pm-requires-shipping">
+                    <input
+                      id="pm-requires-shipping"
+                      type="checkbox"
+                      checked={form.requires_shipping}
+                      onChange={(e) => set({ requires_shipping: e.target.checked })}
+                    />
+                    <span>
+                      {fr
+                        ? 'Ce produit doit être expédié (lot d’articles physiques) : adresse obligatoire, poids et dimensions requis.'
+                        : 'This product must be shipped (physical bundle): address required, weight and dimensions needed.'}
+                    </span>
+                  </label>
                 </div>
               )}
               {form.product_type === 'physical_dropship' && form.status === 'published' && !form.supplier_id && (
@@ -701,7 +721,7 @@ export function ProductModal({
                   <Alert kind={blockingIssues.length ? 'warn' : 'info'}>
                     <strong>
                       {blockingIssues.length
-                        ? (fr ? `Fiche incomplète — publication bloquée (${blockingIssues.length})` : `Incomplete listing — publication blocked (${blockingIssues.length})`)
+                        ? (fr ? `Fiche incomplète, publication bloquée (${blockingIssues.length})` : `Incomplete listing, publication blocked (${blockingIssues.length})`)
                         : (fr ? 'Points à compléter pour une fiche parfaite' : 'Points to complete for a perfect listing')}
                     </strong>
                     <ul style={{ margin: '6px 0 0 18px', padding: 0 }}>
@@ -713,19 +733,19 @@ export function ProductModal({
                 </div>
               )}
               <div className="field span-2">
-                <label htmlFor="pm-short-en">{fr ? 'Description courte — Anglais' : 'Short description — English'}</label>
+                <label htmlFor="pm-short-en">{fr ? 'Description courte, Anglais' : 'Short description, English'}</label>
                 <input id="pm-short-en" className="input" maxLength={300} value={form.short_description_en} onChange={(e) => set({ short_description_en: e.target.value })} />
               </div>
               <div className="field span-2">
-                <label htmlFor="pm-short-fr">Description courte — Français</label>
+                <label htmlFor="pm-short-fr">Description courte, Français</label>
                 <input id="pm-short-fr" className="input" maxLength={300} value={form.short_description_fr} onChange={(e) => set({ short_description_fr: e.target.value })} />
               </div>
               <div className="field span-2">
-                <label htmlFor="pm-desc-en">{fr ? 'Description — Anglais' : 'Description — English'}</label>
+                <label htmlFor="pm-desc-en">{fr ? 'Description : Anglais' : 'Description : English'}</label>
                 <textarea id="pm-desc-en" className="textarea" rows={4} value={form.description_en} onChange={(e) => set({ description_en: e.target.value })} />
               </div>
               <div className="field span-2">
-                <label htmlFor="pm-desc-fr">Description — Français</label>
+                <label htmlFor="pm-desc-fr">Description, Français</label>
                 <textarea id="pm-desc-fr" className="textarea" rows={4} value={form.description_fr} onChange={(e) => set({ description_fr: e.target.value })} />
               </div>
             </div>
@@ -876,7 +896,7 @@ export function ProductModal({
                     <div className="adm-form-grid" style={{ marginBottom: 14 }}>
                       <div className="field">
                         <label htmlFor="pm-file-title">{fr ? 'Nom affiché au client (facultatif)' : 'Name shown to the buyer (optional)'}</label>
-                        <input id="pm-file-title" className="input" value={fileTitle} maxLength={160} onChange={(e) => setFileTitle(e.target.value)} placeholder={fr ? 'Ex. Guide complet — édition 2026' : 'e.g. Complete guide — 2026 edition'} />
+                        <input id="pm-file-title" className="input" value={fileTitle} maxLength={160} onChange={(e) => setFileTitle(e.target.value)} placeholder={fr ? 'Ex. Guide complet, édition 2026' : 'e.g. Complete guide : 2026 edition'} />
                       </div>
                       <div className="field">
                         <label htmlFor="pm-file-limit">{fr ? 'Téléchargements autorisés par acheteur' : 'Downloads allowed per buyer'}</label>

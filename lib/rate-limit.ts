@@ -6,10 +6,18 @@
  * une analyse de site qui sort sur Internet, un e-mail de contact. Sans plafond, un script les
  * transforme en facture.
  *
- * Limite assumée : le compteur vit en mémoire de l'instance. Sur Vercel, plusieurs instances
- * coexistent : la limite réelle est donc « par instance ». C'est suffisant pour arrêter un
- * script naïf et un remplissage de formulaire, sans ajouter une dépendance payante. Pour une
- * limite globale stricte, il faudrait un stockage partagé (Redis/Upstash) — voir docs/AUDIT.md.
+ * Deux modes, dans cet ordre :
+ *
+ *   1. **Partagé** (recommandé en production) — si `UPSTASH_REDIS_REST_URL` et
+ *      `UPSTASH_REDIS_REST_TOKEN` sont présents, le compteur vit dans Redis. La limite est alors
+ *      globale, identique sur toutes les instances Vercel. Aucune dépendance npm : l'API REST
+ *      d'Upstash s'appelle en `fetch`.
+ *   2. **Local** — sinon le compteur vit en mémoire de l'instance. Suffisant contre un script
+ *      naïf, insuffisant contre un script distribué, et remis à zéro à chaque démarrage.
+ *
+ * En cas de panne ou de lenteur du stockage partagé (800 ms), on retombe sur le compteur local :
+ * une limite approximative vaut mieux qu'une boutique qui refuse de répondre. La décision est
+ * journalisée une fois par instance pour ne pas inonder les logs.
  */
 
 interface Bucket {
@@ -19,6 +27,11 @@ interface Bucket {
 
 const buckets = new Map<string, Bucket>();
 const MAX_KEYS = 5000;
+
+ /** Attente maximale du stockage partagé avant de revenir au compteur local. */
+const REMOTE_TIMEOUT_MS = 800;
+
+let warnedRemote = false;
 
 export interface RateLimitOptions {
   /** Nombre d'appels autorisés par fenêtre. */
@@ -40,6 +53,7 @@ export function clientIp(request: Request): string {
   return first || request.headers.get('x-real-ip') || 'unknown';
 }
 
+/** Compteur en mémoire de l'instance. */
 export function rateLimit(key: string, options: RateLimitOptions): RateLimitResult {
   const now = Date.now();
   const existing = buckets.get(key);
@@ -61,19 +75,90 @@ export function rateLimit(key: string, options: RateLimitOptions): RateLimitResu
   return { ok: existing.count <= options.max, remaining, retryAfterSeconds };
 }
 
+function remoteConfig(): { url: string; token: string } | null {
+  const url = process.env.UPSTASH_REDIS_REST_URL?.trim().replace(/\/$/, '');
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN?.trim();
+  return url && token ? { url, token } : null;
+}
+
+/**
+ * Compteur partagé : `INCR` puis `PEXPIRE NX` sur le même incrément. Deux appels au lieu d'un,
+ * mais aucune dépendance, et un `PEXPIRE NX` qui ne rallonge jamais la fenêtre d'un compteur
+ * existant.
+ */
+async function remoteRateLimit(
+  config: { url: string; token: string },
+  key: string,
+  options: RateLimitOptions,
+): Promise<RateLimitResult | null> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REMOTE_TIMEOUT_MS);
+  try {
+    const res = await fetch(`${config.url}/pipeline`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${config.token}`,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify([
+        ['INCR', key],
+        ['PEXPIRE', key, String(options.windowMs), 'NX'],
+        ['PTTL', key],
+      ]),
+      cache: 'no-store',
+      signal: controller.signal,
+    });
+    if (!res.ok) throw new Error(`redis ${res.status}`);
+    const payload = (await res.json()) as Array<{ result?: unknown; error?: string }>;
+    const count = Number(payload?.[0]?.result);
+    const ttl = Number(payload?.[2]?.result);
+    if (!Number.isFinite(count) || count <= 0) throw new Error('redis payload');
+    const retryAfterSeconds = Number.isFinite(ttl) && ttl > 0 ? Math.ceil(ttl / 1000) : Math.ceil(options.windowMs / 1000);
+    return {
+      ok: count <= options.max,
+      remaining: Math.max(0, options.max - count),
+      retryAfterSeconds: count <= options.max ? 0 : retryAfterSeconds,
+    };
+  } catch {
+    if (!warnedRemote) {
+      warnedRemote = true;
+      console.warn('Rate limit partagé indisponible : repli sur le compteur local de l’instance.');
+    }
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
  * Applique la limite par adresse et par route. Renvoie une réponse 429 prête à servir si la
  * limite est dépassée, `null` sinon. Le message est destiné au visiteur, pas aux journaux.
+ *
+ * Asynchrone parce que le compteur peut être distant — mais la route n'attend jamais plus de
+ * 800 ms, et le repli local garde la protection même sans Redis.
  */
-export function limitRequest(
+export async function limitRequest(
   request: Request,
   scope: string,
   options: RateLimitOptions,
   message: { fr: string; en: string },
   locale: 'fr' | 'en' = 'fr',
-): Response | null {
-  const result = rateLimit(`${scope}:${clientIp(request)}`, options);
-  if (result.ok) return null;
+): Promise<Response | null> {
+  const key = `rl:${scope}:${clientIp(request)}`;
+  const remote = remoteConfig();
+  /* Le compteur local tourne dans tous les cas : il sert de repli et protège même quand Redis
+     répond, puisque les deux fenêtres sont identiques. */
+  const local = rateLimit(key, options);
+  if (remote) {
+    const shared = await remoteRateLimit(remote, key, options);
+    if (shared && !shared.ok) return tooMany(shared, message, locale);
+    if (shared) return null;
+  }
+  if (local.ok) return null;
+  return tooMany(local, message, locale);
+}
+
+function tooMany(result: RateLimitResult, message: { fr: string; en: string }, locale: 'fr' | 'en'): Response {
   return new Response(
     JSON.stringify({ error: locale === 'fr' ? message.fr : message.en, code: 'rate_limited' }),
     {

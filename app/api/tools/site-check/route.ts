@@ -45,7 +45,7 @@ async function fetchText(root: URL, path: string, timeoutMs = 5000): Promise<{ s
 
 export async function GET(request: NextRequest) {
   /* Chaque analyse sort sur Internet et peut consommer un quota facturé : on plafonne. */
-  const limited = limitRequest(request, 'site-check', { max: 10, windowMs: 10 * 60 * 1000 },
+  const limited = await limitRequest(request, 'site-check', { max: 10, windowMs: 10 * 60 * 1000 },
     { fr: 'Trop d’analyses demandées. Réessayez dans quelques minutes.', en: 'Too many checks requested. Try again in a few minutes.' });
   if (limited) return limited;
 

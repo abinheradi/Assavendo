@@ -1701,7 +1701,7 @@ Les traitements sont décrits dans la Politique de confidentialité d'Assavendo 
 
 Pour adresser une demande de rétractation, de retour, de réparation, de remplacement ou de remboursement :
 
-- **Assavendo – Service retours** — [[LEGAL_NAME]]
+- **Assavendo – Service retours**, [[LEGAL_NAME]]
 - **E-mail (retours et service client) :** [[EMAIL]]
 - **Adresse de notification :** [[ADDRESS]]
 - **Site internet :** [[SITE]]

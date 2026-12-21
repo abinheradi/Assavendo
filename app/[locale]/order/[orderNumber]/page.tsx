@@ -105,7 +105,7 @@ export default function OrderPage() {
   const locale_ = locale as 'fr' | 'en';
   const hasDigital = data.items.some((item) => String(item.type ?? '').startsWith('digital'));
   /* Livraison : uniquement s'il y a vraiment quelque chose à livrer. Un domaine ou un fichier
-     n'a pas de colis — afficher « nous préparons votre colis » sur une commande de domaine était
+     n'a pas de colis, afficher « nous préparons votre colis » sur une commande de domaine était
      une promesse fausse. */
   const hasPhysical = data.items.some((item) => String(item.type ?? '') === 'physical');
   const showDelivery = hasPhysical && data.shipments.length === 0;
@@ -147,8 +147,8 @@ export default function OrderPage() {
             <Clock size={17} />
             <span>
               {locale_ === 'fr'
-                ? 'Paiement reçu. Nous finalisons l’enregistrement de la commande — actualisez dans quelques secondes.'
-                : 'Payment received. We are finalising the order record — refresh in a few seconds.'}
+                ? 'Paiement reçu. Nous finalisons l’enregistrement de la commande, actualisez dans quelques secondes.'
+                : 'Payment received. We are finalising the order record, refresh in a few seconds.'}
             </span>
           </div>
         )}

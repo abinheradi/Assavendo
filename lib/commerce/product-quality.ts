@@ -20,6 +20,8 @@ export interface ProductQualityInput {
   width_mm?: number | null;
   height_mm?: number | null;
   min_order_quantity?: number | null;
+  /** A bundle of physical items ships even though its type is not physical. */
+  requires_shipping?: boolean;
   /** Active delivery files. A digital product without one has nothing to deliver. */
   file_count?: number | null;
 }
@@ -46,8 +48,10 @@ function images(p: ProductQualityInput): number {
 
 export function productQualityIssues(p: ProductQualityInput): ProductQualityIssue[] {
   const issues: ProductQualityIssue[] = [];
-  const physical = p.product_type === 'physical_dropship';
-  const digital = p.product_type.startsWith('digital');
+  /* Un lot peut contenir des articles physiques : il doit alors fournir poids et dimensions,
+     comme un produit expédié, sinon l'étiquette de transport est impossible à produire. */
+  const physical = p.product_type === 'physical_dropship' || p.requires_shipping === true;
+  const digital = p.product_type.startsWith('digital') && p.requires_shipping !== true;
 
   if (!String(p.title_fr ?? '').trim()) {
     issues.push({ field: 'title_fr', fr: 'Le titre français est vide.', en: 'The French title is empty.', blocking: true });
@@ -140,6 +144,6 @@ export function blockingQualityIssues(p: ProductQualityInput): ProductQualityIss
 export function qualityRefusalMessage(issues: ProductQualityIssue[], locale: 'fr' | 'en' = 'fr'): string {
   const list = issues.map((i) => (locale === 'fr' ? i.fr : i.en)).join(' ');
   return locale === 'fr'
-    ? `Publication refusée — la fiche est incomplète. ${list}`
-    : `Publication refused — the listing is incomplete. ${list}`;
+    ? `Publication refusée, la fiche est incomplète. ${list}`
+    : `Publication refused, the listing is incomplete. ${list}`;
 }

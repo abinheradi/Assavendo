@@ -44,6 +44,9 @@ const NUMERIC_KEYS: Record<string, { min: number; max: number; integer?: boolean
   reservation_ttl_minutes: { min: 5, max: 120, integer: true, label: 'Stock reservation duration' },
   domain_default_period: { min: 1, max: 10, integer: true, label: 'Default registration period' },
   domain_renewal_horizon_days: { min: 3, max: 60, integer: true, label: 'Renewal window' },
+  /* TVA applicable aux renouvellements de domaine (les commandes passent par Stripe Tax).
+     0 par défaut : tant que l'exploitant ne renseigne pas son taux, rien ne change. */
+  store_vat_rate: { min: 0, max: 30, label: 'VAT rate on renewals (%)' },
 };
 
 const BOOLEAN_KEYS = new Set(['dropshipping_enabled', 'coupons_stack_with_tiers', 'domain_lock_after_register', 'domain_privacy_after_register']);

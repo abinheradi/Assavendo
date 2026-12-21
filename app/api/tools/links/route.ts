@@ -31,7 +31,7 @@ async function checkOne(link: { url: string; internal: boolean }): Promise<LinkR
 export async function GET(request: NextRequest) {
   /* Outil gratuit côté visiteur, mais chaque appel sort sur Internet depuis nos serveurs :
      on plafonne par adresse pour qu'il ne devienne pas un relais. */
-  const limited = limitRequest(request, 'link-audit', { max: 15, windowMs: 10 * 60 * 1000 },
+  const limited = await limitRequest(request, 'link-audit', { max: 15, windowMs: 10 * 60 * 1000 },
     { fr: 'Trop d’analyses demandées. Réessayez dans quelques minutes.', en: 'Too many checks requested. Try again in a few minutes.' });
   if (limited) return limited;
 

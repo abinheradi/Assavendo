@@ -19,7 +19,7 @@ export const dynamic = 'force-dynamic';
  */
 export async function POST(request: NextRequest) {
   /* Le clic « Résoudre » envoie un e-mail : il ne doit pas devenir une machine à spam. */
-  const limited = limitRequest(request, 'order-resolve', { max: 6, windowMs: 15 * 60 * 1000 },
+  const limited = await limitRequest(request, 'order-resolve', { max: 6, windowMs: 15 * 60 * 1000 },
     { fr: 'Trop de demandes. Réessayez dans quelques minutes.', en: 'Too many requests. Try again in a few minutes.' });
   if (limited) return limited;
 
@@ -79,7 +79,7 @@ export async function POST(request: NextRequest) {
     });
 
     await alertAdmin({
-      subject: `Client demande une résolution — ${order.order_number}`,
+      subject: `Client demande une résolution, ${order.order_number}`,
       summary: failed.length
         ? `Le client a cliqué sur « Résoudre » depuis sa page de commande. ${failed.length} enregistrement(s) de domaine bloqué(s).`
         : 'Le client a cliqué sur « Résoudre » depuis sa page de commande (aucun domaine en échec détecté).',

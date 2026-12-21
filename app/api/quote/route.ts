@@ -16,7 +16,7 @@ export const dynamic = 'force-dynamic';
  */
 export async function POST(request: NextRequest) {
   /* Un devis recalcule des prix et peut appeler le taux de change : on plafonne par adresse. */
-  const limited = limitRequest(request, 'quote', { max: 30, windowMs: 5 * 60 * 1000 },
+  const limited = await limitRequest(request, 'quote', { max: 30, windowMs: 5 * 60 * 1000 },
     { fr: 'Trop de demandes de prix. Patientez un instant.', en: 'Too many price requests. Please wait a moment.' });
   if (limited) return limited;
   const { token, fresh } = tokenFromRequest(request);

@@ -276,7 +276,7 @@ export async function syncDomainPrices(force = false): Promise<SyncResult> {
 
     /* Écriture par paquets, et en deux passes : les lignes existantes (avec `id`) d'un côté,
        les nouvelles de l'autre. Un lot mixte dépend d'un comportement de PostgREST sur les
-       colonnes absentes — deux lots homogènes, non. */
+       colonnes absentes, deux lots homogènes, non. */
     const batches: { rows: Record<string, unknown>[]; existing: boolean }[] = [
       { rows: updates, existing: true },
       { rows: inserts, existing: false },

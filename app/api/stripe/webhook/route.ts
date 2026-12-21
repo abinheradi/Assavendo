@@ -5,7 +5,6 @@ import {
   cancelPendingOrder,
   markOrderPaid,
   recordRefund,
-  recordStripeEvent,
   type OrderAddress,
 } from '../../../../lib/commerce/orders';
 import { autoPlaceSupplierOrder } from '../../../../lib/suppliers/auto-order';
@@ -52,11 +51,27 @@ export async function POST(request: NextRequest) {
 
   const sb = createAdminClient();
 
-  try {
-    // Fast path: deduplicate by Stripe event id.
-    const { data: seen } = await sb.from('stripe_events').select('id, order_id').eq('id', event.id).maybeSingle();
-    if (seen) return NextResponse.json({ received: true, duplicate: true });
+  /* Réclamation atomique **avant** le travail : l'insertion est la serrure. Deux livraisons
+     simultanées du même événement ne peuvent plus traiter toutes les deux. Si le traitement
+     échoue plus bas, la réclamation est libérée pour que la nouvelle tentative de Stripe passe. */
+  const { data: claimed, error: claimError } = await sb.rpc('av_claim_stripe_event', {
+    p_event_id: event.id,
+    p_event_type: event.type,
+  });
+  if (claimError) {
+    console.error('Stripe event claim failed', event.type, claimError.message);
+    return NextResponse.json({ error: 'Webhook processing failed. Stripe may retry.' }, { status: 500 });
+  }
+  if (!claimed) return NextResponse.json({ received: true, duplicate: true });
 
+  /* La ligne de réclamation porte l'événement ; l'identifiant de commande y est rattaché dès
+     qu'il est connu, pour que la table reste un registre lisible. */
+  const linkEvent = async (orderId: string | null) => {
+    if (!orderId) return;
+    await sb.from('stripe_events').update({ order_id: orderId }).eq('id', event.id);
+  };
+
+  try {
     const findOrderBySession = async (sessionId: string) => {
       const { data } = await sb.from('orders').select('id').eq('stripe_session_id', sessionId).maybeSingle();
       return data?.id ?? null;
@@ -69,12 +84,11 @@ export async function POST(request: NextRequest) {
         const orderIdFromMeta = typeof session.metadata?.order_id === 'string' ? session.metadata.order_id : null;
         const orderId = orderIdFromMeta ?? (await findOrderBySession(session.id));
         if (!orderId) {
-          await recordStripeEvent(event.id, event.type, null);
           return NextResponse.json({ received: true, unmatched: true });
         }
         if (session.payment_status !== 'paid') {
           // Delayed payment methods: keep pending, remember the event so retries work.
-          await recordStripeEvent(event.id, event.type, orderId);
+          await linkEvent(orderId);
           return NextResponse.json({ received: true, pending: true });
         }
         const details = session.collected_information?.shipping_details;
@@ -91,7 +105,7 @@ export async function POST(request: NextRequest) {
           stripeEventType: event.type,
         });
         /* Un domaine payé est enregistré ici, tout de suite : le client ne doit jamais attendre
-           qu'un opérateur clique. La même fonction sert à la page de confirmation — une seule
+           qu'un opérateur clique. La même fonction sert à la page de confirmation, une seule
            suite d'actions, quel que soit le chemin qui constate le paiement. */
         const fulfilment = await fulfilPaidOrder(orderId, { stripe, session }).catch((error) => {
           console.error('Paid order fulfilment failed', orderId, error instanceof Error ? error.message : 'unknown');
@@ -105,7 +119,7 @@ export async function POST(request: NextRequest) {
         } catch {
           supplier = null;
         }
-        await recordStripeEvent(event.id, event.type, orderId);
+        await linkEvent(orderId);
         return NextResponse.json({ received: true, alreadyPaid: result.alreadyPaid, fulfilment, supplier });
       }
       case 'checkout.session.expired':
@@ -115,9 +129,7 @@ export async function POST(request: NextRequest) {
         const orderId = orderIdFromMeta ?? (await findOrderBySession(session.id));
         if (orderId) {
           await cancelPendingOrder(orderId, event.type === 'checkout.session.expired' ? 'checkout session expired' : 'payment failed');
-          await recordStripeEvent(event.id, event.type, orderId);
-        } else {
-          await recordStripeEvent(event.id, event.type, null);
+          await linkEvent(orderId);
         }
         return NextResponse.json({ received: true });
       }
@@ -126,9 +138,7 @@ export async function POST(request: NextRequest) {
         const orderId = typeof intent.metadata?.order_id === 'string' ? intent.metadata.order_id : null;
         if (orderId) {
           await cancelPendingOrder(orderId, 'payment failed');
-          await recordStripeEvent(event.id, event.type, orderId);
-        } else {
-          await recordStripeEvent(event.id, event.type, null);
+          await linkEvent(orderId);
         }
         return NextResponse.json({ received: true });
       }
@@ -145,7 +155,6 @@ export async function POST(request: NextRequest) {
             status: charge.refunded ? 'full' : 'partial',
           });
         }
-        await recordStripeEvent(event.id, event.type, null);
         return NextResponse.json({ received: true });
       }
       case 'charge.dispute.created': {
@@ -158,16 +167,20 @@ export async function POST(request: NextRequest) {
           kind: 'dispute',
           status: dispute.status,
         });
-        await recordStripeEvent(event.id, event.type, null);
         return NextResponse.json({ received: true });
       }
       default:
-        await recordStripeEvent(event.id, event.type, null);
         return NextResponse.json({ received: true, ignored: true });
     }
   } catch (error) {
     console.error('Stripe webhook processing failed', event.type, error instanceof Error ? error.message : 'unknown');
-    // Returning 500 lets Stripe retry; processing is idempotent.
+    /* La réclamation est libérée : sans cela, la nouvelle tentative de Stripe serait vue comme un
+       doublon et l'événement serait perdu. C'est le piège classique du verrou. */
+    try {
+      await sb.rpc('av_release_stripe_event', { p_event_id: event.id });
+    } catch {
+      /* Rien de plus à faire : le prochain passage échouera de la même façon, et l'alerte existe. */
+    }
     return NextResponse.json({ error: 'Webhook processing failed. Stripe may retry.' }, { status: 500 });
   }
 }

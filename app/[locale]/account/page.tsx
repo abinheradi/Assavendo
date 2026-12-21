@@ -387,7 +387,7 @@ export default function AccountPage() {
                   <tr>
                     <td colSpan={5} style={{ background: 'var(--bg-subtle)' }}>
                       <div style={{ padding: '10px 4px' }}>
-                        <p style={{ margin: '0 0 8px', fontWeight: 600, fontSize: '0.9rem' }}>{labels.detail} — {o.order_number}</p>
+                        <p style={{ margin: '0 0 8px', fontWeight: 600, fontSize: '0.9rem' }}>{labels.detail} : {o.order_number}</p>
                         {o.items && o.items.length > 0 ? (
                           <table className="data-table" style={{ background: 'transparent' }}>
                             <thead>

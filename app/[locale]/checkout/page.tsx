@@ -407,7 +407,7 @@ export default function CheckoutPage() {
         return;
       }
       if (attempt === 0) {
-        setPayError(fr ? 'Connexion interrompue — nouvel essai automatique…' : 'Connection dropped — retrying automatically…');
+        setPayError(fr ? 'Connexion interrompue, nouvel essai automatique…' : 'Connection dropped, retrying automatically…');
       }
     }
     setPayError(fr
@@ -811,7 +811,7 @@ export default function CheckoutPage() {
                             <option key={carrier.name} value={carrier.name}>
                               {carrier.name}
                               {carrier.minDays !== null && carrier.maxDays !== null ? ` · ${carrier.minDays}–${carrier.maxDays} j` : ''}
-                              {' — '}
+                              {', '}
                               {store.formatPrice(carrier.priceMinor, carrier.currency)}
                             </option>
                           ))}

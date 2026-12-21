@@ -238,7 +238,7 @@ export default function CartPage({ params }: { params: Promise<{ locale: string 
               </div>
               {pricing.appliedCoupon && (
                 <div className="alert alert-success" style={{ marginTop: 8 }}>
-                  {t('couponApplied')} : {pricing.appliedCoupon.code} — {pricing.appliedCoupon.label}
+                  {t('couponApplied')} : {pricing.appliedCoupon.code}, {pricing.appliedCoupon.label}
                   <button className="text-btn" onClick={() => { setCoupon(''); void store.applyCoupon(null); }}>{t('couponRemove')}</button>
                 </div>
               )}
@@ -266,7 +266,7 @@ export default function CartPage({ params }: { params: Promise<{ locale: string 
                   ? <>{money(shippingPreviewMinor, currency)}<span className="summary-note" style={{ display: 'block', margin: 0, fontSize: '0.72rem' }}>{choice?.carrier}{choice?.minDays != null && choice?.maxDays != null ? ` · ${choice.minDays}–${choice.maxDays} ${t('days')}` : ''}</span></>
                   : physicalGroups(pricing).length > 0
                     ? pricing.countryCode
-                      ? <>{money(ruleShippingMinor, currency)}<span className="summary-note" style={{ display: 'block', margin: 0, fontSize: '0.72rem' }}>{locale === 'fr' ? 'estimation — choisissez un transporteur' : 'estimate — choose a carrier'}</span></>
+                      ? <>{money(ruleShippingMinor, currency)}<span className="summary-note" style={{ display: 'block', margin: 0, fontSize: '0.72rem' }}>{locale === 'fr' ? 'estimation, choisissez un transporteur' : 'estimate, choose a carrier'}</span></>
                       : t('calculatedAtCheckout')
                     : ruleShippingMinor === 0 ? t('free') : money(ruleShippingMinor, currency)}
               </span>

@@ -227,7 +227,7 @@ export function DomainSearch({
                     <td>
                       {available && <span className="domain-state domain-state-ok">{fr ? 'Disponible' : 'Available'}</span>}
                       {row.status === 'taken' && <span className="domain-state domain-state-no">{fr ? 'Déjà pris' : 'Taken'}</span>}
-                      {row.premium && row.status !== 'taken' && <span className="domain-state domain-state-warn">{fr ? 'Premium — sur devis' : 'Premium — on quote'}</span>}
+                      {row.premium && row.status !== 'taken' && <span className="domain-state domain-state-warn">{fr ? 'Premium, sur devis' : 'Premium, on quote'}</span>}
                       {row.status === 'unsupported' && <span className="domain-state domain-state-no">{fr ? 'Non vendue' : 'Not sold'}</span>}
                       {row.status === 'invalid' && <span className="domain-state domain-state-no">{fr ? 'Nom invalide' : 'Invalid name'}</span>}
                       {row.status === 'unknown' && <span className="domain-state">{fr ? 'À vérifier' : 'To check'}</span>}

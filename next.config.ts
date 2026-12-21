@@ -10,14 +10,25 @@ const csp = [
   "default-src 'self'",
   "base-uri 'self'",
   "object-src 'none'",
+  /**
+   * `'unsafe-inline'` reste nécessaire pour les scripts de démarrage que Next.js injecte dans le
+   * document. Un nonce par requête supprimerait cette tolérance, mais rendrait **chaque page
+   * dynamique** : la coquille HTML n'est plus identique pour tous les visiteurs, donc plus de
+   * cache CDN. C'est un arbitrage de produit, pas un oubli — voir docs/AUDIT_FINAL_2026-12-21.md.
+   * En attendant, `script-src-attr 'none'` ferme la porte la plus facile : aucun attribut
+   * `onclick=` / `onerror=` ne peut s'exécuter, même injecté.
+   */
   "script-src 'self' 'unsafe-inline'",
+  "script-src-attr 'none'",
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "font-src 'self' data: https://fonts.gstatic.com",
   "img-src 'self' data: blob: https:",
   "media-src 'self' blob: https:",
   "connect-src 'self' https://*.supabase.co https://api.stripe.com",
   "frame-src https://js.stripe.com https://hooks.stripe.com https://checkout.stripe.com",
-  "form-action 'self' https://checkout.stripe.com",
+  "worker-src 'self' blob:",
+  "manifest-src 'self'",
+  "form-action 'self'",
   "frame-ancestors 'none'",
   'upgrade-insecure-requests',
 ].join('; ');

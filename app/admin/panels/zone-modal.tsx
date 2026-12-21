@@ -93,7 +93,7 @@ export function ZoneModal({
           </div>
           <div className="field">
             <label htmlFor="zm-countries">{fr ? 'Pays de destination (codes ISO 2 lettres)' : 'Destination countries (2-letter ISO codes)'}</label>
-            <input id="zm-countries" className="input" required placeholder="FR, BE, DE — ou ALL" value={form.country_codes} onChange={(e) => set({ country_codes: e.target.value.toUpperCase() })} />
+            <input id="zm-countries" className="input" required placeholder="FR, BE, DE, ou ALL" value={form.country_codes} onChange={(e) => set({ country_codes: e.target.value.toUpperCase() })} />
             <span className="hint">{fr
               ? 'Séparés par des virgules. Écrivez ALL (ou MONDE) pour couvrir tous les pays : la règle s’applique alors à chaque destination, y compris celles ajoutées plus tard.'
               : 'Comma-separated. Type ALL (or WORLD) to cover every country: the rule then applies to any destination, including ones added later.'}</span>

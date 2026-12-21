@@ -249,6 +249,8 @@ export async function createPendingOrder(input: CreateOrderInput): Promise<{ ord
       effective_unit_price_minor: line.effectiveUnitPriceMinor,
       line_total_minor: line.lineTotalMinor,
       supplier_id: line.supplierId,
+      /* Le type ne suffit plus : un lot d'articles physiques doit lui aussi partir en préparation. */
+      requires_shipping: line.physical === true,
       customer_input: line.customerInput ?? null,
     },
   }));
@@ -262,7 +264,7 @@ export async function createPendingOrder(input: CreateOrderInput): Promise<{ ord
   const trackedProductIds = payload.lines.filter((l) => !isDigitalType(l.type) || l.type === 'bundle').map((l) => l.productId);
   if (trackedProductIds.length) {
     /* supabase-js resolves with { error } instead of throwing, so the rejection
-       has to be read explicitly — otherwise an oversold cart silently created an
+       has to be read explicitly, otherwise an oversold cart silently created an
        order with no stock reservation at all. */
     const { error: reserveError } = await sb.rpc('av_reserve_inventory', {
       p_order: order.id,
@@ -410,7 +412,8 @@ export async function markOrderPaid(orderId: string, details: PaidSessionDetails
   }
 
   // Physical dropshipping: one fulfilment job per supplier, idempotent via unique(order_id, supplier_id).
-  const physicalItems = orderItems.filter((item) => item.product_type && isPhysicalType(item.product_type));
+  const physicalItems = orderItems.filter((item) => item.snapshot?.requires_shipping === true
+    || (item.product_type ? isPhysicalType(item.product_type) : false));
   const bySupplier = new Map<string, Array<Record<string, unknown>>>();
   for (const item of physicalItems) {
     const supplierId = typeof item.snapshot?.supplier_id === 'string' ? item.snapshot.supplier_id : null;
@@ -442,18 +445,26 @@ export async function markOrderPaid(orderId: string, details: PaidSessionDetails
     events.push({ type: 'fulfillment_queued', message: `Supplier fulfilment queued for ${bySupplier.size} supplier(s).` });
   }
 
-  // Coupon redemption record (coupon was already validated and discounted in the quote).
+  /* Coupon : la place est décidée et écrite dans la même transaction, sous verrou du coupon
+     (`av_redeem_coupon`). Avant, on insérait la ligne après coup sans contrainte : une livraison
+     rejouée comptait deux fois, et deux paiements simultanés pouvaient dépasser la limite. */
   if (order.discount_minor > 0 && metadata.coupon_code) {
-    const couponCode = String(metadata.coupon_code);
-    const { data: coupon } = await sb.from('coupons').select('id').eq('code', couponCode).maybeSingle();
-    if (coupon?.id) {
-      await sb.from('coupon_redemptions').insert({
-        coupon_id: coupon.id,
-        order_id: orderId,
-        customer_id: order.customer_id ?? null,
-        customer_email: order.customer_email ?? null,
-        amount_minor: Number(order.discount_minor),
-        currency: order.base_currency,
+    const { data: verdict, error: couponError } = await sb.rpc('av_redeem_coupon', {
+      p_code: String(metadata.coupon_code),
+      p_order_id: orderId,
+      p_customer_id: order.customer_id ?? null,
+      p_email: order.customer_email ?? null,
+      p_amount_minor: Number(order.discount_minor),
+      p_currency: String(order.base_currency ?? 'EUR'),
+    });
+    if (couponError) {
+      console.error('Coupon redemption failed', couponError.message);
+    } else if (verdict === 'limit_reached') {
+      /* Le client a payé avec la remise : on ne la retire pas, mais l'exploitant doit le savoir
+        , soit la limite était trop basse, soit deux paniers ont couru ensemble. */
+      events.push({
+        type: 'coupon_limit_exceeded',
+        message: `Coupon ${String(metadata.coupon_code)} : limite d'utilisation atteinte au moment de la livraison.`,
       });
     }
   }
@@ -520,7 +531,7 @@ export async function markOrderPaid(orderId: string, details: PaidSessionDetails
       itemLines: orderItems.map((item) => ({
         /* The requested domain is part of what was bought: it belongs in the confirmation. */
         title: (item as { customer_input?: string | null }).customer_input
-          ? `${item.title_snapshot} — ${(item as { customer_input?: string | null }).customer_input}`
+          ? `${item.title_snapshot}, ${(item as { customer_input?: string | null }).customer_input}`
           : item.title_snapshot,
         quantity: Number(item.quantity),
         totalLabel: formatMinor(Number(item.line_total_minor ?? item.unit_price_minor ?? 0), currency, 'fr'),
@@ -592,32 +603,77 @@ export async function recordRefund(params: {
   status: string;
 }): Promise<void> {
   const sb = createAdminClient();
-  type RefundOrder = { id: string; payment_status: string; refunded_minor: number; base_currency: string };
+  type RefundOrder = { id: string; payment_status: string; refunded_minor: number; total_minor: number; base_currency: string };
   let order: RefundOrder | null = null;
   if (params.paymentIntentId) {
-    const { data } = await sb.from('orders').select('id, payment_status, refunded_minor, base_currency').eq('stripe_payment_intent_id', params.paymentIntentId).maybeSingle();
+    const { data } = await sb
+      .from('orders')
+      .select('id, payment_status, refunded_minor, total_minor, base_currency')
+      .eq('stripe_payment_intent_id', params.paymentIntentId)
+      .maybeSingle();
     order = (data as RefundOrder | null) ?? null;
   }
   if (!order) return;
-  const refunded = Number(order.refunded_minor ?? 0) + Math.max(0, Math.round(params.amountMinor));
-  const paymentStatus = params.kind === 'dispute' ? 'disputed' : 'partially_refunded';
+
+  const amount = Math.max(0, Math.round(params.amountMinor));
+  /* Stripe réémet `charge.refunded` avec un montant **cumulé**, et peut rejouer un événement.
+     On enregistre donc le montant tel que Stripe le donne (jamais une addition), et on ignore un
+     remboursement déjà écrit : sans cela, un remboursement de 20 € sur 100 € finissait à 40 €
+     dans les comptes. */
+  if (params.kind === 'refund') {
+    const previous = Number(order.refunded_minor ?? 0);
+    if (amount < previous) return;
+    if (amount === previous && params.status !== 'full') {
+      const { data: existing } = await sb
+        .from('payments')
+        .select('id')
+        .eq('order_id', order.id)
+        .eq('provider_ref', params.chargeId ?? '')
+        .eq('kind', 'refund')
+        .eq('amount_minor', amount)
+        .maybeSingle();
+      if (existing) return;
+    }
+  } else {
+    const { data: existing } = await sb
+      .from('payments')
+      .select('id')
+      .eq('order_id', order.id)
+      .eq('provider_ref', params.chargeId ?? '')
+      .eq('kind', 'dispute')
+      .eq('status', params.status)
+      .maybeSingle();
+    if (existing) return;
+  }
+
+  const total = Number(order.total_minor ?? 0);
+  const refunded = params.kind === 'refund'
+    ? Math.max(Number(order.refunded_minor ?? 0), amount)
+    : Number(order.refunded_minor ?? 0);
+  const fullyRefunded = params.kind === 'refund' && total > 0 && refunded >= total;
+  const paymentStatus = params.kind === 'dispute' ? 'disputed' : fullyRefunded ? 'refunded' : 'partially_refunded';
+
   await sb.from('orders').update({ refunded_minor: refunded, payment_status: paymentStatus, updated_at: new Date().toISOString() }).eq('id', order.id);
   await sb.from('payments').insert({
     order_id: order.id,
     provider: 'stripe',
     provider_ref: params.chargeId,
     kind: params.kind,
-    amount_minor: Math.max(0, Math.round(params.amountMinor)),
+    amount_minor: amount,
     currency: params.currency.toUpperCase(),
     status: params.status,
   });
   await sb.from('order_events').insert({
     order_id: order.id,
     type: params.kind === 'dispute' ? 'dispute_opened' : 'refunded',
-    message: params.kind === 'dispute' ? 'Dispute opened with payment provider.' : 'Refund recorded.',
-    metadata: { amount_minor: params.amountMinor, currency: params.currency },
+    message: params.kind === 'dispute'
+      ? 'Dispute opened with payment provider.'
+      : fullyRefunded ? 'Full refund recorded.' : 'Partial refund recorded.',
+    metadata: { amount_minor: amount, currency: params.currency, refunded_minor: refunded, total_minor: total },
   });
-  if (params.kind === 'refund') {
+  /* Les fichiers achetés sont retirés uniquement quand la commande est intégralement remboursée :
+     un remboursement partiel (frais de port, geste commercial) ne doit pas couper l'accès. */
+  if (fullyRefunded) {
     await sb.from('download_grants').update({ revoked_at: new Date().toISOString() }).eq('order_id', order.id).is('revoked_at', null);
   }
 }

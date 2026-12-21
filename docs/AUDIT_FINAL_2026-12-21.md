@@ -103,19 +103,18 @@ garde partagé `lib/ai/guard.ts`.
 
 ---
 
-## 5. Points restants, assumés et documentés
+## 5. Ce qui reste ouvert (et pourquoi)
 
-| Défaut | Impact | Pourquoi il reste |
+Les points de la première version de ce tableau ont été traités dans la passe décrite au §7.
+Il en reste trois, plus deux décisions qui ne relèvent pas du code.
+
+| Point | État | Pourquoi |
 |---|---|---|
-| `AV-20261221-00013`, `-00014`, `-00015` : **trois commandes payées pour le même domaine** `assavendo.com` | le client a payé trois fois | décision commerciale (remboursement ou avoir) : ce n'est pas au code de trancher. Les lignes de suivi sont en place ; une seule ligne peut exister par domaine, c'est la contrainte |
-| Solde revendeur DNA vide | aucun domaine ne peut être enregistré aujourd'hui | action de l'exploitant (rechargement), alertes déjà en place |
-| `stripe_events` ne contient que 4 lignes pour 10 paiements | la réconciliation par la page de confirmation ne laisse pas de trace d'événement | sans conséquence sur les données ; à compléter si l'on veut un registre d'événements exhaustif |
-| CSP en `unsafe-inline` | un XSS injecté s'exécuterait | nonce par requête = chantier à tester sur toutes les pages |
-| Limite de débit par instance | un script distribué passe | demande un Redis/Upstash |
-| Pas de test de bout en bout | régression d'intégration invisible | Playwright + Stripe de test |
-| Pas de vraie zone DNS | le client ne gère que les serveurs de noms | l'API du registraire n'expose pas la zone |
-| Renouvellement en USD sans TVA | écart comptable possible | décision comptable |
-| Coupons : `max_redemptions` vérifié puis incrémenté | deux paiements simultanés peuvent dépasser le plafond d'une unité | correction propre = compteur atomique en SQL |
+| `AV-20261221-00013`, `-00014`, `-00015` : trois commandes payées pour `assavendo.com` | ouvert | décision commerciale (remboursement ou avoir). Le code ne peut pas trancher ; les trois commandes et leurs paiements sont visibles dans l'admin |
+| Solde revendeur DNA vide (`Deposit:10001`) | ouvert | action de l'exploitant : recharger le solde, puis Admin › Commande › « Enregistrer ». L'alerte et l'e-mail partent automatiquement |
+| Vraie zone DNS dans le compte client | non disponible | l'API du registraire n'expose aucun endpoint de zone. Le client gère les serveurs de noms, l'aide affiche les enregistrements A/CNAME/MX/TXT à créer, et l'exploitant les applique. Dès qu'un fournisseur DNS est retenu (Cloudflare, par exemple), le branchement se fait derrière `lib/domains/` sans toucher à l'écran |
+| Nonce CSP | décision assumée | un nonce par requête rend **chaque page dynamique** : la coquille HTML cesse d'être identique pour tous, donc plus de cache CDN (`s-maxage=60`). Le compromis retenu : `'unsafe-inline'` sur les scripts Next.js, mais `script-src-attr 'none'` (aucun `onclick=`/`onerror=`) et `form-action 'self'` |
+| Preuve d'exécution réelle (registraire, Stripe, e-mail) | hors sandbox | aucun réseau sortant ici ; les chemins sont couverts par leurs gardes, leurs alertes et les tests d'invariants |
 
 ---
 
@@ -138,3 +137,121 @@ En base (production) :
 Non vérifiable depuis la sandbox (pas de réseau sortant) : aucun appel réel au registraire, à
 Stripe ou au service e-mail. Les chemins correspondants sont couverts par leurs gardes, leurs
 alertes et les tests d'invariants, mais la preuve d'exécution viendra d'une commande réelle.
+
+---
+
+## 7. Passe de correction complète (même journée)
+
+Les deux audits listaient des défauts « à corriger », pas seulement à documenter. Voici ce qui a
+été corrigé, avec ce qui le prouve.
+
+### 7.1 Limitation de débit réellement partagée
+
+`lib/rate-limit.ts` utilise désormais **Upstash REST** (`INCR` + `PEXPIRE NX` + `PTTL`, 800 ms de
+patience) au lieu d'un compteur en mémoire, qui repartait à zéro à chaque instance. Le repli local
+reste là quand Upstash n'est pas configuré, pour que le site ne tombe jamais. `limitRequest` est
+devenue **asynchrone** : les **21 routes** qui l'appellent ont été reprises (`await`), et les images
+et vidéos média ont reçu un plafond de 300/min. `tests/rate-limit.test.mjs` couvre la fenêtre, le
+plafond et la clé par IP. Le test de bout en bout vérifie que le formulaire de contact finit bien
+par répondre `429` avec `Retry-After`.
+
+### 7.2 Webhook Stripe : plus de double traitement
+
+La déduplication était faite **après** le travail : deux livraisons simultanées du même événement
+faisaient chacune leur effet. Les nouvelles fonctions `av_claim_stripe_event` /
+`av_release_stripe_event` (migration `20261227090000`) posent la serrure **avant** le traitement ;
+en cas d'échec, le verrou est **libéré**, sinon la reprise de Stripe serait vue comme un doublon et
+l'événement perdu. Testé en base : premier claim `true`, second `false`, release `true`. La page de
+confirmation enregistre maintenant l'événement de réconciliation (`reconcile:<session>`).
+
+### 7.3 Coupons : plafond atomique
+
+Lecture puis incrément : deux paiements simultanés pouvaient dépasser `max_redemptions` d'une
+unité, et une livraison rejouée comptait deux fois. Migration `20261227100000` : index unique
+partiel `(coupon_id, order_id)` + `av_redeem_coupon` sous `for update`, qui renvoie
+`ok | already_redeemed | limit_reached | unknown_coupon`. `lib/commerce/orders.ts` utilise le RPC et
+journalise `coupon_limit_exceeded` au lieu de laisser passer.
+
+### 7.4 TVA sur les renouvellements
+
+Nouveau réglage `store_vat_rate` (0–30 %, dans Admin › Réglages), colonne
+`domain_renewals.tax_minor`, et facture ventilée : une ligne nette, une ligne TVA. Le montant débité
+reste `amount_minor` (total) ; `tax_minor` en est la part. La facture du renouvellement affiche donc
+la même ventilation qu'une commande.
+
+### 7.5 Plus aucune trace technique pour un défaut de configuration
+
+`getAdminContext()` ne lève plus : une variable Supabase manquante donnait un **500** avec une
+trace serveur sur toutes les routes d'administration ; elle donne maintenant un **401** propre,
+avec le détail dans les journaux. La recherche de commande répond **503** (« momentanément
+indisponible ») au lieu de **500**.
+
+### 7.6 Moindre privilège sur les fonctions SQL
+
+PostgreSQL accorde `EXECUTE` à `PUBLIC` par défaut : seize fonctions `security definer` étaient donc
+joignables en direct via PostgREST avec la clé anonyme, en contournant la limitation de débit et les
+garde-fous des routes.
+
+- migration `20261227130000` : `av_lookup_order`, `av_redeem_coupon`, `av_claim_stripe_event`,
+  `av_release_stripe_event` passent en `service_role` seul ;
+- migration `20261227131000` : `av_coupon_customer_redemptions`, `av_has_prior_paid_order`,
+  `av_get_coupon`, `av_reserve_inventory`, `av_commit_order_stock`, `av_release_order_stock`,
+  `av_release_expired_reservations`, `av_submit_contact_request`, `av_consume_download`,
+  `av_get_download_grant`, `pause_supplier_fulfilment`, `admin_convert_accounting_currency` aussi.
+
+Les routes concernées (suivi de commande, contact, panier, téléchargements) utilisent la clé de
+service. Vérifié en base : `anon_exec = false`, `svc_exec = true` pour les seize.
+
+### 7.7 Remboursements : montants justes
+
+`charge.refunded` donne un montant **cumulé** ; le code l'additionnait au précédent (20 € remboursés
+sur 100 € devenaient 40 €). Il enregistre maintenant le montant tel que Stripe le donne, ignore un
+rejeu, passe la commande en `refunded` seulement si le total est atteint (`partially_refunded`
+sinon), et ne révoque les téléchargements **que** dans ce cas — un remboursement partiel ne coupe
+plus l'accès aux fichiers.
+
+### 7.8 Un lot d'articles physiques est expédié
+
+« Physique » se déduisait du type de produit : un lot contenant des articles physiques partait sans
+adresse, sans frais de port et sans préparation de commande. Colonne `products.requires_shipping`
+(migration `20261227120000`), case à cocher dans la fiche produit (« Ce produit doit être expédié »),
+et prise en compte à trois endroits : le panier demande une adresse, les frais de port sont
+calculés, la préparation de commande est créée (`snapshot.requires_shipping`). Le contrôle qualité
+exige alors poids et dimensions, comme pour un produit expédié.
+
+### 7.9 Purge quotidienne
+
+`checkout_events`, `price_quotes`, `stripe_events` et `admin_alerts` grossissaient sans fin. Nouvelle
+route `/api/cron/maintenance` (quotidienne, `vercel.json`), protégée par `CRON_SECRET`, avec
+`?dry_run=1` pour compter sans supprimer : 180 jours pour le diagnostic de paiement, 7 jours après
+expiration pour les devis, 60 jours pour les identifiants Stripe, 365 jours pour les alertes.
+
+### 7.10 CSP resserrée
+
+`script-src-attr 'none'` (aucun gestionnaire `on…=` ne peut s'exécuter, même injecté),
+`form-action 'self'`, `worker-src 'self' blob:`, `manifest-src 'self'`. Le nonce reste hors
+périmètre : voir §5, c'est un arbitrage cache/CDN, pas un oubli.
+
+### 7.11 Typographie
+
+Les cadratins « — » utilisés comme ponctuation dans les textes visibles (63 fichiers) ont été
+remplacés par une virgule ou deux-points selon le cas (« A : l'adresse de votre site », « Échéance :
+12/01/2027 »). Les commentaires de code et le tiret isolé des valeurs vides sont conservés.
+
+### 7.12 Tests de bout en bout
+
+`tests/e2e/smoke.test.mjs` + `npm run test:e2e` : dix vérifications contre un serveur réel.
+Accueil FR/EN (200, CSP, HSTS), sitemap et robots, boutique et fiche produit (données structurées),
+`/api/config` sans fuite de secret, refus `401/403/405` des routes d'administration sans session ni
+second facteur, validation puis refus propre du suivi de commande, déclenchement de la limite de
+débit, 404 propre sans trace, panier en `noindex`. Sans `BASE_URL`, les tests sont ignorés : la CI
+sans serveur ne casse pas.
+
+Résultat de cette passe :
+
+```
+tsc --noEmit        → aucun diagnostic
+npm test            → 18 tests, 18 succès
+npm run build       → compilation réussie, 73 routes
+npm run test:e2e    → 10 tests, 10 succès (serveur local, build de production)
+```

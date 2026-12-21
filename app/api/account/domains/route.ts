@@ -206,7 +206,7 @@ async function privacyAvailability(sb: ReturnType<typeof createAdminClient>): Pr
 export async function GET(request: NextRequest) {
   /* Une lecture interroge le registraire une fois par domaine actif : c'est la route la plus
      coûteuse de l'espace client. On la plafonne par adresse. */
-  const limited = limitRequest(request, 'account-domains-read', { max: 40, windowMs: 5 * 60 * 1000 },
+  const limited = await limitRequest(request, 'account-domains-read', { max: 40, windowMs: 5 * 60 * 1000 },
     { fr: 'Trop de rechargements. Patientez quelques minutes.', en: 'Too many reloads. Please wait a few minutes.' });
   if (limited) return limited;
 
@@ -345,7 +345,7 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   /* Chaque action parle au registraire ou à Stripe : on plafonne par adresse. Un client qui règle
      ses domaines n'atteint jamais ce plafond ; une boucle automatisée, si. */
-  const limited = limitRequest(request, 'account-domains-write', { max: 40, windowMs: 5 * 60 * 1000 },
+  const limited = await limitRequest(request, 'account-domains-write', { max: 40, windowMs: 5 * 60 * 1000 },
     { fr: 'Trop de modifications. Patientez quelques minutes.', en: 'Too many changes. Please wait a few minutes.' });
   if (limited) return limited;
 

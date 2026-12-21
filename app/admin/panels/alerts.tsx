@@ -153,8 +153,8 @@ export function AlertsPanel({
             <strong>{fr ? 'Aucune alerte' : 'No alerts'}</strong>
             <p style={{ color: 'var(--adm-ink-3)', fontSize: 13, maxWidth: 46 + 'ch' }}>
               {fr
-                ? 'Un incident technique s’affichera ici dès qu’il se produit — et vous recevrez aussi l’e-mail si ADMIN_ALERT_EMAIL est configuré.'
-                : 'A technical incident will show up here as soon as it happens — and you will also get the e-mail if ADMIN_ALERT_EMAIL is set.'}
+                ? 'Un incident technique s’affichera ici dès qu’il se produit, et vous recevrez aussi l’e-mail si ADMIN_ALERT_EMAIL est configuré.'
+                : 'A technical incident will show up here as soon as it happens, and you will also get the e-mail if ADMIN_ALERT_EMAIL is set.'}
             </p>
           </div>
         </section>

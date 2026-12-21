@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server';
 import { isSupplierVideoProxyNeeded } from '../../../../lib/media/playback';
 import { decodeRef } from '../../../../lib/media/ref';
+import { limitRequest } from '../../../../lib/rate-limit';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -16,6 +17,12 @@ const PASSTHROUGH = ['content-type', 'accept-ranges', 'content-range', 'etag', '
  * Only CJ hosts are accepted, so this route can never be used as an open relay.
  */
 export async function GET(request: NextRequest) {
+  /* Proxy d'images/vidéos fournisseurs : la réponse est mise en cache un an côté CDN, mais un
+     script qui change d'URL à chaque appel contourne le cache et consomme notre bande passante. */
+  const limited = await limitRequest(request, 'media-proxy', { max: 300, windowMs: 60 * 1000 },
+    { fr: 'Trop de demandes d’images. Patientez une minute.', en: 'Too many image requests. Wait a minute.' });
+  if (limited) return limited;
+
   const params = request.nextUrl.searchParams;
   const src = params.get('id') ? (decodeRef(params.get('id')!) ?? '') : (params.get('src') ?? '');
   let target: URL;

@@ -29,6 +29,8 @@ export async function createPaidInvoice(
     currency: string;
     description: string;
     metadata?: Record<string, string>;
+    /** Ligne supplémentaire (TVA) ajoutée sur la même facture. */
+    extraLine?: { amountMinor: number; description: string } | null;
   },
 ): Promise<RenewalInvoice | null> {
   if (input.amountMinor <= 0) return null;
@@ -40,6 +42,15 @@ export async function createPaidInvoice(
       description: input.description,
       metadata: input.metadata ?? {},
     });
+    if (input.extraLine && input.extraLine.amountMinor > 0) {
+      await stripe.invoiceItems.create({
+        customer: input.customerId,
+        amount: input.extraLine.amountMinor,
+        currency: input.currency.toLowerCase(),
+        description: input.extraLine.description,
+        metadata: input.metadata ?? {},
+      });
+    }
 
     const draft = await stripe.invoices.create({
       customer: input.customerId,
@@ -71,6 +82,8 @@ export async function createRenewalInvoice(
   input: {
     customerId: string;
     amountMinor: number;
+    /** Part de TVA incluse dans `amountMinor`, pour que la facture la nomme au lieu de la noyer. */
+    taxMinor?: number;
     currency: string;
     domain: string;
     termEnd: string;
@@ -78,14 +91,23 @@ export async function createRenewalInvoice(
     locale: 'fr' | 'en';
   },
 ): Promise<RenewalInvoice | null> {
+  /* Un renouvellement taxé doit le dire : la ligne porte le net, une seconde ligne porte la TVA,
+     et la facture affiche le total réellement débité. Sans cela, la comptabilité voyait un
+     montant global sans ventilation. */
+  const hasTax = Number(input.taxMinor ?? 0) > 0;
+  const netMinor = hasTax ? input.amountMinor - Number(input.taxMinor) : input.amountMinor;
   const description = input.locale === 'fr'
-    ? `Renouvellement du domaine ${input.domain} — échéance ${input.termEnd}`
-    : `Renewal of ${input.domain} — term ending ${input.termEnd}`;
+    ? `Renouvellement du domaine ${input.domain}, échéance ${input.termEnd}`
+    : `Renewal of ${input.domain}, term ending ${input.termEnd}`;
+  const taxLabel = input.locale === 'fr' ? 'TVA' : 'VAT';
   return createPaidInvoice(stripe, {
     customerId: input.customerId,
-    amountMinor: input.amountMinor,
+    amountMinor: netMinor,
     currency: input.currency,
     description,
+    extraLine: hasTax
+      ? { amountMinor: Number(input.taxMinor), description: `${taxLabel}, ${description}` }
+      : null,
     metadata: {
       kind: 'domain_renewal',
       domain: input.domain,

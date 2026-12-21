@@ -69,7 +69,7 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   /* Chaque écriture relit le catalogue et recalcule les prix : une limite large arrête les
      boucles automatiques sans gêner un acheteur qui remplit son panier. */
-  const limited = limitRequest(request, 'cart', { max: 60, windowMs: 60 * 1000 },
+  const limited = await limitRequest(request, 'cart', { max: 60, windowMs: 60 * 1000 },
     { fr: 'Trop d’actions sur le panier. Patientez une minute.', en: 'Too many cart actions. Wait a minute.' });
   if (limited) return limited;
 

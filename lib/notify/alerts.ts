@@ -83,7 +83,7 @@ export async function alertAdmin(input: {
     <p style="margin:0 0 14px">${escapeHtml(input.summary)}</p>
     ${rows ? `<table style="border-collapse:collapse;font-size:13px">${rows}</table>` : ''}
     ${input.action ? `<p style="margin:16px 0 0;padding:10px 12px;background:#f4f4f2;border-radius:6px;font-size:13px">${escapeHtml(input.action)}</p>` : ''}
-    <p style="margin:16px 0 0;color:#6b6b6b;font-size:12px">Alerte automatique — Assavendo.</p>
+    <p style="margin:16px 0 0;color:#6b6b6b;font-size:12px">Alerte automatique, Assavendo.</p>
   </div>`;
 
   const text = [

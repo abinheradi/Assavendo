@@ -444,7 +444,7 @@ export function OrderDetailModal({
                       {reg?.error_message ? <span className="cell-sub">{String(reg.error_message)}</span> : null}
                       {pendingAttention && !reg?.error_message ? (
                         <span className="cell-sub">
-                          {fr ? 'En attente chez DNA — vérifiez les documents ou l’e-mail de validation.' : 'Waiting at DNA — check documents or the verification e-mail.'}
+                          {fr ? 'En attente chez DNA, vérifiez les documents ou l’e-mail de validation.' : 'Waiting at DNA, check documents or the verification e-mail.'}
                         </span>
                       ) : null}
                       <span className="cell-sub" style={{ marginLeft: 'auto' }}>{money(it.line_total_minor, it.currency || currency)}</span>

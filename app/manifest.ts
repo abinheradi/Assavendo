@@ -4,7 +4,7 @@ import { SITE_DESCRIPTION, SITE_NAME } from '../lib/seo';
 /** Installable web app: the badge doubles as the launcher icon. */
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: `${SITE_NAME} — boutique numérique et articles expédiés`,
+    name: `${SITE_NAME}, boutique numérique et articles expédiés`,
     short_name: SITE_NAME,
     description: SITE_DESCRIPTION.fr,
     start_url: '/fr',

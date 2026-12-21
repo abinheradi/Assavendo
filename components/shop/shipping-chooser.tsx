@@ -247,7 +247,7 @@ export function ShippingChooser({
               >
                 {carriers.map((carrier) => (
                   <option key={carrier.name} value={carrier.name}>
-                    {carrierLabel(carrier, locale)} — {store.formatPrice(carrier.priceMinor, carrier.currency)}
+                    {carrierLabel(carrier, locale)}, {store.formatPrice(carrier.priceMinor, carrier.currency)}
                   </option>
                 ))}
               </select>

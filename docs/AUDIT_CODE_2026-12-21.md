@@ -208,3 +208,21 @@ En base (production) :
 Ce qui n'a **pas** pu être vérifié ici : aucun appel réel au registraire, à Stripe ou au service
 e-mail depuis la sandbox (pas de réseau sortant). Les chemins concernés restent couverts par leurs
 gardes et leurs alertes, mais la preuve d'exécution viendra d'une commande réelle de bout en bout.
+
+---
+
+## 6. Statut après la passe de correction
+
+Tous les défauts listés dans ce rapport ont été corrigés ; le détail, la preuve et les trois points
+laissés ouverts (décision commerciale sur les trois commandes `assavendo.com`, solde revendeur DNA,
+zone DNS non exposée par le registraire) sont dans
+[`AUDIT_FINAL_2026-12-21.md`](./AUDIT_FINAL_2026-12-21.md) §5 et §7.
+
+Vérifications après correction :
+
+```
+tsc --noEmit        → aucun diagnostic
+npm test            → 18 tests, 18 succès
+npm run build       → compilation réussie
+npm run test:e2e    → 10 tests, 10 succès (nécessite un serveur : BASE_URL)
+```

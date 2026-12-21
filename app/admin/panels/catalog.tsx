@@ -418,7 +418,7 @@ export function CatalogPanel({
                     ? ` Écartées : ${noPrice} sans prix, ${noYear} sans inscription d'un an, ${unsupported} non prises en charge.`
                     : ` Excluded: ${noPrice} with no price, ${noYear} with no one-year term, ${unsupported} unsupported.`;
                 })()}
-                {syncInfo.detail ? ` — ${syncInfo.detail}` : ''}
+                {syncInfo.detail ? `, ${syncInfo.detail}` : ''}
               </Alert>
             </div>
           )}
@@ -503,7 +503,7 @@ export function CatalogPanel({
                       detail: s.key.error
                         ? s.key.error
                         : live
-                          ? (fr ? 'live — les vrais paiements sont encaissés' : 'live — real payments are collected')
+                          ? (fr ? 'live : les vrais paiements sont encaissés' : 'live : real payments are collected')
                           : s.key.mode === 'test'
                             ? (fr ? 'clé de TEST : aucun mandat réel n’est enregistré' : 'TEST key: no real mandate is stored')
                             : (fr ? 'absente' : 'missing'),
@@ -540,7 +540,7 @@ export function CatalogPanel({
                       ok: s.portal.configured,
                       label: fr ? 'Portail client' : 'Customer portal',
                       detail: s.portal.configured
-                        ? (fr ? 'ouvrable — le client peut gérer sa carte' : 'available — the customer can manage their card')
+                        ? (fr ? 'ouvrable, le client peut gérer sa carte' : 'available, the customer can manage their card')
                         : s.portal.error === 'no_customer_yet'
                           ? (fr ? 'pas encore de client enregistré : il faut une première vente' : 'no customer yet: a first sale is needed')
                           : (fr ? `non ouvrable : ${s.portal.error ?? 'configuration incomplète'}` : `unavailable: ${s.portal.error ?? 'incomplete setup'}`),
@@ -549,7 +549,7 @@ export function CatalogPanel({
                       ok: s.renewal.autopilot,
                       label: fr ? 'Débits automatiques' : 'Automatic charges',
                       detail: s.renewal.autopilot
-                        ? (fr ? 'RENEWALS_AUTOPILOT=1 — les renouvellements sont débités' : 'RENEWALS_AUTOPILOT=1 — renewals are charged')
+                        ? (fr ? 'RENEWALS_AUTOPILOT=1, les renouvellements sont débités' : 'RENEWALS_AUTOPILOT=1, renewals are charged')
                         : (fr ? 'RENEWALS_AUTOPILOT absent : constat seulement, aucun débit' : 'RENEWALS_AUTOPILOT missing: dry observation only'),
                     },
                   ];
@@ -577,7 +577,7 @@ export function CatalogPanel({
           </div>
           <div className="adm-card-section" style={{ paddingTop: 14, borderTop: '1px solid var(--adm-line)' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'baseline', flexWrap: 'wrap' }}>
-              <h3 style={{ fontSize: 15 }}>{fr ? 'Domaines vendus — prochaines échéances' : 'Sold domains — next expiries'}</h3>
+              <h3 style={{ fontSize: 15 }}>{fr ? 'Domaines vendus, prochaines échéances' : 'Sold domains, next expiries'}</h3>
               <span style={{ fontSize: 12.5, color: 'var(--adm-ink-3)' }}>
                 {fr
                   ? 'Le renouvellement automatique se règle par le client dans son compte.'

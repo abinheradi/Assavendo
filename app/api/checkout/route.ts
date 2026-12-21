@@ -77,7 +77,7 @@ export async function POST(request: NextRequest) {
 
 async function handleCheckout(request: NextRequest) {
   /* Créer une session Stripe à chaque clic coûte des appels API : on borne par adresse. */
-  const limited = limitRequest(request, 'checkout', { max: 20, windowMs: 10 * 60 * 1000 },
+  const limited = await limitRequest(request, 'checkout', { max: 20, windowMs: 10 * 60 * 1000 },
     { fr: 'Trop de tentatives de paiement. Patientez un instant puis réessayez.', en: 'Too many payment attempts. Wait a moment and try again.' });
   if (limited) return limited;
 
@@ -280,8 +280,8 @@ async function handleCheckout(request: NextRequest) {
         return fail(
           {
             error: locale === 'fr'
-              ? `${name} est un nom premium : le registre le facture bien au-delà du prix de l’extension. Il ne peut pas être payé à ce tarif — écrivez-nous pour un devis.`
-              : `${name} is a premium name: the registry charges far more than the extension price. It cannot be sold at this price — contact us for a quote.`,
+              ? `${name} est un nom premium : le registre le facture bien au-delà du prix de l’extension. Il ne peut pas être payé à ce tarif, écrivez-nous pour un devis.`
+              : `${name} is a premium name: the registry charges far more than the extension price. It cannot be sold at this price, contact us for a quote.`,
             code: 'domain_premium',
             domain: name,
           },
@@ -390,7 +390,7 @@ async function handleCheckout(request: NextRequest) {
           currency: displayCurrency.toLowerCase(),
           unit_amount: Math.max(1, converted),
           product_data: {
-            name: `${line.title}${line.customerInput ? ` — ${line.customerInput}` : ''}${qtyLabel}`.slice(0, 250),
+            name: `${line.title}${line.customerInput ? `, ${line.customerInput}` : ''}${qtyLabel}`.slice(0, 250),
             metadata: { line_key: line.key, product_id: line.productId, type: line.type },
           },
         },
