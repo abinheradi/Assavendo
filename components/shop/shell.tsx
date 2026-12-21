@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight, Globe2, Heart, Menu, Moon, Package, Search, ShoppingBag, Sparkles, Sun, X, Download,
@@ -30,6 +30,8 @@ export function Header() {
   const t = createTranslator(locale);
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [domainQuery, setDomainQuery] = useState('');
+  const router = useRouter();
   const count = store.pricing?.itemCount ?? 0;
 
   useEffect(() => {
@@ -82,6 +84,32 @@ export function Header() {
           <Link className="nav-link" href={`/${locale}/track`}>{t('navTrack')}</Link>
           <Link className="nav-link" href={`/${locale}/contact`}>{t('navContact')}</Link>
         </nav>
+        {/* Recherche de domaine permanente : le client n'a pas à ouvrir une page pour savoir
+            si son nom est libre. La recherche de produits garde son raccourci séparé. */}
+        <form
+          className="header-domain-search"
+          role="search"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const value = domainQuery.trim().toLowerCase();
+            if (!value) return;
+            router.push(`/${locale}/domaines?name=${encodeURIComponent(value)}`);
+            setDomainQuery('');
+          }}
+        >
+          <Globe2 size={15} aria-hidden="true" />
+          <input
+            value={domainQuery}
+            onChange={(e) => setDomainQuery(e.target.value)}
+            placeholder={locale === 'fr' ? 'Votre nom de domaine' : 'Your domain name'}
+            aria-label={locale === 'fr' ? 'Rechercher un nom de domaine disponible' : 'Search an available domain name'}
+            autoComplete="off"
+            spellCheck={false}
+          />
+          <button type="submit" className="icon-btn" aria-label={locale === 'fr' ? 'Rechercher ce domaine' : 'Search this domain'}>
+            <Search size={15} aria-hidden="true" />
+          </button>
+        </form>
         <div className="header-actions">
           <button className="icon-btn" aria-label={t('search')} onClick={() => store.setSearchOpen(true)}>
             <Search size={19} />
@@ -110,6 +138,31 @@ export function Header() {
               <X size={20} aria-hidden="true" />
             </button>
           </div>
+          <form
+            className="mobile-domain-search"
+            role="search"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const value = domainQuery.trim().toLowerCase();
+              if (!value) return;
+              setMobileOpen(false);
+              router.push(`/${locale}/domaines?name=${encodeURIComponent(value)}`);
+              setDomainQuery('');
+            }}
+          >
+            <Globe2 size={16} aria-hidden="true" />
+            <input
+              value={domainQuery}
+              onChange={(e) => setDomainQuery(e.target.value)}
+              placeholder={locale === 'fr' ? 'Rechercher un nom de domaine' : 'Search a domain name'}
+              aria-label={locale === 'fr' ? 'Rechercher un nom de domaine disponible' : 'Search an available domain name'}
+              autoComplete="off"
+              spellCheck={false}
+            />
+            <button type="submit" className="icon-btn" aria-label={locale === 'fr' ? 'Rechercher ce domaine' : 'Search this domain'}>
+              <Search size={17} aria-hidden="true" />
+            </button>
+          </form>
           <Link href={`/${locale}/domaines`} onClick={() => setMobileOpen(false)}>{locale === 'fr' ? 'Domaines' : 'Domains'}</Link>
           <Link href={`/${locale}/shop`} onClick={() => setMobileOpen(false)}>{t('navShop')}</Link>
           <Link href={`/${locale}/shop?family=digital`} onClick={() => setMobileOpen(false)}>{t('navDigital')}</Link>
