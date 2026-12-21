@@ -146,3 +146,22 @@ seulement ce qu'il reçoit et quand.
    grille vide). C'est le premier endroit à regarder quand la page Domaines reste sans prix.
 5. **Tests en environnement OTE** (`https://ote.domainresellerapi.com` + clé de test) avant la
    première inscription réelle : le solde n'y est pas débité.
+
+## Espace client : le domaine appartient à l'acheteur
+
+Un domaine payé doit être utilisable sans nous écrire. Une fois la commande réglée, le client
+retrouve ses domaines dans **Mon compte → Mes domaines** :
+
+- **Serveurs de noms** — il saisit les deux à treize hôtes de son hébergeur (ou ceux de la
+  boutique pour utiliser la zone DNS interne). La passerelle envoie `dnssecMode: 2` : les DS
+  sont retirés avant la bascule, le domaine ne devient jamais injoignable.
+- **Code de transfert** — régénéré à la demande, affiché une seule fois, jamais stocké. C'est
+  la preuve de propriété du client s'il veut partir ailleurs.
+
+La propriété est vérifiée à chaque appel : la ligne `domain_registrations` doit être rattachée à
+une commande dont l'utilisateur est le titulaire (`orders.customer_id`) ou l'acheteur invité avec
+le même e-mail. Les messages d'erreur sont traduits pour un client (« en attente de documents »,
+« entre 2 et 13 serveurs »), sans code d'API ni mention du registraire.
+
+Routes : `GET|POST /api/account/domains` · passerelle `PUT /v1/domains/name-servers`,
+`PUT /v1/domains/auth-code` → DNA `PUT /domains/dns/name-server`, `PUT /domains/auth`.

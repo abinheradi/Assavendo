@@ -115,7 +115,7 @@ async function readJson(req, limit = 4096) {
 }
 
 /** Appel DNA, une requête à la fois, avec délai maximum. */
-async function dna(path, body, correlationId) {
+async function dna(path, body, correlationId, method) {
   const previous = queue;
   let release;
   queue = new Promise((resolve) => { release = resolve; });
@@ -128,7 +128,7 @@ async function dna(path, body, correlationId) {
     const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
     try {
       const response = await fetch(`${DNA_BASE}${path}`, {
-        method: body ? 'POST' : 'GET',
+        method: method || (body ? 'POST' : 'GET'),
         headers: {
           'X-API-KEY': DNA_KEY,
           __reseller: String(DNA_RESELLER),
@@ -304,6 +304,56 @@ const server = createServer(async (req, res) => {
       };
       tldCache.set(currency, { at: Date.now(), payload: trimmed });
       return json(res, 200, trimmed);
+    }
+
+    if (url.pathname === '/v1/domains/name-servers' && req.method === 'PUT') {
+      const body = await readJson(req, 8192);
+      const domainName = String(body.domainName || '').trim().toLowerCase();
+      const servers = (Array.isArray(body.nameServers) ? body.nameServers : [])
+        .map((host) => String(host || '').trim().toLowerCase())
+        .filter((host) => /^[a-z0-9.-]+\.[a-z]{2,}$/.test(host));
+      if (!DOMAIN_RE.test(domainName)) return json(res, 400, { error: 'invalid_domain_name' });
+      const unique = Array.from(new Set(servers));
+      if (unique.length < 2 || unique.length > 13) return json(res, 400, { error: 'invalid_name_servers' });
+
+      const { status, payload } = await dna(
+        '/domains/dns/name-server',
+        /* dnssecMode 2 = on retire d'abord les DS : le domaine ne devient jamais injoignable. */
+        { domainName, nameServers: unique, dnssecMode: 2 },
+        correlationId,
+        'PUT',
+      );
+      const refused = whitelistError(payload);
+      if (refused) return json(res, 401, { error: refused.error, clientIp: refused.clientIp, message: refused.message, correlationId });
+      if (status >= 400) {
+        return json(res, status, {
+          error: 'dna_error',
+          dnaError: payload?.error ?? payload?.code ?? null,
+          message: payload?.message ?? payload?.reason ?? null,
+          correlationId,
+        });
+      }
+      return json(res, 200, { ok: true, domainName, nameServers: unique });
+    }
+
+    if (url.pathname === '/v1/domains/auth-code' && req.method === 'PUT') {
+      const body = await readJson(req, 4096);
+      const domainName = String(body.domainName || '').trim().toLowerCase();
+      if (!DOMAIN_RE.test(domainName)) return json(res, 400, { error: 'invalid_domain_name' });
+      const { status, payload } = await dna('/domains/auth', { domainName }, correlationId, 'PUT');
+      const refused = whitelistError(payload);
+      if (refused) return json(res, 401, { error: refused.error, clientIp: refused.clientIp, message: refused.message, correlationId });
+      if (status >= 400) {
+        return json(res, status, {
+          error: 'dna_error',
+          dnaError: payload?.error ?? payload?.code ?? null,
+          message: payload?.message ?? payload?.reason ?? null,
+          correlationId,
+        });
+      }
+      const code = payload?.authCode ?? payload?.auth_code ?? payload?.code ?? null;
+      if (!code) return json(res, 502, { error: 'auth_code_missing', correlationId });
+      return json(res, 200, { domainName, authCode: String(code) });
     }
 
     if (url.pathname === '/v1/domains/bulk-search' && req.method === 'POST') {

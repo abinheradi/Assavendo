@@ -309,3 +309,69 @@ export async function bulkCheckDomains(names: string[]): Promise<DomainBulkResul
     return null;
   }
 }
+
+export interface GatewayOutcome {
+  ok: boolean;
+  status: number;
+  error?: string;
+  message?: string;
+}
+
+/**
+ * Change les serveurs de noms d'un domaine.
+ *
+ * Le code envoie `dnssecMode: 2` (retrait des DS avant bascule) : si le client n'a pas reproduit
+ * ses clés chez le nouveau fournisseur, un changement « à l'identique » rendrait le domaine
+ * injoignable. Mieux vaut perdre le DNSSEC quelques heures que le site.
+ */
+export async function updateNameServers(domainName: string, nameServers: string[]): Promise<GatewayOutcome> {
+  const config = gateway();
+  if (!config) return { ok: false, status: 0, error: 'gateway_unconfigured' };
+  try {
+    const response = await fetch(`${config.url}/v1/domains/name-servers`, {
+      method: 'PUT',
+      headers: { Authorization: `Bearer ${config.token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ domainName, nameServers }),
+      cache: 'no-store',
+      signal: AbortSignal.timeout(50_000),
+    });
+    const payload = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!response.ok) {
+      return {
+        ok: false,
+        status: response.status,
+        error: String(payload.error ?? 'dna_error'),
+        message: [payload.dnaError, payload.message].filter(Boolean).join(' ') || undefined,
+      };
+    }
+    return { ok: true, status: response.status };
+  } catch (error) {
+    return { ok: false, status: 0, error: 'gateway_unreachable', message: error instanceof Error ? error.message : 'unknown' };
+  }
+}
+
+/** Régénère et renvoie le code d'autorisation de transfert (preuve de propriété du client). */
+export async function fetchAuthCode(domainName: string): Promise<{ ok: boolean; authCode?: string; error?: string; message?: string }> {
+  const config = gateway();
+  if (!config) return { ok: false, error: 'gateway_unconfigured' };
+  try {
+    const response = await fetch(`${config.url}/v1/domains/auth-code`, {
+      method: 'PUT',
+      headers: { Authorization: `Bearer ${config.token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ domainName }),
+      cache: 'no-store',
+      signal: AbortSignal.timeout(50_000),
+    });
+    const payload = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!response.ok || typeof payload.authCode !== 'string') {
+      return {
+        ok: false,
+        error: String(payload.error ?? 'dna_error'),
+        message: [payload.dnaError, payload.message].filter(Boolean).join(' ') || undefined,
+      };
+    }
+    return { ok: true, authCode: payload.authCode };
+  } catch (error) {
+    return { ok: false, error: 'gateway_unreachable', message: error instanceof Error ? error.message : 'unknown' };
+  }
+}
