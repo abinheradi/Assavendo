@@ -61,6 +61,21 @@ export function CatalogPanel({
   const [priceRows, setPriceRows] = useState<DnaPriceRow[] | null>(null);
   const [priceMargin, setPriceMargin] = useState<number | null>(null);
   const [priceBusy, setPriceBusy] = useState(false);
+  /* Dernière synchronisation du catalogue : ce que la grille annonce, ce qui est écrit en base. */
+  const [syncInfo, setSyncInfo] = useState<{
+    ok?: boolean;
+    detail?: string | null;
+    created?: number;
+    updated?: number;
+    dropped?: number;
+    catalogueTotal?: number | null;
+    catalogueReturned?: number;
+    activeVariants?: number | null;
+    excludedNoPrice?: number;
+    excludedNoYear?: number;
+    excludedUnsupported?: number;
+    writeErrors?: string[];
+  } | null>(null);
   const [priceError, setPriceError] = useState('');
 
   const loadCatalog = useCallback(async () => {
@@ -87,6 +102,7 @@ export function CatalogPanel({
     try {
       const res = await api('/api/admin/domains/prices', 'GET');
       setPriceRows(Array.isArray(res.rows) ? res.rows : []);
+      if (res.lastSync && typeof res.lastSync === 'object') setSyncInfo(res.lastSync as typeof syncInfo);
       setPriceMargin(Number(res.marginPercent ?? 0));
     } catch (e) {
       setPriceError(e instanceof Error ? e.message : (fr ? 'Grille revendeur indisponible.' : 'Reseller grid unavailable.'));
@@ -94,6 +110,31 @@ export function CatalogPanel({
       setPriceBusy(false);
     }
   }, [api, fr]);
+
+  /* Rejoue une synchronisation complète : c'est le bouton qui rattrape une grille incomplète
+     (« 368 extensions au lieu de 731 ») sans passer par une URL à la main. */
+  const syncCatalogue = useCallback(async () => {
+    setPriceBusy(true);
+    setPriceError('');
+    try {
+      const res = await api('/api/admin/domains/prices?sync=1', 'GET');
+      setSyncInfo((res.forced ?? null) as typeof syncInfo);
+      setPriceRows(Array.isArray(res.rows) ? res.rows : []);
+      if (res.forced?.ok === false) {
+        toast('error', res.forced.detail || (fr ? 'Synchronisation incomplète.' : 'Sync incomplete.'));
+      } else {
+        toast('success', fr
+          ? `Catalogue synchronisé : ${res.forced?.activeVariants ?? 0} extension(s) vendables.`
+          : `Catalogue synced: ${res.forced?.activeVariants ?? 0} sellable extension(s).`);
+      }
+      await loadCatalog();
+      onChanged();
+    } catch (e) {
+      setPriceError(e instanceof Error ? e.message : (fr ? 'Synchronisation impossible.' : 'Could not sync.'));
+    } finally {
+      setPriceBusy(false);
+    }
+  }, [api, fr, loadCatalog, onChanged, toast]);
 
   /* Coche une extension dans la sélection vérifiée par la recherche. DNA plafonne un lot à
      30 noms : au-delà, le serveur refuse et le message le dit. */
@@ -295,11 +336,35 @@ export function CatalogPanel({
                   : 'Taken from today’s DomainNameAPI price list. Commercial margin is set in the DNA panel (Reseller Settings › Price List), not here: the site must show the price DNA quotes.'}
               </p>
             </div>
-            <Btn size="sm" variant="secondary" loading={priceBusy} onClick={() => void loadPrices()}>
-              {fr ? 'Charger la grille revendeur' : 'Load reseller grid'}
-            </Btn>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <Btn size="sm" variant="secondary" loading={priceBusy} onClick={() => void loadPrices()}>
+                {fr ? 'Charger la grille revendeur' : 'Load reseller grid'}
+              </Btn>
+              <Btn size="sm" variant="primary" loading={priceBusy} onClick={() => void syncCatalogue()}>
+                {fr ? 'Synchroniser les extensions' : 'Sync extensions'}
+              </Btn>
+            </div>
           </div>
           {priceError && <div className="adm-card-section"><Alert kind="error">{priceError}</Alert></div>}
+          {syncInfo && (
+            <div className="adm-card-section" style={{ paddingTop: 10 }}>
+              <Alert kind={syncInfo.ok === false || (syncInfo.writeErrors?.length ?? 0) > 0 ? 'error' : 'success'}>
+                {fr
+                  ? `${syncInfo.catalogueTotal ?? '—'} extensions annoncées · ${syncInfo.catalogueReturned ?? '—'} reçues · ${syncInfo.activeVariants ?? 0} vendables en base.`
+                  : `${syncInfo.catalogueTotal ?? '—'} extensions announced · ${syncInfo.catalogueReturned ?? '—'} received · ${syncInfo.activeVariants ?? 0} sellable in the database.`}
+                {(() => {
+                  const noPrice = syncInfo.excludedNoPrice ?? 0;
+                  const noYear = syncInfo.excludedNoYear ?? 0;
+                  const unsupported = syncInfo.excludedUnsupported ?? 0;
+                  if (!noPrice && !noYear && !unsupported) return null;
+                  return fr
+                    ? ` Écartées : ${noPrice} sans prix, ${noYear} sans inscription d'un an, ${unsupported} non prises en charge.`
+                    : ` Excluded: ${noPrice} with no price, ${noYear} with no one-year term, ${unsupported} unsupported.`;
+                })()}
+                {syncInfo.detail ? ` — ${syncInfo.detail}` : ''}
+              </Alert>
+            </div>
+          )}
           {priceRows && priceRows.length > 0 && (
             <div className="adm-card-section" style={{ paddingTop: 8 }}>
               <div className="adm-table-wrap" style={{ boxShadow: 'none' }}>
