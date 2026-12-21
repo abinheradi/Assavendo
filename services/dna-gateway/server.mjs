@@ -234,23 +234,42 @@ const server = createServer(async (req, res) => {
       }
       const groupName = account?.name || 'Standard';
 
-      const { status, payload } = await dna(`/products/tlds?maxResultCount=500&currency=${currency}`, null, correlationId);
-      const refused = whitelistError(payload);
-      if (refused) return json(res, 401, { error: refused.error, clientIp: refused.clientIp, message: refused.message, correlationId });
-      if (status >= 400) {
-        return json(res, status, {
-          error: 'dna_error',
-          stage: 'products/tlds',
-          dnaStatus: status,
-          dnaError: payload?.error ?? payload?.code ?? null,
-          message: payload?.message ?? payload?.reason ?? null,
+      /* Le catalogue complet fait plusieurs centaines d'entrées (736 au dernier relevé) et
+         `maxResultCount` plafonne à 500 : un seul appel n'en rapporte qu'une partie, ce qui
+         donnait une liste tronquée sans le dire. On pagine jusqu'à `totalCount` — l'endpoint
+         est gratuit et hors quota. */
+      const PAGE = 500;
+      const MAX_PAGES = 8;
+      const rawItems = [];
+      let totalCount = null;
+      for (let page = 0; page < MAX_PAGES; page += 1) {
+        const { status, payload } = await dna(
+          `/products/tlds?maxResultCount=${PAGE}&skipCount=${page * PAGE}&currency=${currency}`,
+          null,
           correlationId,
-        });
+        );
+        const refused = whitelistError(payload);
+        if (refused) return json(res, 401, { error: refused.error, clientIp: refused.clientIp, message: refused.message, correlationId });
+        if (status >= 400) {
+          return json(res, status, {
+            error: 'dna_error',
+            stage: 'products/tlds',
+            dnaStatus: status,
+            dnaError: payload?.error ?? payload?.code ?? null,
+            message: payload?.message ?? payload?.reason ?? null,
+            correlationId,
+          });
+        }
+        if (typeof payload?.totalCount === 'number') totalCount = payload.totalCount;
+        const pageItems = Array.isArray(payload?.items) ? payload.items : [];
+        rawItems.push(...pageItems);
+        if (pageItems.length < PAGE) break;
+        if (totalCount !== null && rawItems.length >= totalCount) break;
       }
 
       /* On ne garde que ce qui sert à fixer un prix de vente : coût d'enregistrement et de
          renouvellement pour un an, et les deux drapeaux qui changent le parcours client. */
-      const items = (Array.isArray(payload?.items) ? payload.items : []).map((entry) => {
+      const items = rawItems.map((entry) => {
         const groups = Array.isArray(entry?.prices) ? entry.prices : [];
         const group = groups.find((p) => p?.priceGroup === groupName) ?? groups[0] ?? null;
         const one = (list) => (Array.isArray(list) ? list : []).find((row) => Number(row?.period) === 1) ?? (Array.isArray(list) ? list[0] : null);
@@ -278,6 +297,8 @@ const server = createServer(async (req, res) => {
         priceGroup: groupName,
         accountCurrency: account?.currencyCode ?? null,
         accountSuspended: account?.suspended === true,
+        totalCount: totalCount ?? rawItems.length,
+        returnedCount: rawItems.length,
         fetchedAt: new Date().toISOString(),
         items,
       };

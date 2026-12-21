@@ -97,6 +97,8 @@ export interface TldCatalogueResult {
   error?: string;
   priceGroup?: string | null;
   accountSuspended?: boolean;
+  /** Nombre d'extensions annoncé par DNA (le catalogue complet, pas la page reçue). */
+  totalCount?: number | null;
 }
 
 /**
@@ -127,6 +129,8 @@ export async function fetchTldCatalogueDetailed(currency = 'USD'): Promise<TldCa
       dnaError?: string | null;
       dnaStatus?: number | null;
       stage?: string | null;
+      totalCount?: number;
+      returnedCount?: number;
     };
     if (!response.ok) {
       /* On remonte la chaîne complète : « 401 InvalidApiKey (resellers/me): Invalid API key »
@@ -152,6 +156,7 @@ export async function fetchTldCatalogueDetailed(currency = 'USD'): Promise<TldCa
       status: response.status,
       priceGroup: payload.priceGroup ?? null,
       accountSuspended: payload.accountSuspended === true,
+      totalCount: typeof payload.totalCount === 'number' ? payload.totalCount : payload.items.length,
     };
   } catch (error) {
     console.error('TLD catalogue unreachable', error instanceof Error ? error.message : 'unknown');
