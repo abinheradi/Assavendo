@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAdminContext } from '../../../../lib/admin';
+import { createAdminClient } from '../../../../lib/supabase/admin';
 
 export const dynamic = 'force-dynamic';
 
@@ -21,10 +22,13 @@ async function guard() {
 export async function GET(req: NextRequest) {
   const { c, r } = await guard();
   if (r) return r;
+  /* Le journal est fermé aux rôles « anon » et « authenticated » (aucune politique RLS) :
+     la lecture passe donc par le client serveur, une fois le contrôle admin + MFA fait. */
+  const sb = createAdminClient();
   const unreadOnly = req.nextUrl.searchParams.get('unread') === '1';
   const limit = Math.min(Number(req.nextUrl.searchParams.get('limit') ?? 100) || 100, 300);
 
-  let query = c.supabase
+  let query = sb
     .from('admin_alerts')
     .select('id,severity,kind,title,body,fields,action,order_id,email_sent,email_error,read_at,created_at')
     .order('created_at', { ascending: false })
@@ -33,7 +37,7 @@ export async function GET(req: NextRequest) {
 
   const [{ data, error }, { count }] = await Promise.all([
     query,
-    c.supabase.from('admin_alerts').select('id', { count: 'exact', head: true }).is('read_at', null),
+    sb.from('admin_alerts').select('id', { count: 'exact', head: true }).is('read_at', null),
   ]);
 
   if (error) {
@@ -41,7 +45,7 @@ export async function GET(req: NextRequest) {
        dit clairement plutôt que d'afficher un écran vide trompeur. */
     const missing = /relation .* does not exist|schema cache/i.test(error.message);
     return NextResponse.json(
-      { alerts: [], unread: 0, error: missing ? 'migration_pending' : 'read_failed' },
+      { alerts: [], unread: 0, error: missing ? 'migration_pending' : 'read_failed', detail: error.message },
       { status: missing ? 503 : 500, headers: { 'cache-control': 'no-store' } },
     );
   }
@@ -63,9 +67,10 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ error: 'Invalid request.' }, { status: 400 });
   }
 
+  const sb = createAdminClient();
   const reopen = body.reopen === true;
   if (body.all === true && !reopen) {
-    const { error } = await c.supabase
+    const { error } = await sb
       .from('admin_alerts')
       .update({ read_at: new Date().toISOString() })
       .is('read_at', null);
@@ -76,7 +81,7 @@ export async function PATCH(req: NextRequest) {
   const id = typeof body.id === 'string' ? body.id : '';
   if (!/^[0-9a-f-]{36}$/i.test(id)) return NextResponse.json({ error: 'Invalid alert.' }, { status: 400 });
 
-  const { error } = await c.supabase
+  const { error } = await sb
     .from('admin_alerts')
     .update({ read_at: reopen ? null : new Date().toISOString() })
     .eq('id', id);

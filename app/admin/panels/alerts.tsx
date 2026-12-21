@@ -58,7 +58,14 @@ export function AlertsPanel({
       const res = await api(`/api/admin/alerts?limit=150${onlyUnread ? '&unread=1' : ''}`, 'GET');
       setAlerts(res.alerts ?? []);
       setUnread(Number(res.unread ?? 0));
-      if (res.error === 'migration_pending') setPendingMigration(true);
+      if (res.error === 'migration_pending') {
+        setPendingMigration(true);
+      } else if (res.error) {
+        /* Message compréhensible plutôt qu'un code interne : on dit quoi faire. */
+        setError(fr
+          ? `Le journal des alertes est illisible pour le moment${res.detail ? ` (${res.detail})` : ''}. Réessayez ; si cela persiste, vérifiez les droits de la table admin_alerts.`
+          : `The alert log cannot be read right now${res.detail ? ` (${res.detail})` : ''}. Try again; if it persists, check the admin_alerts table privileges.`);
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : (fr ? 'Lecture impossible.' : 'Could not load.'));
     } finally {
