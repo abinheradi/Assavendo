@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAdminContext } from '../../../../../lib/admin';
-import { bulkCheckDetailed, checkDomainDetailed, dnaGatewayConfigured, fetchTldCatalogueDetailed } from '../../../../../lib/domains/dna';
+import { bulkCheckDetailed, checkDomainDetailed, dnaGatewayConfigured, fetchGatewayHealth, fetchTldCatalogueDetailed } from '../../../../../lib/domains/dna';
 
 export const dynamic = 'force-dynamic';
 /* Trois appels vers une instance qui peut dormir : on laisse à la fonction le temps du réveil. */
@@ -37,10 +37,11 @@ export async function GET(request: NextRequest) {
   const domain = probeName(request.nextUrl.searchParams.get('domain'));
   const started = Date.now();
 
-  const [catalogue, single, bulk] = await Promise.all([
+  const [catalogue, single, bulk, health] = await Promise.all([
     fetchTldCatalogueDetailed('USD'),
     checkDomainDetailed(domain),
     bulkCheckDetailed([domain]),
+    fetchGatewayHealth(),
   ]);
 
   return NextResponse.json({
@@ -51,6 +52,15 @@ export async function GET(request: NextRequest) {
     },
     probe: domain,
     elapsedMs: Date.now() - started,
+    /* La passerelle accepte-t-elle de dépenser le solde revendeur ? Sans `register: true`, un
+       client paierait un domaine que le registraire refuserait de créer. */
+    paid: {
+      reachable: health ? health.ok : false,
+      register: health?.register ?? null,
+      dnaConfigured: health?.dnaConfigured ?? null,
+      tokenConfigured: health?.tokenConfigured ?? null,
+      error: health?.error ?? (health ? null : 'gateway_unconfigured'),
+    },
     /* Catalogue : sert la grille des extensions (prix). */
     catalogue: {
       ok: catalogue.ok,
