@@ -66,6 +66,12 @@ const LABELS = {
     copied: 'Copié',
     error: 'Action impossible pour le moment.',
     pendingHint: 'Les réglages apparaîtront dès que le domaine sera actif.',
+    cardTitle: 'Carte de renouvellement',
+    cardNone: 'Aucune carte enregistrée. Ajoutez-en une pour activer le renouvellement automatique.',
+    cardEnds: 'se termine par',
+    cardExpires: 'expire',
+    manageCard: 'Gérer ma carte',
+    cardNeedsConsent: 'Le renouvellement automatique demande une autorisation enregistrée avec votre carte.',
   },
   en: {
     title: 'My domains',
@@ -101,6 +107,12 @@ const LABELS = {
     copied: 'Copied',
     error: 'Action not possible right now.',
     pendingHint: 'Settings will appear as soon as the domain is active.',
+    cardTitle: 'Renewal card',
+    cardNone: 'No card on file. Add one to enable automatic renewal.',
+    cardEnds: 'ending in',
+    cardExpires: 'expires',
+    manageCard: 'Manage my card',
+    cardNeedsConsent: 'Automatic renewal requires an authorisation stored with your card.',
   },
 } as const;
 
@@ -114,6 +126,9 @@ export default function DomainsPanel({ locale }: { locale: 'fr' | 'en' }) {
   const [message, setMessage] = useState<Record<string, string>>({});
   const [codes, setCodes] = useState<Record<string, string>>({});
   const [copied, setCopied] = useState<string | null>(null);
+  const [billing, setBilling] = useState<{ card: { brand: string | null; last4: string | null; expMonth: number | null; expYear: number | null } | null; consentAt: string | null } | null>(null);
+  const [portalBusy, setPortalBusy] = useState(false);
+  const [billingError, setBillingError] = useState('');
 
   const load = useCallback(async () => {
     try {
@@ -124,6 +139,7 @@ export default function DomainsPanel({ locale }: { locale: 'fr' | 'en' }) {
       }
       const body = await res.json();
       const list: AccountDomain[] = Array.isArray(body.domains) ? body.domains : [];
+      setBilling(body.billing ?? null);
       setDomains(list);
       setDrafts(Object.fromEntries(list.map((d) => [d.name, (d.nameservers || []).join('\n')])));
     } catch {
@@ -182,6 +198,28 @@ export default function DomainsPanel({ locale }: { locale: 'fr' | 'en' }) {
       setMessage((m) => ({ ...m, [domain.name]: t.error }));
     } finally {
       setBusy(null);
+    }
+  };
+
+  const openPortal = async () => {
+    setPortalBusy(true);
+    setBillingError('');
+    try {
+      const res = await fetch('/api/account/domains', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'billing-portal' }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok || typeof body.url !== 'string') {
+        setBillingError(String(body.error || t.error));
+        return;
+      }
+      window.location.assign(body.url);
+    } catch {
+      setBillingError(t.error);
+    } finally {
+      setPortalBusy(false);
     }
   };
 
@@ -278,6 +316,29 @@ export default function DomainsPanel({ locale }: { locale: 'fr' | 'en' }) {
       <h2>
         <Globe size={17} style={{ display: 'inline', verticalAlign: '-3px' }} /> {t.title}
       </h2>
+      {domains && domains.length > 0 && (
+        <div
+          style={{
+            display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', justifyContent: 'space-between',
+            padding: '10px 12px', border: '1px solid var(--line)', borderRadius: 12, marginBottom: 14,
+            background: 'var(--bg-subtle)',
+          }}
+        >
+          <div style={{ display: 'grid', gap: 2 }}>
+            <strong style={{ fontSize: '0.86rem' }}>{t.cardTitle}</strong>
+            <span style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+              {billing?.card
+                ? `${(billing.card.brand || '').toUpperCase()} ${t.cardEnds} ${billing.card.last4 ?? '••••'}${billing.card.expMonth ? ` · ${t.cardExpires} ${String(billing.card.expMonth).padStart(2, '0')}/${String(billing.card.expYear ?? '').slice(-2)}` : ''}`
+                : t.cardNone}
+              {billing?.card && !billing.consentAt ? ` — ${t.cardNeedsConsent}` : ''}
+            </span>
+          </div>
+          <button className="btn btn-outline btn-sm" disabled={portalBusy} onClick={() => void openPortal()}>
+            <KeyRound size={14} /> {portalBusy ? '…' : t.manageCard}
+          </button>
+        </div>
+      )}
+      {billingError && <div className="alert alert-error" role="alert" style={{ marginBottom: 12 }}>{billingError}</div>}
       {domains === null ? (
         <div className="skeleton skeleton-line" />
       ) : domains.length === 0 ? (
@@ -334,6 +395,9 @@ export default function DomainsPanel({ locale }: { locale: 'fr' | 'en' }) {
                         t.renewal,
                         d.renewalMode === 'AutoRenew' ? t.renewalOn : d.renewalMode === 'AutoExpire' ? t.renewalOff : t.renewalUnset,
                         d.renewalMode === 'AutoRenew',
+                        /* Sans carte ni mandat, l'interrupteur ne peut pas être honoré : on le
+                           dit, plutôt que d'accepter un réglage qui échouera au renouvellement. */
+                        !billing?.card || !billing?.consentAt,
                       )}
                     </div>
 

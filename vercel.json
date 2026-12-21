@@ -11,6 +11,10 @@
     {
       "path": "/api/cron/domains",
       "schedule": "30 3 * * *"
+    },
+    {
+      "path": "/api/cron/renewals",
+      "schedule": "45 5 * * *"
     }
   ]
 }

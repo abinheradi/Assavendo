@@ -1,0 +1,379 @@
+/**
+ * Renouvellement payé des domaines.
+ *
+ * Le client a autorisé, à l'achat, le débit de sa carte pour renouveler son domaine. Ce module
+ * exécute cette promesse — et rien de plus :
+ *
+ * 1. il ne touche qu'aux domaines en `AutoRenew` (le client peut couper à tout moment) ;
+ * 2. il vérifie d'abord, gratuitement, que le registre acceptera le renouvellement, **avant**
+ *    de débiter la carte : on ne prend pas l'argent d'un renouvellement impossible ;
+ * 3. une ligne par domaine et par échéance (`domain_renewals`) : deux exécutions simultanées ne
+ *    peuvent pas débiter deux fois la même année ;
+ * 4. chaque débit porte une clé d'idempotence Stripe, et chaque renouvellement est rejouable.
+ *
+ * Un domaine qui échoue n'empêche pas les autres : l'erreur est écrite, visible, et retentée
+ * au prochain passage.
+ */
+import Stripe from 'stripe';
+import { createAdminClient } from '../supabase/admin';
+import { renewalBillingForEmail, stripeClient } from '../commerce/billing';
+import { fetchDomainInfo, renewDomain } from './dna';
+
+export interface RenewalAttempt {
+  domain: string;
+  outcome: 'paid' | 'declined' | 'skipped' | 'failed' | 'would_charge';
+  amountMinor?: number | null;
+  currency?: string | null;
+  reason?: string;
+  expiresAt?: string | null;
+}
+
+export interface RenewalSummary {
+  checked: number;
+  paid: number;
+  declined: number;
+  skipped: number;
+  failed: number;
+  live: boolean;
+  attempts: RenewalAttempt[];
+}
+
+interface RegistrationRow {
+  id: string;
+  domain_name: string;
+  tld: string | null;
+  expires_at: string | null;
+  management: Record<string, unknown> | null;
+  order_id: string | null;
+  orders: { order_number: string | null; customer_email: string | null; customer_id: string | null } | null;
+}
+
+interface VariantPrice {
+  renewalMinor: number | null;
+  currency: string;
+}
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function dayKey(value: string): string {
+  return new Date(value).toISOString().slice(0, 10);
+}
+
+/** Le prix de vente du renouvellement, lu dans la grille — jamais dans la commande d'origine. */
+async function renewalPrices(sb: ReturnType<typeof createAdminClient>): Promise<Map<string, VariantPrice>> {
+  const map = new Map<string, VariantPrice>();
+  const { data: product } = await sb
+    .from('products')
+    .select('id,base_currency')
+    .eq('slug', 'nom-de-domaine')
+    .maybeSingle();
+  if (!product) return map;
+  const { data: variants } = await sb
+    .from('product_variants')
+    .select('name_en,attributes')
+    .eq('product_id', product.id)
+    .eq('active', true);
+  for (const variant of variants ?? []) {
+    const attributes = (variant.attributes ?? {}) as Record<string, unknown>;
+    const tld = String(attributes.tld ?? variant.name_en ?? '').toLowerCase();
+    const renewal = Number(attributes.renewal_minor);
+    if (!tld) continue;
+    map.set(tld, {
+      renewalMinor: Number.isFinite(renewal) && renewal > 0 ? Math.round(renewal) : null,
+      currency: String(attributes.priced_currency ?? product.base_currency ?? 'USD').toUpperCase(),
+    });
+  }
+  return map;
+}
+
+function stripeMessage(error: unknown): { code: string; message: string; declined: boolean } {
+  if (error instanceof Stripe.errors.StripeCardError) {
+    return {
+      code: error.code ?? error.decline_code ?? 'card_declined',
+      message: error.message,
+      declined: true,
+    };
+  }
+  if (error instanceof Stripe.errors.StripeError) {
+    return { code: error.code ?? 'stripe_error', message: error.message, declined: false };
+  }
+  return { code: 'unknown_error', message: error instanceof Error ? error.message : 'unknown', declined: false };
+}
+
+export async function runDomainRenewals(
+  options: { limit?: number; horizonDays?: number; live?: boolean } = {},
+): Promise<RenewalSummary> {
+  const limit = Math.max(1, Math.min(options.limit ?? 8, 30));
+  const horizonDays = Math.max(1, Math.min(options.horizonDays ?? 14, 45));
+  /* Interrupteur volontaire : sans `RENEWALS_AUTOPILOT=1`, le travail ne fait que constater.
+     Aucun débit massif ne peut partir d'un déploiement par accident. */
+  const live = options.live ?? /^(1|true|yes|on)$/i.test(String(process.env.RENEWALS_AUTOPILOT ?? ''));
+  const summary: RenewalSummary = { checked: 0, paid: 0, declined: 0, skipped: 0, failed: 0, live, attempts: [] };
+
+  const stripe = stripeClient();
+  let sb;
+  try {
+    sb = createAdminClient();
+  } catch {
+    return summary;
+  }
+  if (!stripe) {
+    summary.attempts.push({ domain: '*', outcome: 'skipped', reason: 'stripe_unconfigured' });
+    return summary;
+  }
+
+  const horizon = new Date(Date.now() + horizonDays * 86_400_000).toISOString();
+  const { data: rows } = await sb
+    .from('domain_registrations')
+    .select('id,domain_name,tld,expires_at,management,order_id,orders(order_number,customer_email,customer_id)')
+    .eq('state', 'registered')
+    .not('expires_at', 'is', null)
+    .lte('expires_at', horizon)
+    .order('expires_at', { ascending: true })
+    .limit(limit);
+
+  const registrations = (rows ?? []) as unknown as RegistrationRow[];
+  if (!registrations.length) return summary;
+  const prices = await renewalPrices(sb);
+
+  for (const row of registrations) {
+    summary.checked += 1;
+    const domain = row.domain_name.toLowerCase();
+    const expiresAt = row.expires_at as string;
+    const termEnd = dayKey(expiresAt);
+
+    /* 1. Le client veut-il encore du renouvellement automatique ? */
+    if (row.management?.renewalMode !== 'AutoRenew') {
+      summary.skipped += 1;
+      summary.attempts.push({ domain, outcome: 'skipped', reason: 'renewal_off' });
+      continue;
+    }
+
+    /* 2. A-t-il une carte utilisable et un mandat ? */
+    const email = row.orders?.customer_email ?? '';
+    if (!email) {
+      summary.skipped += 1;
+      summary.attempts.push({ domain, outcome: 'skipped', reason: 'no_customer_email' });
+      continue;
+    }
+    const billing = await renewalBillingForEmail(email);
+    if (!billing.ok) {
+      summary.skipped += 1;
+      summary.attempts.push({ domain, outcome: 'skipped', reason: billing.reason });
+      await sb.from('domain_renewals').upsert(
+        {
+          registration_id: row.id,
+          domain_name: row.domain_name,
+          term_end: termEnd,
+          status: 'skipped',
+          error_code: billing.reason,
+          error_message: 'Aucun moyen de paiement utilisable pour le renouvellement.',
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'registration_id,term_end', ignoreDuplicates: true },
+      );
+      continue;
+    }
+
+    /* 3. Le prix, dans la grille. Pas de prix = pas de débit. */
+    const tld = `.${String(row.tld ?? domain.split('.').slice(1).join('.')).replace(/^\./, '')}`.toLowerCase();
+    const price = prices.get(tld);
+    const amountMinor = price?.renewalMinor ?? null;
+    if (!price || !amountMinor) {
+      summary.skipped += 1;
+      summary.attempts.push({ domain, outcome: 'skipped', reason: 'no_renewal_price' });
+      continue;
+    }
+    const currency = price.currency.toLowerCase();
+
+    /* 4. Journal : une ligne par échéance. Un renouvellement déjà payé n'est jamais rejoué. */
+    const { data: existing } = await sb
+      .from('domain_renewals')
+      .select('id,status,attempt,stripe_payment_intent_id')
+      .eq('registration_id', row.id)
+      .eq('term_end', termEnd)
+      .maybeSingle();
+    if (existing) {
+      if (existing.status === 'paid' || existing.status === 'manual') {
+        summary.skipped += 1;
+        summary.attempts.push({ domain, outcome: 'skipped', reason: 'already_renewed' });
+        continue;
+      }
+      if (existing.status === 'charging') {
+        summary.skipped += 1;
+        summary.attempts.push({ domain, outcome: 'skipped', reason: 'charge_in_flight' });
+        continue;
+      }
+      if (Number(existing.attempt) >= 3) {
+        summary.skipped += 1;
+        summary.attempts.push({ domain, outcome: 'skipped', reason: 'too_many_attempts' });
+        continue;
+      }
+      await sb
+        .from('domain_renewals')
+        .update({ status: 'charging', attempt: Number(existing.attempt) + 1, updated_at: new Date().toISOString() })
+        .eq('id', existing.id);
+      summary.attempts.push(await executeRenewal({
+        sb, stripe, live, domain: row.domain_name, registrationId: row.id, termEnd,
+        amountMinor, currency, customerId: billing.stripeCustomerId, paymentMethodId: billing.paymentMethodId,
+        renewalId: existing.id, summary,
+      }));
+      await sleep(200);
+      continue;
+    }
+
+    const { data: inserted, error: insertError } = await sb
+      .from('domain_renewals')
+      .insert({
+        registration_id: row.id,
+        domain_name: row.domain_name,
+        term_end: termEnd,
+        amount_minor: amountMinor,
+        currency: currency.toUpperCase(),
+        status: 'charging',
+      })
+      .select('id')
+      .maybeSingle();
+    if (insertError || !inserted) {
+      /* Conflit d'unicité : une autre exécution a pris cette échéance. On la laisse faire. */
+      summary.skipped += 1;
+      summary.attempts.push({ domain, outcome: 'skipped', reason: 'concurrent_run' });
+      continue;
+    }
+
+    summary.attempts.push(await executeRenewal({
+      sb, stripe, live, domain: row.domain_name, registrationId: row.id, termEnd,
+      amountMinor, currency, customerId: billing.stripeCustomerId, paymentMethodId: billing.paymentMethodId,
+      renewalId: inserted.id, summary,
+    }));
+    await sleep(200);
+  }
+
+  return summary;
+}
+
+async function executeRenewal(input: {
+  sb: ReturnType<typeof createAdminClient>;
+  stripe: Stripe;
+  live: boolean;
+  domain: string;
+  registrationId: string;
+  termEnd: string;
+  amountMinor: number;
+  currency: string;
+  customerId: string;
+  paymentMethodId: string;
+  renewalId: string;
+  summary: RenewalSummary;
+}): Promise<RenewalAttempt> {
+  const { sb, stripe, live, domain, amountMinor, currency } = input;
+
+  /* 5. Le registre accepterait-il ce renouvellement ? Gratuit, et fait avant tout débit. */
+  const check = await renewDomain(domain, { period: 1, check: true });
+  if (!check.ok) {
+    await sb
+      .from('domain_renewals')
+      .update({
+        status: 'skipped',
+        error_code: check.error ?? 'not_renewable',
+        error_message: 'Le registre refuse le renouvellement : aucun débit effectué.',
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', input.renewalId);
+    input.summary.skipped += 1;
+    return { domain, outcome: 'skipped', reason: check.error ?? 'not_renewable', amountMinor };
+  }
+
+  if (!live) {
+    await sb
+      .from('domain_renewals')
+      .update({ status: 'scheduled', error_code: 'autopilot_off', updated_at: new Date().toISOString() })
+      .eq('id', input.renewalId);
+    input.summary.skipped += 1;
+    return { domain, outcome: 'would_charge', amountMinor, currency, reason: 'autopilot_off' };
+  }
+
+  /* 6. Le débit. Clé d'idempotence liée à la ligne : rejouer ne débite pas deux fois. */
+  let intent: Stripe.PaymentIntent;
+  try {
+    intent = await stripe.paymentIntents.create(
+      {
+        amount: amountMinor,
+        currency,
+        customer: input.customerId,
+        payment_method: input.paymentMethodId,
+        off_session: true,
+        confirm: true,
+        description: `Renouvellement ${domain}`,
+        metadata: { kind: 'domain_renewal', domain, renewal_id: input.renewalId, term_end: input.termEnd },
+      },
+      { idempotencyKey: `renewal_${input.renewalId}` },
+    );
+  } catch (error) {
+    const failure = stripeMessage(error);
+    await sb
+      .from('domain_renewals')
+      .update({
+        status: 'failed',
+        error_code: failure.code,
+        error_message: failure.message.slice(0, 500),
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', input.renewalId);
+    if (failure.declined) input.summary.declined += 1;
+    else input.summary.failed += 1;
+    return { domain, outcome: failure.declined ? 'declined' : 'failed', reason: failure.code, amountMinor, currency };
+  }
+
+  /* 7. L'argent est encaissé : le domaine doit être renouvelé. Si le registre refuse, la ligne
+     reste en échec avec l'identifiant du paiement — à reconcilier (remboursement ou reprise),
+     jamais ignorée. */
+  const renewed = await renewDomain(domain, { period: 1, check: false });
+  if (!renewed.ok) {
+    await sb
+      .from('domain_renewals')
+      .update({
+        status: 'failed',
+        stripe_payment_intent_id: intent.id,
+        error_code: renewed.error ?? 'gateway_failed_after_charge',
+        error_message: 'Carte débitée, renouvellement refusé par le registre : à traiter (remboursement ou reprise).',
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', input.renewalId);
+    input.summary.failed += 1;
+    return { domain, outcome: 'failed', reason: 'renewal_refused_after_charge', amountMinor, currency };
+  }
+
+  const info = await fetchDomainInfo(domain);
+  const expiresAt = renewed.expirationDate ?? info?.expirationDate ?? null;
+  await sb
+    .from('domain_renewals')
+    .update({
+      status: 'paid',
+      stripe_payment_intent_id: intent.id,
+      gateway_status: renewed.status ?? null,
+      error_code: null,
+      error_message: null,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', input.renewalId);
+
+  await sb
+    .from('domain_registrations')
+    .update({
+      expires_at: expiresAt,
+      dna_status: renewed.status ?? info?.status ?? null,
+      management: {
+        ...((await sb.from('domain_registrations').select('management').eq('id', input.registrationId).maybeSingle()).data?.management ?? {}),
+        expiresAt,
+        status: renewed.status ?? info?.status ?? null,
+        remainingDays: info?.remainingDay ?? null,
+        checkedAt: new Date().toISOString(),
+      },
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', input.registrationId);
+
+  input.summary.paid += 1;
+  return { domain, outcome: 'paid', amountMinor, currency, expiresAt };
+}

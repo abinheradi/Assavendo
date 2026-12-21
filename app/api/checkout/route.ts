@@ -18,6 +18,7 @@ import { currencyExponent } from '../../../lib/money';
 import { isUuid } from '../../../lib/commerce/store';
 import { LEGAL_VERSION } from '../../../lib/legal/meta';
 import { logCheckoutEvent } from '../../../lib/commerce/checkout-log';
+import { ensureBillingAccount } from '../../../lib/commerce/billing';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -271,6 +272,22 @@ async function handleCheckout(request: NextRequest) {
     }
   }
 
+  /* Renouvellement : le domaine acheté ici sera renouvelé avec la carte du client, et
+     seulement avec son accord écrit. Le mandat est enregistré avec la date et la version des
+     textes ; sans lui, aucune carte n'est conservée pour un débit futur. */
+  const renewalConsent = hasDomainLines && body.renewalConsent === true;
+  if (hasDomainLines && body.renewalConsent !== true) {
+    return fail(
+      {
+        error: locale === 'fr'
+          ? "Autorisez le renouvellement de votre domaine pour continuer : sans cette autorisation, nous ne conservons pas votre moyen de paiement et votre domaine pourrait expirer."
+          : 'Authorise the renewal of your domain to continue: without it we do not keep your payment method, and your domain could expire.',
+        code: 'renewal_consent_required',
+      },
+      400,
+    );
+  }
+
   // Create the order in pending state; stock reservations happen atomically here.
   let order: { orderId: string; orderNumber: string };
   try {
@@ -288,6 +305,8 @@ async function handleCheckout(request: NextRequest) {
         terms_accepted_at: new Date().toISOString(),
         immediate_digital_delivery_consent: hasPhysical ? undefined : true,
         terms_version: LEGAL_VERSION,
+        renewal_consent: renewalConsent || undefined,
+        renewal_consent_at: renewalConsent ? new Date().toISOString() : undefined,
       },
     });
   } catch (error) {
@@ -448,10 +467,15 @@ async function handleCheckout(request: NextRequest) {
     const idempotencyKey =
       clientKey && /^[0-9a-f-]{36}$/i.test(clientKey) ? `checkout_${clientKey}` : createIdempotencyKey(`checkout_${order.orderId}`);
 
+    /* Un compte de facturation par e-mail : c'est lui qui portera la carte utilisée pour le
+       renouvellement. S'il ne peut pas être créé, la vente continue sans carte enregistrée —
+       on ne bloque jamais un paiement pour une fonction de confort. */
+    const billing = hasDomainLines ? await ensureBillingAccount(email, { stripe }) : null;
+
     const session = await stripe.checkout.sessions.create(
       {
         mode: 'payment',
-        customer_email: email,
+        ...(billing ? { customer: billing.stripe_customer_id, customer_update: { address: 'auto' as const, name: 'auto' as const } } : { customer_email: email }),
         line_items: lineItems,
         discounts,
         automatic_tax: taxEnabled ? { enabled: true } : undefined,
@@ -473,9 +497,14 @@ async function handleCheckout(request: NextRequest) {
           display_currency: displayCurrency,
           applied_rate: appliedRate.toPrecision(12),
           quote_id: quoteId,
+          renewal_consent: renewalConsent ? '1' : '0',
+          renewal_consent_version: LEGAL_VERSION,
         },
         payment_intent_data: {
           metadata: { order_id: order.orderId, order_number: order.orderNumber },
+          /* La carte est conservée pour un débit hors session : c'est la base du
+             renouvellement, et Stripe l'exige pour pouvoir la redébiter plus tard. */
+          ...(renewalConsent ? { setup_future_usage: 'off_session' as const } : {}),
         },
       },
       { idempotencyKey },
