@@ -209,11 +209,24 @@ async function handleCheckout(request: NextRequest) {
     };
     const built = buildDnaContacts(candidate);
     if (!built.ok) {
+      /* Le champ fautif est nommé en clair : `built.problem` est un jeton interne (`postalCode`,
+         `phone`) et le client lisait « invalides (postalCode) » au milieu d'une phrase française. */
+      const FIELD_NAMES: Record<string, { fr: string; en: string }> = {
+        name: { fr: 'nom complet', en: 'full name' },
+        email: { fr: 'adresse e-mail', en: 'e-mail address' },
+        address: { fr: 'adresse postale', en: 'postal address' },
+        city: { fr: 'ville', en: 'city' },
+        state: { fr: 'région', en: 'state or region' },
+        postalCode: { fr: 'code postal', en: 'postal code' },
+        country: { fr: 'pays', en: 'country' },
+        phone: { fr: 'téléphone', en: 'phone' },
+      };
+      const named = built.problem ? FIELD_NAMES[built.problem] : undefined;
       return fail(
         {
           error: locale === 'fr'
-            ? `Coordonnées du titulaire incomplètes ou invalides (${built.problem}). Le registre exige un nom complet, une adresse postale, une ville, un code postal, un pays et un téléphone.`
-            : `Domain holder details are incomplete or invalid (${built.problem}). The registry requires a full name, postal address, city, postal code, country and phone.`,
+            ? `Coordonnées du titulaire incomplètes ou invalides${named ? ` : ${named.fr}` : ''}. Le registre exige un nom complet, une adresse postale, une ville, un code postal, un pays et un téléphone.`
+            : `Domain holder details are incomplete or invalid${named ? `: ${named.en}` : ''}. The registry requires a full name, postal address, city, postal code, country and phone.`,
           code: 'registrant_invalid',
           field: built.problem,
         },

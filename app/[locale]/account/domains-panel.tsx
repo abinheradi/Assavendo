@@ -174,7 +174,7 @@ export default function DomainsPanel({ locale }: { locale: 'fr' | 'en' }) {
 
   const load = useCallback(async () => {
     try {
-      const res = await fetch('/api/account/domains', { cache: 'no-store' });
+      const res = await fetch(`/api/account/domains?locale=${locale}`, { cache: 'no-store' });
       if (!res.ok) {
         setDomains([]);
         return;
@@ -187,7 +187,7 @@ export default function DomainsPanel({ locale }: { locale: 'fr' | 'en' }) {
     } catch {
       setDomains([]);
     }
-  }, []);
+  }, [locale]);
 
   useEffect(() => {
     void load();
@@ -197,7 +197,7 @@ export default function DomainsPanel({ locale }: { locale: 'fr' | 'en' }) {
     const res = await fetch('/api/account/domains', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ domain, ...payload }),
+      body: JSON.stringify({ domain, locale, ...payload }),
     });
     const body = await res.json().catch(() => ({}));
     return { ok: res.ok, body } as { ok: boolean; body: Record<string, unknown> };

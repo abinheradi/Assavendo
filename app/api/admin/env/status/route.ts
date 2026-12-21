@@ -31,6 +31,10 @@ export async function GET() {
   const ctx = await getAdminContext();
   if (!ctx.user) return NextResponse.json({ error: 'Sign in required.' }, { status: 401 });
   if (!ctx.isAdmin) return NextResponse.json({ error: 'Administrator access required.' }, { status: 403 });
+  /* Cette route énumère où sont les secrets (Stripe, registraire, e-mail, service role) : elle
+     exige donc le même second facteur que toutes les autres routes d'administration. Elle y
+     échappait — un mot de passe suffisait pour lire l'inventaire. */
+  if (!ctx.aal2) return NextResponse.json({ error: 'MFA verification required.', mfaRequired: true }, { status: 403 });
 
   const env = process.env;
   const rows: Row[] = [

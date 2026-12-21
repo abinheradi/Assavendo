@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import Stripe from 'stripe';
 import { createAdminClient } from '../../../../lib/supabase/admin';
+import { PUBLIC_EVENT_TYPES } from '../../../../lib/orders/labels';
+import { limitRequest } from '../../../../lib/rate-limit';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -11,6 +13,12 @@ export const dynamic = 'force-dynamic';
  * and matched to our order. Returns only customer-safe order data and download links.
  */
 export async function GET(request: NextRequest) {
+  /* Cette route interroge Stripe à chaque appel : sans plafond, quelques onglets ouverts ou un
+     script suffisent à épuiser le quota d'API. */
+  const limited = limitRequest(request, 'order-session', { max: 30, windowMs: 5 * 60 * 1000 },
+    { fr: 'Trop de vérifications. Patientez quelques minutes.', en: 'Too many checks. Please wait a few minutes.' });
+  if (limited) return limited;
+
   const sessionId = request.nextUrl.searchParams.get('session_id') || '';
   if (!/^cs_(test|live)_[A-Za-z0-9_]+$/.test(sessionId)) {
     return NextResponse.json({ error: 'Invalid session.' }, { status: 400 });
@@ -70,7 +78,8 @@ export async function GET(request: NextRequest) {
 
     const [{ data: items }, { data: events }, { data: grants }, { data: jobs }, { data: registrations }] = await Promise.all([
       sb.from('order_items').select('title_snapshot,quantity,line_total_minor,product_type,currency,snapshot,customer_input').eq('order_id', order.id),
-      sb.from('order_events').select('type,message,created_at').eq('order_id', order.id).order('created_at'),
+      /* Pas de `message` dans la requête : la colonne ne doit même pas quitter la base. */
+      sb.from('order_events').select('type,created_at').eq('order_id', order.id).order('created_at'),
       sb.from('download_grants').select('token,title,expires_at,max_downloads,download_count,revoked_at').eq('order_id', order.id).order('created_at'),
       sb.from('fulfillment_jobs').select('status,tracking_number,tracking_url').eq('order_id', order.id),
       sb.from('domain_registrations').select('domain_name,state,error_code,created_at').eq('order_id', order.id),
@@ -79,11 +88,9 @@ export async function GET(request: NextRequest) {
     /* Un client ne lit jamais le journal technique. Les types internes sont filtrés ici, pas
        seulement masqués à l'écran : le message du registraire (« Insufficient balance ») ne doit
        pas circuler dans la réponse HTTP. */
-    const PUBLIC_EVENTS = new Set([
-      'created', 'checkout_consent', 'paid', 'payment_received', 'email_sent', 'email_skipped',
-      'domain_registered', 'domain_registration_pending', 'domain_registration_failed',
-      'customer_resolution_requested', 'refunded', 'cancelled',
-    ]);
+    /* La liste vient de lib/orders/labels.ts : une copie locale avait oublié `shipped` et
+       `delivered`, donc un colis expédié n'apparaissait pas sur la page de confirmation. */
+    const PUBLIC_EVENTS = new Set<string>(PUBLIC_EVENT_TYPES);
     const publicEvents = (events ?? [])
       .filter((e) => PUBLIC_EVENTS.has(String(e.type)))
       .map((e) => ({ type: e.type, created_at: e.created_at }));

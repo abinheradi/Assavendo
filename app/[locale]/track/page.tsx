@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { Download, Search, Truck } from 'lucide-react';
+import { Download, Globe2, Search, Truck } from 'lucide-react';
 import { useStore } from '../../../components/shop/store-provider';
 import { formatMinor, formatDate } from '../../../lib/format';
 import {
@@ -28,6 +28,7 @@ interface TrackData {
   };
   items: Array<{ title: string; quantity: number; total_minor: number | null; type: string | null }>;
   events: Array<{ type: string; created_at: string }>;
+  domains: Array<{ domain: string; state: string; expires_at: string | null; resolvable: boolean }>;
   shipments: Array<{ status: string; tracking_number: string | null; tracking_url: string | null }>;
   downloads: Array<{ token: string; title: string; expires_at: string | null }>;
 }
@@ -49,6 +50,11 @@ const COPY = {
     history: 'Historique',
     downloads: 'Téléchargements',
     download: 'Télécharger',
+    domains: 'Domaines',
+    domainRegistered: 'Enregistré',
+    domainPending: 'En cours d’enregistrement',
+    domainFailed: 'Vérification en cours — notre équipe est prévenue et vous écrit.',
+    resolve: 'Suivre la résolution',
     shipments: 'Expéditions',
     track: 'Suivre',
     home: 'Accueil',
@@ -71,6 +77,11 @@ const COPY = {
     history: 'History',
     downloads: 'Downloads',
     download: 'Download',
+    domains: 'Domains',
+    domainRegistered: 'Registered',
+    domainPending: 'Registration in progress',
+    domainFailed: 'A technical check is running — our team has been notified and will e-mail you.',
+    resolve: 'Follow the resolution',
     shipments: 'Shipments',
     track: 'Track',
     home: 'Home',
@@ -158,6 +169,32 @@ export default function TrackPage() {
                       </tbody>
                     </table>
                   </div>
+                </>
+              )}
+
+              {/* Un domaine payé doit se voir sur le suivi : c'est la ligne que le client
+                  cherche en premier, et un domaine en échec ne doit pas rester invisible. */}
+              {(data.domains ?? []).length > 0 && (
+                <>
+                  <h3 style={{ fontSize: '0.95rem', marginTop: 14 }}>
+                    <Globe2 size={15} style={{ display: 'inline', verticalAlign: '-2px' }} /> {t.domains}
+                  </h3>
+                  {data.domains.map((d) => (
+                    <div key={d.domain} className="download-row">
+                      <span>
+                        <strong>{d.domain}</strong>
+                        <br />
+                        <span className="muted" style={{ fontSize: '0.82rem' }}>
+                          {d.state === 'registered'
+                            ? `${t.domainRegistered}${d.expires_at ? ` · ${formatDate(d.expires_at, locale)}` : ''}`
+                            : d.state === 'failed' ? t.domainFailed : t.domainPending}
+                        </span>
+                      </span>
+                      {d.resolvable && (
+                        <Link className="btn btn-sm btn-outline" href={`/${locale}/contact`}>{t.resolve}</Link>
+                      )}
+                    </div>
+                  ))}
                 </>
               )}
 
