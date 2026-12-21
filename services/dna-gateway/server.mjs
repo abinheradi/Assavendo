@@ -19,6 +19,8 @@
  *   POST /v1/domains/lock|unlock  verrou de transfert
  *   POST /v1/domains/privacy      confidentialité WHOIS
  *   POST /v1/domains/renewal-mode renouvellement automatique ou expiration
+ *   POST /v1/domains/renew/check   le renouvellement passerait-il, et à quel prix
+ *   POST /v1/domains/renew         renouvellement réel (débite le solde) — soumis à ALLOW_PAID
  *   POST /v1/domains/register    inscription réelle (débitte le solde) — désactivée par défaut
  *
  * L'inscription est une opération payante : elle n'est armée que si ALLOW_PAID=1 et si la
@@ -505,6 +507,56 @@ const server = createServer(async (req, res) => {
       if (status >= 400) return json(res, status, { error: 'dna_error', dnaError: dnaCode(payload), message: dnaMessage(payload), correlationId });
       if (status === 204 || status === 200) return json(res, 200, { ok: true, domainName, renewalMode: mode });
       return json(res, status, { error: 'dna_error', message: `unexpected_status_${status}`, correlationId });
+    }
+
+    /* Renouvellement : le contrôle est gratuit, le renouvellement débite le solde. Les deux
+       sont protégés comme l'inscription — `confirm: true` et ALLOW_PAID côté passerelle. */
+    if (url.pathname === '/v1/domains/renew/check' && req.method === 'POST') {
+      const body = await readJson(req, 4096);
+      const domainName = String(body.domainName || '').trim().toLowerCase();
+      if (!DOMAIN_RE.test(domainName)) return json(res, 400, { error: 'invalid_domain_name' });
+      const period = Number(body.period ?? 1);
+      if (!Number.isInteger(period) || period < 1 || period > 10) return json(res, 400, { error: 'invalid_period' });
+
+      const { status, payload } = await dna('/domains/renew/check', { domainName, period }, correlationId);
+      const refused = whitelistError(payload);
+      if (refused) return json(res, 401, { error: refused.error, clientIp: refused.clientIp, message: refused.message, correlationId });
+      if (status >= 400) return json(res, status, { error: 'dna_error', dnaError: dnaCode(payload), message: dnaMessage(payload), correlationId });
+      return json(res, 200, {
+        domainName,
+        renewable: payload?.renewabilityStatus === true,
+        renewalLock: payload?.renewalLock === true,
+        errorMessageKey: payload?.errorMessageKey ?? null,
+        isPremium: payload?.isPremium === true,
+        premiumPrice: payload?.premiumPrice ?? null,
+        premiumCurrency: payload?.premiumCurrency ?? null,
+        correlationId,
+      });
+    }
+
+    if (url.pathname === '/v1/domains/renew' && req.method === 'POST') {
+      if (!ALLOW_PAID) return json(res, 403, { error: 'paid_disabled', message: 'Set ALLOW_PAID=1 on the gateway to renew domains.' });
+      const body = await readJson(req, 4096);
+      if (body.confirm !== true) return json(res, 400, { error: 'confirm_required' });
+      const domainName = String(body.domainName || '').trim().toLowerCase();
+      if (!DOMAIN_RE.test(domainName)) return json(res, 400, { error: 'invalid_domain_name' });
+      const period = Number(body.period ?? 1);
+      if (!Number.isInteger(period) || period < 1 || period > 10) return json(res, 400, { error: 'invalid_period' });
+
+      const { status, payload } = await dna('/domains/renew', { domainName, period }, correlationId);
+      const refused = whitelistError(payload);
+      if (refused) return json(res, 401, { error: refused.error, clientIp: refused.clientIp, message: refused.message, correlationId });
+      if (status >= 400) {
+        return json(res, status, { error: 'dna_error', dnaError: dnaCode(payload), message: dnaMessage(payload), correlationId });
+      }
+      return json(res, 200, {
+        domainName,
+        success: payload?.success === true,
+        status: payload?.status ?? null,
+        /* La date vient du registre : on ne calcule jamais une échéance en ajoutant un an. */
+        expirationDate: payload?.expirationDate ?? null,
+        correlationId,
+      });
     }
 
     if (url.pathname === '/v1/domains/register' && req.method === 'POST') {

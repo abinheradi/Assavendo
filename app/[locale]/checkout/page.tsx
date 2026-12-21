@@ -155,6 +155,9 @@ export default function CheckoutPage() {
   const [sameBilling, setSameBilling] = useState(true);
   const [registrant, setRegistrant] = useState<RegistrantForm>(EMPTY_REGISTRANT);
   const [acceptTerms, setAcceptTerms] = useState(false);
+  /* Mandat de renouvellement : le domaine acheté sera renouvelé avec cette carte, et seulement
+     avec l'accord explicite du client. */
+  const [renewalConsent, setRenewalConsent] = useState(false);
   const [quote, setQuote] = useState<QuoteState | null>(null);
   const [quoteError, setQuoteError] = useState<string | null>(null);
   const [quoteIssues, setQuoteIssues] = useState<Array<{ code: string; params?: Record<string, string | number> }>>([]);
@@ -353,6 +356,12 @@ export default function CheckoutPage() {
       setPayError(fr ? 'Veuillez accepter les conditions générales de vente.' : 'Please accept the terms of sale.');
       return;
     }
+    if (hasDomain && !renewalConsent) {
+      setPayError(fr
+        ? "Autorisez le renouvellement de votre domaine : sans cela, nous ne pouvons pas conserver votre moyen de paiement et votre domaine risque d'expirer."
+        : 'Authorise the renewal of your domain: without it we cannot keep your payment method, and your domain may expire.');
+      return;
+    }
     if (quoteExpired) {
       setPayError(fr ? 'Ce devis a expiré (validité 15 minutes). Recalculez le prix, puis payez dans la foulée.' : 'This quote has expired (15-minute validity). Recalculate the price, then pay right away.');
       return;
@@ -365,6 +374,7 @@ export default function CheckoutPage() {
       name,
       locale,
       acceptTerms: true,
+      renewalConsent: hasDomain ? true : undefined,
       ...(hasPhysical
         ? {
             shippingAddress: { ...shipping, full_name: shipping.full_name || name },
@@ -866,6 +876,16 @@ export default function CheckoutPage() {
                   : ' and, for digital products, I request immediate delivery and acknowledge that I lose my right to cancel these items once downloading begins.'}
               </span>
             </label>
+            {hasDomain && (
+              <label className="checkbox-row" style={{ marginTop: 10 }}>
+                <input type="checkbox" checked={renewalConsent} onChange={(e) => setRenewalConsent(e.target.checked)} />
+                <span>
+                  {fr
+                    ? 'J’autorise Assavendo à conserver ce moyen de paiement et à le débiter pour renouveler mon domaine avant son expiration, au tarif en vigueur à ce moment-là. Je peux retirer cette autorisation à tout moment depuis mon compte.'
+                    : 'I authorise Assavendo to keep this payment method and charge it to renew my domain before it expires, at the price in force at that time. I can withdraw this authorisation at any time from my account.'}
+                </span>
+              </label>
+            )}
           </section>
 
           {payError && <div className="alert alert-error" role="alert" style={{ marginTop: 14 }}>{payError}</div>}

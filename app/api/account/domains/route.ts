@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createClient } from '../../../../lib/supabase/server';
 import { createAdminClient } from '../../../../lib/supabase/admin';
 import { applyDomainSetting, fetchAuthCode, fetchDomainInfo, updateNameServers } from '../../../../lib/domains/dna';
+import { billingSummaryForEmail, createBillingPortalUrl, renewalBillingForEmail } from '../../../../lib/commerce/billing';
 
 export const dynamic = 'force-dynamic';
 
@@ -206,7 +207,14 @@ export async function GET() {
       };
     });
 
-    return NextResponse.json({ domains });
+    /* La carte qui servira au renouvellement, et le mandat du client. Sans carte, l'écran
+       propose d'en ajouter une au lieu d'afficher un interrupteur qui échouerait. */
+    const billing = await billingSummaryForEmail(email);
+
+    return NextResponse.json({
+      domains,
+      billing: { card: billing.card, consentAt: billing.consentAt },
+    });
   } catch {
     return NextResponse.json({ error: 'Impossible de charger vos domaines.' }, { status: 500 });
   }
@@ -222,6 +230,23 @@ export async function POST(request: Request) {
       enabled?: unknown;
       renewalMode?: unknown;
     };
+    /* Portail Stripe : le client ajoute ou remplace sa carte lui-même, jamais nous. */
+    if (body.action === 'billing-portal') {
+      const supabaseAuth = await createClient();
+      const { data: authUser } = await supabaseAuth.auth.getUser();
+      const email = (authUser.user?.email || '').toLowerCase();
+      if (!email) return NextResponse.json({ error: 'Connexion requise.' }, { status: 401 });
+      const origin = new URL(request.url).origin;
+      const url = await createBillingPortalUrl(email, `${origin}/fr/account`, 'fr');
+      if (!url) {
+        return NextResponse.json(
+          { error: "Le gestionnaire de carte n'est pas disponible pour le moment. Réessayez dans un instant." },
+          { status: 502 },
+        );
+      }
+      return NextResponse.json({ url });
+    }
+
     const domainName = String(body.domain || '').trim().toLowerCase();
     if (!/^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}$/.test(domainName)) {
       return NextResponse.json({ error: 'Domaine invalide.' }, { status: 400 });
@@ -288,6 +313,23 @@ export async function POST(request: Request) {
 
     if (body.action === 'renewal-mode') {
       const mode = String(body.renewalMode || '');
+      if (mode === 'AutoRenew') {
+        const supabaseAuth = await createClient();
+        const { data: authUser } = await supabaseAuth.auth.getUser();
+        const billing = await renewalBillingForEmail((authUser.user?.email || '').toLowerCase());
+        if (!billing.ok) {
+          const cardReady = billing.reason === 'no_card' || billing.reason === 'no_account';
+          return NextResponse.json(
+            {
+              error: cardReady
+                ? "Ajoutez d'abord un moyen de paiement : sans carte enregistrée, le renouvellement automatique ne peut pas être honoré."
+                : "L'autorisation de renouvellement n'est pas enregistrée sur ce compte. Ajoutez ou mettez à jour votre carte pour l'activer.",
+              code: 'card_required',
+            },
+            { status: 409 },
+          );
+        }
+      }
       if (mode !== 'AutoRenew' && mode !== 'AutoExpire') {
         return NextResponse.json({ error: 'Mode de renouvellement inconnu.' }, { status: 400 });
       }

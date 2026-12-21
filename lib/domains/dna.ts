@@ -434,3 +434,63 @@ export async function applyDomainSetting(
     return { ok: false, status: 0, error: 'gateway_unreachable', message: error instanceof Error ? error.message : 'unknown' };
   }
 }
+
+/**
+ * Renouvellement réel, une année.
+ *
+ * `check` d'abord (gratuit) : il évite de débiter une carte pour un renouvellement que le
+ * registre refusera (verrou de renouvellement, blocage pour trop d'anticipation…). La date
+ * d'expiration renvoyée par le registre est la seule qui compte : on ne l'additionne jamais.
+ */
+export async function renewDomain(
+  domainName: string,
+  options: { period?: number; check?: boolean } = {},
+): Promise<{ ok: boolean; expirationDate?: string | null; status?: string | null; error?: string; message?: string }> {
+  const config = gateway();
+  if (!config) return { ok: false, error: 'gateway_unconfigured' };
+  const period = options.period ?? 1;
+
+  const call = async (path: string, body: Record<string, unknown>) => {
+    const response = await fetch(`${config.url}${path}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${config.token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      cache: 'no-store',
+      signal: AbortSignal.timeout(60_000),
+    });
+    const payload = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+    return { response, payload };
+  };
+
+  try {
+    if (options.check !== false) {
+      const { response, payload } = await call('/v1/domains/renew/check', { domainName, period });
+      if (!response.ok) {
+        return {
+          ok: false,
+          error: String(payload.dnaError ?? payload.error ?? 'renew_check_failed'),
+          message: String(payload.message ?? ''),
+        };
+      }
+      if (payload.renewable !== true) {
+        return { ok: false, error: String(payload.errorMessageKey ?? 'not_renewable'), message: 'not_renewable' };
+      }
+    }
+
+    const { response, payload } = await call('/v1/domains/renew', { domainName, period, confirm: true });
+    if (!response.ok) {
+      return {
+        ok: false,
+        error: String(payload.dnaError ?? payload.error ?? 'renew_failed'),
+        message: String(payload.message ?? ''),
+      };
+    }
+    return {
+      ok: true,
+      expirationDate: typeof payload.expirationDate === 'string' ? payload.expirationDate : null,
+      status: typeof payload.status === 'string' ? payload.status : null,
+    };
+  } catch (error) {
+    return { ok: false, error: 'gateway_unreachable', message: error instanceof Error ? error.message : 'unknown' };
+  }
+}

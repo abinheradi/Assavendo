@@ -200,3 +200,50 @@ L'écran admin du produit domaine affiche, sous la grille des prix, **les domain
 échéance** (`GET /api/admin/domains/prices` → `renewals`) : domaine, client, date d'expiration,
 jours restants (en rouge sous 30 jours), mode de renouvellement. Aucun appel au registraire :
 tout vient de `domain_registrations`, donc l'écran s'ouvre même si la passerelle dort.
+
+## Renouvellement payé (carte enregistrée à l'achat)
+
+Le client autorise le débit de sa carte pour le renouvellement **au moment de payer un domaine**.
+Sans cette case cochée, le paiement est refusé : mieux vaut un panier non validé qu'un domaine
+laissé sans renouvellement.
+
+**Chaîne complète**
+
+1. `POST /api/checkout` exige `renewalConsent: true` dès qu'une ligne est un domaine.
+2. Stripe Checkout est créé avec un **client Stripe dédié à l'e-mail** (`billing_accounts`) et
+   `payment_intent_data.setup_future_usage = 'off_session'`.
+3. Le webhook `checkout.session.completed` enregistre le moyen de paiement
+   (`payment_methods` : marque, quatre derniers chiffres, expiration — jamais le numéro) et la
+   date du mandat (`billing_accounts.renewal_consent_at`), avec la version des textes acceptés.
+4. `/api/cron/renewals` (5 h 45) appelle `runDomainRenewals()` : domaines en `AutoRenew` à moins
+   de 14 jours, mandat + carte présents, prix de renouvellement lu dans la grille.
+5. Le registre est interrogé **gratuitement** (`/domains/renew/check`) avant tout débit. Refus du
+   registre = aucun euro prélevé.
+6. Débit hors session (`off_session: true, confirm: true`) avec une clé d'idempotence par ligne.
+7. Le domaine est renouvelé et l'échéance relue au registre — jamais calculée.
+
+**Garde-fous**
+
+- `RENEWALS_AUTOPILOT=1` est obligatoire pour un débit réel ; sinon le passage ne fait que
+  constater (`would_charge`) et remplir le journal. C'est un frein volontaire : un déploiement
+  ne doit pas pouvoir déclencher une série de prélèvements.
+- `domain_renewals` est unique sur `(registration_id, term_end)` : deux exécutions simultanées ne
+  peuvent pas débiter la même année. Trois tentatives au maximum par échéance.
+- Carte refusée → ligne `failed`, le client garde son domaine jusqu'à l'échéance et peut régulariser ;
+  le renouvellement est retenté au passage suivant.
+- **Carte débitée mais registre en échec** → ligne `failed` avec l'identifiant du paiement Stripe.
+  À traiter à la main : remboursement ou reprise. Cet état doit être surveillé, c'est le seul qui
+  laisse le client payé sans domaine renouvelé.
+
+**Prix et devise** — le renouvellement est facturé dans la devise de la grille (`priced_currency`,
+USD chez DNA), pas dans la devise d'affichage de la commande d'origine. Le tarif appliqué est
+celui du jour du renouvellement, jamais celui de l'année précédente.
+
+**Ce que le client voit** — dans `Mon compte → Mes domaines` : la carte de renouvellement
+(marque, quatre derniers chiffres, expiration), un bouton **« Gérer ma carte »** (portail Stripe,
+il ajoute/remplace/supprime lui-même) et l'interrupteur de renouvellement automatique, désactivé
+tant qu'aucune carte/mandat n'existe.
+
+**Variables** : `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` (événements `checkout.session.completed`,
+`payment_intent.payment_failed`, `charge.refunded`), `RENEWALS_AUTOPILOT=1` pour activer les débits,
+`CRON_SECRET` pour `/api/cron/renewals`.

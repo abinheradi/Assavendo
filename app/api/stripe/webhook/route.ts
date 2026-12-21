@@ -10,6 +10,7 @@ import {
 } from '../../../../lib/commerce/orders';
 import { autoPlaceSupplierOrder } from '../../../../lib/suppliers/auto-order';
 import { autoRegisterOrderDomains } from '../../../../lib/domains/registration';
+import { savePaymentMethodFromSession } from '../../../../lib/commerce/billing';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -109,8 +110,26 @@ export async function POST(request: NextRequest) {
         } catch {
           supplier = null;
         }
+        /* Le moyen de paiement du renouvellement est enregistré ici : après un paiement réussi,
+           et seulement si le client a coché l'autorisation. Un échec de cette étape ne doit pas
+           faire échouer le webhook — la commande est payée, c'est l'essentiel. */
+        let billing: Awaited<ReturnType<typeof savePaymentMethodFromSession>> | null = null;
+        if (session.metadata?.renewal_consent === '1' && session.payment_status === 'paid') {
+          try {
+            billing = await savePaymentMethodFromSession(session, {
+              stripe,
+              consent: true,
+              consentVersion: typeof session.metadata?.renewal_consent_version === 'string'
+                ? session.metadata.renewal_consent_version
+                : null,
+            });
+          } catch (error) {
+            console.error('Payment method save failed', error instanceof Error ? error.message : 'unknown');
+            billing = null;
+          }
+        }
         await recordStripeEvent(event.id, event.type, orderId);
-        return NextResponse.json({ received: true, alreadyPaid: result.alreadyPaid, domains, supplier });
+        return NextResponse.json({ received: true, alreadyPaid: result.alreadyPaid, domains, supplier, billing });
       }
       case 'checkout.session.expired':
       case 'checkout.session.async_payment_failed': {
