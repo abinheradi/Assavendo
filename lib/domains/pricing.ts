@@ -1,15 +1,20 @@
 /**
  * Passage du tarif revendeur au prix de vente.
  *
- * Le coût vient de DomainNameAPI, la Boutique le revend avec une marge, arrondi au ,90
- * supérieur (la convention des autres prix du catalogue). On garde toujours au moins 1,00
- * au-dessus du coût : un arrondi ne doit jamais conduire à vendre à perte.
+ * Le coût vient de DomainNameAPI, la Boutique le revend avec une marge en pourcentage, et le prix
+ * est arrondi **au `,90` supérieur** : la marge demandée est donc tenue sur *toutes* les
+ * extensions, sans exception. Il n'y a plus de « coût + 1 $ » — cette règle laissait un .shop à
+ * 2,99 $ pour 1,99 $ de coût, soit 1 $ de marge pour 25 % annoncés.
+ *
+ * Le prix ne descend jamais sous le coût : un arrondi ne doit pas conduire à vendre à perte.
  */
 export function salePriceMinor(costMajor: number, marginPercent: number): number {
-  const cost = Math.round(costMajor * 100);
-  const withMargin = Math.round(cost * (1 + marginPercent / 100));
-  const rounded = Math.ceil((withMargin + 1) / 100) * 100 - 10;
-  return Math.max(rounded, cost + 100);
+  const cost = Math.max(0, Math.round(Number(costMajor) * 100));
+  const margin = Number.isFinite(marginPercent) && marginPercent > 0 ? marginPercent : 0;
+  const raw = cost * (1 + margin / 100);
+  /* Le plus petit prix en ,90 qui atteint la marge demandée : 11,99 $ × 1,25 = 14,99 $ → 15,90 $. */
+  const rounded = Math.ceil((raw + 10) / 100) * 100 - 10;
+  return Math.max(rounded, cost);
 }
 
 /* -------------------------------------------------------------------------- */
@@ -17,7 +22,7 @@ export function salePriceMinor(costMajor: number, marginPercent: number): number
 /* -------------------------------------------------------------------------- */
 
 /* Frais Stripe standard carte internationale : 2,9 % + 0,30 $. Ils se paient sur le prix de
-   vente, pas sur la marge — c'est pourquoi une marge fixe de 1 $ disparaît sur un .io à 46 $.
+   vente, pas sur la marge — c'est pourquoi une marge fixe de 1 $ disparaissait sur un .io à 46 $.
    Ces deux valeurs sont des constantes, pas des réglages : elles viennent du contrat Stripe et
    non d'une décision commerciale. Les surcharges éventuelles (conversion de devise, 3-D Secure)
    ne sont pas devinées ici ; l'écran admin les rappelle dans son libellé. */

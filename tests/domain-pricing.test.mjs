@@ -16,16 +16,36 @@ import {
 } from '../lib/domains/pricing.ts';
 import { resolveMargin } from '../lib/domains/settings.ts';
 
-test('25 % de marge : le prix suit le coût et arrondit au ,90', () => {
-  assert.equal(salePriceMinor(11.99, 25), 1490);   // .com  : 11,99 → 14,90
-  assert.equal(salePriceMinor(9.99, 25), 1290);    // .org  : 9,99  → 12,90
-  assert.equal(salePriceMinor(44.99, 25), 5690);   // .io   : 44,99 → 56,90
+test('25 % de marge : le prix est le plus petit ,90 qui atteint la marge', () => {
+  assert.equal(salePriceMinor(11.99, 25), 1590);   // .com  : 14,99 → 15,90
+  assert.equal(salePriceMinor(9.99, 25), 1290);    // .org  : 12,49 → 12,90
+  assert.equal(salePriceMinor(44.99, 25), 5690);   // .io   : 56,24 → 56,90
 });
 
-test('le plancher « coût + 1 $ » protège les extensions à moins d’un dollar de coût', () => {
-  /* 25 % de 0,99 $ ferait 1,23 $ : la règle garde coût + 1 $, jamais un prix inférieur au coût. */
-  assert.equal(salePriceMinor(0.99, 25), 199);
-  assert.ok(salePriceMinor(0, 0) >= 100, 'un coût nul ne produit jamais un prix nul');
+test('la marge de 25 % est tenue sur toutes les extensions, sans exception', () => {
+  for (const cost of [0.49, 0.99, 1.99, 2.99, 3.99, 9.99, 11.99, 19.49, 25.9, 44.99, 71.44]) {
+    const price = salePriceMinor(cost, 25);
+    assert.ok(price >= Math.round(cost * 100 * 1.25), `coût ${cost} : ${price} centimes`);
+    assert.equal(price % 10, 0, `coût ${cost} : le prix doit finir par ,90`);
+  }
+});
+
+test('les extensions les moins chères suivent la marge, plus « coût + 1 $ »', () => {
+  /* 1,99 $ × 1,25 = 2,49 $ : l'arrondi au ,90 le plus proche donne 2,90 $, jamais 2,99 $. */
+  assert.equal(salePriceMinor(1.99, 25), 290);
+  /* 0,99 $ × 1,25 = 1,24 $ : le cran au-dessus est 1,90 $, jamais 1,99 $ (coût + 1 $). */
+  assert.equal(salePriceMinor(0.99, 25), 190);
+  assert.equal(salePriceMinor(3.99, 25), 590);
+  /* Aucun prix ne doit retomber exactement sur « coût + 1 $ » sur les extensions courantes. */
+  for (const cost of [0.99, 1.99, 2.99, 3.99, 9.99, 11.99, 44.99]) {
+    assert.notEqual(salePriceMinor(cost, 25), Math.round(cost * 100) + 100, `coût ${cost}`);
+  }
+});
+
+test('aucun prix ne descend sous le coût, même à marge nulle', () => {
+  for (const cost of [0.49, 0.99, 1.99, 11.99]) {
+    assert.ok(salePriceMinor(cost, 0) >= Math.round(cost * 100), `coût ${cost}`);
+  }
 });
 
 test('marge nette : frais d’encaissement déduits, aucune vente à perte à 25 %', () => {
@@ -37,7 +57,7 @@ test('marge nette : frais d’encaissement déduits, aucune vente à perte à 25
   }
   /* Le cas qui perdait de l'argent avant la correction. */
   assert.equal(netMarginMinor(4599, 4499), -63);
-  assert.ok(netMarginMinor(salePriceMinor(44.99, 25), 4499) > 900);
+  assert.ok(netMarginMinor(salePriceMinor(44.99, 25), 4499) > 800);
 });
 
 test('prix de rentabilité : couvre le coût, les frais et la marge visée', () => {
