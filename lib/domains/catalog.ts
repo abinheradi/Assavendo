@@ -50,6 +50,8 @@ export interface DomainOffer {
   currency: string;
   pricedAt: string | null;
   tiers: DomainTier[];
+  /** Nombre d'extensions annoncé par DNA, pour ne pas faire passer notre filtrage pour un oubli. */
+  catalogueTotal: number | null;
 }
 
 export interface SyncResult {
@@ -64,6 +66,12 @@ export interface SyncResult {
   created?: number;
   updated?: number;
   dropped?: number;
+  /** Ce que DNA annonce au total, et ce qui est réellement vendable ici. */
+  catalogueTotal?: number | null;
+  catalogueReturned?: number;
+  excludedNoPrice?: number;
+  excludedNoYear?: number;
+  excludedUnsupported?: number;
 }
 
 function tldOfName(name: string | null | undefined, attributes: Record<string, unknown> | null): string {
@@ -136,9 +144,19 @@ export async function syncDomainPrices(force = false): Promise<SyncResult> {
     }
 
     const byTld = new Map<string, TldPrice>();
+    let excludedUnsupported = 0;
+    let excludedNoPrice = 0;
     for (const entry of fetched.items) {
       const tld = String(entry.name || '').replace(/^\./, '').toLowerCase();
-      if (TLD_RE.test(tld)) byTld.set(tld, entry);
+      if (!TLD_RE.test(tld)) {
+        excludedUnsupported += 1;
+        continue;
+      }
+      if (entry.registerPrice == null || !Number.isFinite(Number(entry.registerPrice))) {
+        excludedNoPrice += 1;
+        continue;
+      }
+      byTld.set(tld, entry);
     }
 
     const { data: variants } = await sb
@@ -164,6 +182,7 @@ export async function syncDomainPrices(force = false): Promise<SyncResult> {
     let created = 0;
     let updated = 0;
     let dropped = 0;
+    let excludedNoYear = 0;
     let cheapest: number | null = null;
 
     /* 1. Ce que DNA vend : on crée ou on met à jour. */
@@ -179,6 +198,7 @@ export async function syncDomainPrices(force = false): Promise<SyncResult> {
          notre tunnel enregistre toujours un an. */
       const periods = Array.isArray(cost.registrationPeriods) ? cost.registrationPeriods.map(Number) : [];
       if (periods.length > 0 && !periods.includes(1)) {
+        excludedNoYear += 1;
         if (previous && previous.active !== false) {
           updates.push({ ...previous, active: false, attributes: { ...attributes, tld: `.${tld}` }, updated_at: now });
           dropped += 1;
@@ -282,13 +302,39 @@ export async function syncDomainPrices(force = false): Promise<SyncResult> {
         .from('products')
         .update({
           base_price_minor: cheapest,
-          metadata: { ...metadata, price_source: 'domainnameapi', priced_at: pricedAt, priced_currency: currency },
+          metadata: {
+            ...metadata,
+            price_source: 'domainnameapi',
+            priced_at: pricedAt,
+            priced_currency: currency,
+            catalogue_total: fetched.totalCount ?? null,
+            catalogue_returned: fetched.items.length,
+            catalogue_sellable: byTld.size - excludedNoYear,
+            catalogue_excluded: {
+              no_price: excludedNoPrice,
+              no_one_year: excludedNoYear,
+              unsupported: excludedUnsupported,
+            },
+            price_group: fetched.priceGroup ?? null,
+          },
           updated_at: new Date().toISOString(),
         })
         .eq('id', product.id);
     }
 
-    return done({ ok: true, currency, created, updated, dropped, priceGroup: fetched.priceGroup ?? null });
+    return done({
+      ok: true,
+      currency,
+      created,
+      updated,
+      dropped,
+      priceGroup: fetched.priceGroup ?? null,
+      catalogueTotal: fetched.totalCount ?? null,
+      catalogueReturned: fetched.items.length,
+      excludedNoPrice,
+      excludedNoYear,
+      excludedUnsupported,
+    });
   })().catch((error) => {
     console.error('Domain price sync failed', error instanceof Error ? error.message : 'unknown');
     inflight = null;
@@ -306,7 +352,7 @@ export function lastSyncResult(): { at: number; result: SyncResult } {
 
 /** Grille vendable telle qu'elle est en base (donc telle que le tunnel la facture). */
 export async function loadDomainOffer(): Promise<DomainOffer> {
-  if (!isSupabaseConfigured()) return { productId: null, currency: 'USD', pricedAt: null, tiers: [] };
+  if (!isSupabaseConfigured()) return { productId: null, currency: 'USD', pricedAt: null, tiers: [], catalogueTotal: null };
   const sb = createPublicClient();
   const { data: product } = await sb
     .from('products')
@@ -314,8 +360,10 @@ export async function loadDomainOffer(): Promise<DomainOffer> {
     .eq('slug', DOMAIN_SLUG)
     .maybeSingle();
   if (!product || product.status !== 'published') {
-    return { productId: null, currency: 'USD', pricedAt: null, tiers: [] };
+    return { productId: null, currency: 'USD', pricedAt: null, tiers: [], catalogueTotal: null };
   }
+  const metadata = (product.metadata && typeof product.metadata === 'object' ? product.metadata : {}) as Record<string, unknown>;
+  const catalogueTotal = typeof metadata.catalogue_total === 'number' ? metadata.catalogue_total : null;
 
   const { data: variants } = await sb
     .from('product_variants')
@@ -353,8 +401,9 @@ export async function loadDomainOffer(): Promise<DomainOffer> {
     });
   }
 
-  tiers.sort((a, b) => (a.priceMinor ?? 0) - (b.priceMinor ?? 0));
-  return { productId: product.id, currency, pricedAt, tiers };
+  /* Les extensions mises en avant d'abord (c'est la sélection commerciale), puis par prix. */
+  tiers.sort((a, b) => Number(b.featured) - Number(a.featured) || (a.priceMinor ?? 0) - (b.priceMinor ?? 0));
+  return { productId: product.id, currency, pricedAt, tiers, catalogueTotal };
 }
 
 /**

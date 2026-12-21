@@ -47,7 +47,7 @@ function tldOf(variant: VariantRow): string {
 async function loadVariants(supabase: Awaited<ReturnType<typeof getAdminContext>>['supabase']) {
   const { data: product } = await supabase
     .from('products')
-    .select('id, slug, base_currency')
+    .select('id, slug, base_currency, metadata')
     .eq('slug', DOMAIN_SLUG)
     .maybeSingle();
   if (!product) return null;
@@ -121,10 +121,21 @@ export async function GET(request: NextRequest) {
   }
 
   const margin = marginPercent();
+  /* Ce que DNA annonce, ce qu'on en garde, et ce qu'on écarte — pour que « 368 chez moi, 736
+     chez DNA » ait une réponse chiffrée au lieu d'un doute. */
+  const metadata = (loaded.product as unknown as { metadata?: Record<string, unknown> }).metadata ?? {};
+  const catalogueInfo = {
+    total: typeof metadata.catalogue_total === 'number' ? metadata.catalogue_total : (catalogue.totalCount ?? null),
+    returned: typeof metadata.catalogue_returned === 'number' ? metadata.catalogue_returned : (catalogue.items?.length ?? null),
+    sellable: typeof metadata.catalogue_sellable === 'number' ? metadata.catalogue_sellable : null,
+    excluded: metadata.catalogue_excluded ?? null,
+  };
+
   return NextResponse.json({
     currency,
     marginPercent: margin,
     priceGroup: catalogue.priceGroup ?? null,
+    catalogue: catalogueInfo,
     /* Les extensions mises en avant d'abord : c'est la sélection que la recherche vérifie. */
     rows: buildRows(loaded.variants, catalogue.items, margin)
       .sort((a, b) => Number(b.featured) - Number(a.featured) || (a.proposedMinor ?? 0) - (b.proposedMinor ?? 0)),
