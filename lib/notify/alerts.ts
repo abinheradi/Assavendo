@@ -9,12 +9,16 @@
  * Destination : ADMIN_ALERT_EMAIL (recommandé) ou, à défaut, EMAIL_FROM. Ne lève jamais :
  * une alerte ne doit pas faire échouer un paiement déjà encaissé.
  */
+import { createAdminClient } from '../supabase/admin';
 import { emailConfigured, escapeHtml, sendEmail } from './email';
 
 export interface AlertResult {
   sent: boolean;
   reason: 'sent' | 'not_configured' | 'failed';
   detail?: string;
+  /** true quand la ligne a bien été écrite dans admin_alerts : l'alerte reste consultable. */
+  stored?: boolean;
+  id?: string | null;
 }
 
 export function alertRecipient(): string | null {
@@ -28,11 +32,45 @@ export async function alertAdmin(input: {
   summary: string;
   fields?: Array<[string, string | number | null | undefined]>;
   action?: string;
+  kind?: string;
+  severity?: 'error' | 'warning' | 'info';
+  orderId?: string | null;
 }): Promise<AlertResult> {
+  /* 1. On enregistre d'abord. Un e-mail peut se perdre, une ligne en base reste : la console
+     affiche l'incident même si RESEND n'est pas configuré. */
+  let stored = false;
+  let id: string | null = null;
+  try {
+    const sb = createAdminClient();
+    const { data, error } = await sb
+      .from('admin_alerts')
+      .insert({
+        severity: input.severity ?? 'error',
+        kind: input.kind ?? 'system',
+        title: input.subject,
+        body: input.summary,
+        fields: (input.fields ?? [])
+          .filter(([, value]) => value !== null && value !== undefined && String(value) !== '')
+          .map(([label, value]) => [label, String(value)]),
+        action: input.action ?? null,
+        order_id: input.orderId ?? null,
+      })
+      .select('id')
+      .maybeSingle();
+    if (error) {
+      console.error('[ALERTE non enregistrée]', input.subject, error.message);
+    } else {
+      stored = true;
+      id = (data?.id as string | undefined) ?? null;
+    }
+  } catch (error) {
+    console.error('[ALERTE non enregistrée]', input.subject, error instanceof Error ? error.message : 'unknown');
+  }
+
   const to = alertRecipient();
   if (!to || !emailConfigured()) {
     console.error('[ALERTE]', input.subject, input.summary, input.fields ?? []);
-    return { sent: false, reason: 'not_configured' };
+    return { sent: false, reason: 'not_configured', stored, id };
   }
 
   const rows = (input.fields ?? [])
@@ -62,5 +100,16 @@ export async function alertAdmin(input: {
   if (!result.sent) {
     console.error('[ALERTE non envoyée]', input.subject, input.summary, input.fields ?? []);
   }
-  return { sent: result.sent, reason: result.reason, detail: result.detail };
+  if (stored && id) {
+    try {
+      const sb = createAdminClient();
+      await sb
+        .from('admin_alerts')
+        .update({ email_sent: result.sent, email_error: result.sent ? null : (result.detail ?? result.reason) })
+        .eq('id', id);
+    } catch {
+      /* le statut d'envoi est secondaire */
+    }
+  }
+  return { sent: result.sent, reason: result.reason, detail: result.detail, stored, id };
 }

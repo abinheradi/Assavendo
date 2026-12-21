@@ -199,6 +199,9 @@ export async function registerOrderDomain(
         ['Corrélation', outcome.correlationId ?? '—'],
       ],
       action: 'Recharger le solde revendeur si le message parle de balance, puis Admin › Commandes › « Enregistrer ».',
+      kind: 'domain_registration',
+      severity: 'error',
+      orderId,
     });
     await supabase.from('order_events').insert({
       order_id: orderId,
