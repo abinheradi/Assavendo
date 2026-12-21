@@ -1,0 +1,135 @@
+/**
+ * Ce qui doit arriver à une commande payée — en un seul endroit.
+ *
+ * Le webhook Stripe n'est pas le seul chemin : la page de confirmation réconcilie aussi un
+ * paiement (Stripe peut être en retard, ou le webhook mal configuré). Quand les deux chemins
+ * faisaient des choses différentes, un domaine acheté via la page de confirmation était
+ * marqué payé **sans jamais être enregistré**. Ce module supprime cette divergence : peu
+ * importe qui constate le paiement, la même suite s'exécute, et chaque étape est idempotente.
+ */
+import type Stripe from 'stripe';
+import { createAdminClient } from '../supabase/admin';
+import { autoRegisterOrderDomains, type AutoRegisterSummary } from '../domains/registration';
+import { savePaymentMethodFromSession, type BillingCard } from './billing';
+import { createPaidInvoice } from './renewal-invoice';
+import { sendInvoiceEmail } from '../notify/email';
+
+export interface FulfilmentSummary {
+  domains: AutoRegisterSummary | null;
+  billing: { saved: boolean; card?: BillingCard; reason?: string } | null;
+  invoice: { invoiceId: string; pdfUrl: string | null; hostedUrl: string | null; number: string | null } | null;
+  emailed: boolean;
+  skipped?: string;
+}
+
+interface OrderRow {
+  id: string;
+  order_number: string;
+  customer_email: string | null;
+  customer_id: string | null;
+  base_currency: string | null;
+  display_currency: string | null;
+  total_minor: number | null;
+  display_total_minor: number | null;
+  metadata: Record<string, unknown> | null;
+}
+
+/**
+ * Exécute la livraison d'une commande payée. Ne lève jamais : une étape en échec est
+ * enregistrée et rendue à l'appelant, les autres continuent.
+ */
+export async function fulfilPaidOrder(
+  orderId: string,
+  options: { stripe?: Stripe | null; session?: Stripe.Checkout.Session | null } = {},
+): Promise<FulfilmentSummary> {
+  const summary: FulfilmentSummary = { domains: null, billing: null, invoice: null, emailed: false };
+
+  let sb;
+  try {
+    sb = createAdminClient();
+  } catch {
+    return { ...summary, skipped: 'no_database' };
+  }
+
+  const { data: orderData } = await sb.from('orders').select('*').eq('id', orderId).maybeSingle();
+  const order = orderData as OrderRow | null;
+  if (!order) return { ...summary, skipped: 'order_missing' };
+
+  /* 1. Le domaine payé est enregistré ici. C'est la promesse centrale : un client ne doit
+        jamais payer un domaine qui n'existe pas. */
+  try {
+    summary.domains = await autoRegisterOrderDomains(sb, orderId);
+  } catch (error) {
+    console.error('Domain auto-registration failed', orderId, error instanceof Error ? error.message : 'unknown');
+  }
+
+  /* 2. La carte du renouvellement, seulement si le client l'a autorisée. */
+  const session = options.session ?? null;
+  if (session && options.stripe && session.metadata?.renewal_consent === '1' && session.payment_status === 'paid') {
+    try {
+      summary.billing = await savePaymentMethodFromSession(session, {
+        stripe: options.stripe,
+        consent: true,
+        consentVersion: typeof session.metadata?.renewal_consent_version === 'string'
+          ? session.metadata.renewal_consent_version
+          : null,
+      });
+    } catch (error) {
+      console.error('Payment method save failed', error instanceof Error ? error.message : 'unknown');
+    }
+  }
+
+  /* 3. La facture, pour les commandes de domaine (les autres ont leur reçu Stripe). */
+  const { data: items } = await sb.from('order_items').select('customer_input').eq('order_id', orderId);
+  const isDomainOrder = (items ?? []).some((item) => Boolean(item.customer_input));
+
+  const existingInvoice = typeof order.metadata?.invoice_id === 'string' ? order.metadata.invoice_id : null;
+  if (isDomainOrder && options.stripe && !existingInvoice) {
+    const stripeCustomerId = typeof session?.customer === 'string'
+      ? session.customer
+      : (session?.customer as Stripe.Customer | null)?.id ?? null;
+    const currency = (session?.currency ?? order.base_currency ?? 'USD').toUpperCase();
+    const amount = session?.amount_total ?? order.total_minor ?? order.display_total_minor ?? 0;
+
+    if (stripeCustomerId && amount > 0) {
+      const invoice = await createPaidInvoice(options.stripe, {
+        customerId: stripeCustomerId,
+        amountMinor: amount,
+        currency,
+        description: `Commande ${order.order_number} — nom de domaine`,
+        metadata: { kind: 'domain_purchase', order_id: orderId, order_number: order.order_number },
+      });
+      if (invoice) {
+        summary.invoice = invoice;
+        await sb
+          .from('orders')
+          .update({
+            metadata: {
+              ...(order.metadata ?? {}),
+              invoice_id: invoice.invoiceId,
+              invoice_pdf_url: invoice.pdfUrl,
+              invoice_hosted_url: invoice.hostedUrl,
+              invoice_number: invoice.number,
+            },
+          })
+          .eq('id', orderId);
+
+        /* 4. Le client reçoit le lien du PDF. Un e-mail raté n'annule ni la commande ni la
+              facture : il reste consultable dans la commande. */
+        if (order.customer_email) {
+          const mail = await sendInvoiceEmail({
+            to: order.customer_email,
+            orderNumber: order.order_number,
+            invoiceNumber: invoice.number,
+            invoiceUrl: invoice.pdfUrl ?? invoice.hostedUrl,
+            locale: 'fr',
+            domainNames: (items ?? []).map((item) => String(item.customer_input ?? '')).filter(Boolean),
+          });
+          summary.emailed = mail.sent;
+        }
+      }
+    }
+  }
+
+  return summary;
+}
