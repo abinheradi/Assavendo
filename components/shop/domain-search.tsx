@@ -197,7 +197,9 @@ export function DomainSearch({ locale, productId }: { locale: Locale; productId:
             <tbody>
               {rows.map((row) => {
                 const blocked = row.premium || row.status === 'taken' || row.status === 'invalid' || row.status === 'unsupported';
+                /* Disponible mais sans prix : la ligne s'affiche, l'achat attend le tarif. */
                 const available = row.status === 'available' && !row.premium;
+                const buyable = available && row.priceMinor !== null;
                 return (
                   <tr key={row.variantId}>
                     <td>
@@ -219,7 +221,7 @@ export function DomainSearch({ locale, productId }: { locale: Locale; productId:
                       ) : null}
                     </td>
                     <td className="cell-num">
-                      {available ? (
+                      {buyable ? (
                         added === row.domain ? (
                           <span className="domain-state domain-state-ok"><Check size={14} aria-hidden="true" /> {fr ? 'Ajouté' : 'Added'}</span>
                         ) : (
@@ -229,7 +231,11 @@ export function DomainSearch({ locale, productId }: { locale: Locale; productId:
                           </button>
                         )
                       ) : (
-                        <span className="cell-sub">{blocked ? (fr ? 'Nous consulter' : 'Contact us') : '—'}</span>
+                        <span className="cell-sub">
+                          {available
+                            ? (fr ? 'Tarif en cours' : 'Price pending')
+                            : blocked ? (fr ? 'Nous consulter' : 'Contact us') : '—'}
+                        </span>
                       )}
                     </td>
                   </tr>
