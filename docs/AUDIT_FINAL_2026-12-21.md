@@ -112,7 +112,7 @@ Il en reste trois, plus deux décisions qui ne relèvent pas du code.
 |---|---|---|
 | `AV-20261221-00013`, `-00014`, `-00015` : trois commandes payées pour `assavendo.com` | ouvert | décision commerciale (remboursement ou avoir). Le code ne peut pas trancher ; les trois commandes et leurs paiements sont visibles dans l'admin |
 | Solde revendeur DNA vide (`Deposit:10001`) | ouvert | action de l'exploitant : recharger le solde, puis Admin › Commande › « Enregistrer ». L'alerte et l'e-mail partent automatiquement |
-| Vraie zone DNS dans le compte client | non disponible | l'API du registraire n'expose aucun endpoint de zone. Le client gère les serveurs de noms, l'aide affiche les enregistrements A/CNAME/MX/TXT à créer, et l'exploitant les applique. Dès qu'un fournisseur DNS est retenu (Cloudflare, par exemple), le branchement se fait derrière `lib/domains/` sans toucher à l'écran |
+| Vraie zone DNS dans le compte client | **livrée**, en attente des identifiants | l'API du registraire n'expose aucun endpoint de zone : la gestion passe donc par un fournisseur DNS (Cloudflare recommandé). Le code est en place (§7.13) ; il ne manque que le jeton, à poser dans Vercel — la marche à suivre est dans `docs/DNS_FOURNISSEUR_GUIDE.md`. Tant qu'il est absent, les demandes du client sont mises en file et l'exploitant les applique |
 | Nonce CSP | décision assumée | un nonce par requête rend **chaque page dynamique** : la coquille HTML cesse d'être identique pour tous, donc plus de cache CDN (`s-maxage=60`). Le compromis retenu : `'unsafe-inline'` sur les scripts Next.js, mais `script-src-attr 'none'` (aucun `onclick=`/`onerror=`) et `form-action 'self'` |
 | Preuve d'exécution réelle (registraire, Stripe, e-mail) | hors sandbox | aucun réseau sortant ici ; les chemins sont couverts par leurs gardes, leurs alertes et les tests d'invariants |
 
@@ -267,3 +267,36 @@ npm test            → 18 tests, 18 succès
 npm run build       → compilation réussie, 73 routes
 npm run test:e2e    → 10 tests, 10 succès (serveur local, build de production)
 ```
+
+### 7.13 Le client gère lui-même ses enregistrements DNS
+
+Le registraire n'expose pas la zone DNS : le client pouvait changer ses serveurs de noms, rien de
+plus. La gestion passe donc par un fournisseur DNS, derrière une interface — changer de fournisseur
+ne touchera ni l'écran ni les routes.
+
+**Livré :**
+
+- `lib/dns/provider.ts` : interface du fournisseur, validation des enregistrements (`A`, `AAAA`,
+  `CNAME`, `MX`, `TXT`, `CAA`), normalisation, nom complet. Un CNAME sur la racine, un `A` qui n'est
+  pas une IP, un MX sans priorité ou une valeur CAA mal formée sont refusés **avant** l'appel ;
+- `lib/dns/cloudflare.ts` : adaptateur Cloudflare (jeton restreint, reprise sur 429/5xx, aucune
+  fuite du message brut vers le client) ;
+- `lib/dns/index.ts` : choix du fournisseur (`store_settings.dns_provider`), lecture des zones,
+  alerte à l'exploitant en cas d'échec (journal + `admin_alerts`), mode « file d'attente » quand
+  aucun fournisseur n'est branché ;
+- `domain_dns_zones` et `domain_dns_records` (migration `20261227140000`), RLS fermée : tout passe
+  par les routes serveur, rien n'est joignable en direct ;
+- `POST /api/account/domains/dns` : activer (créer la zone + basculer les serveurs de noms chez le
+  registraire), créer, modifier, supprimer — propriété vérifiée sur la commande, plafond de débit de
+  40 changements par 10 minutes ;
+- écran client « Gérer les DNS » dans **Mon compte › Domaines** : liste, état réel (actif / en
+  attente / à reprendre), formulaire court, suppressions ; aucun nom de fournisseur, aucun code
+  technique ;
+- console admin **Réglages › Gestion DNS** : choix du fournisseur, test de connexion (nombre de
+  zones visibles), zones déléguées, file d'attente avec « marquer appliqué » et « refuser » ;
+- diagnostic d'environnement : `DNS_PROVIDER_TOKEN` et `DNS_ACCOUNT_ID` apparaissent dans les
+  variables suivies ;
+- `tests/dns-records.test.mjs` : 8 cas sur les règles de validation et la normalisation.
+
+**Reste à faire par l'exploitant :** créer le compte chez le fournisseur, poser le jeton dans
+Vercel, choisir « Cloudflare » dans l'admin. Guide pas à pas : `docs/DNS_FOURNISSEUR_GUIDE.md`.

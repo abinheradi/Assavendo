@@ -25,6 +25,9 @@ const STRING_KEYS: Record<string, StringRule> = {
   default_locale: { max: 5, pattern: /^[a-z]{2}$/, label: 'Default language', required: true },
   display_rounding: { max: 20, pattern: /^(none|nearest_unit|ending_99)$/, label: 'Display rounding', required: true },
   domain_nameservers: { max: 200, pattern: /^[a-z0-9.-]+(\s*,\s*[a-z0-9.-]+)*$/, label: 'Domain name servers', required: true },
+  /* Fournisseur DNS des domaines vendus. La valeur par défaut ('none') garde l'application
+     manuelle : rien ne change tant que l'exploitant ne branche pas un fournisseur. */
+  dns_provider: { max: 20, pattern: /^(none|cloudflare)$/, label: 'DNS provider', required: false },
 };
 
 const SUPPORTED_LOCALES = ['fr', 'en'];

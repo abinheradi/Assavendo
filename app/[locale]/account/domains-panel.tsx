@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Globe, KeyRound, Server, ShieldCheck } from 'lucide-react';
 import { formatDate } from '../../../lib/format';
+import DnsPanel from './dns-panel';
 
 /**
  * « Mes domaines » : le client gère lui-même ce qu'il a acheté.
@@ -536,6 +537,9 @@ export default function DomainsPanel({ locale }: { locale: 'fr' | 'en' }) {
                       )}
                       {code && <p className="field-hint">{t.authNote}</p>}
                     </div>
+
+                    {/* Gestion DNS : le client crée lui-même ses enregistrements (A, CNAME, MX, TXT…). */}
+                    <DnsPanel locale={locale} domain={d.name} />
                   </>
                 )}
 

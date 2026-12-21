@@ -282,6 +282,8 @@
 .adm-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; padding: 18px 22px 0; }
 .adm-card-head h2 { font-family: 'Fraunces', Georgia, serif; font-weight: 500; font-size: 20px; letter-spacing: -0.01em; }
 .adm-card-head p { color: var(--adm-ink-3); font-size: 12.5px; margin-top: 3px; }
+/* Sous-titre interne d'une carte de réglages (console DNS, files d'attente). */
+.adm-card-subtitle { margin: 18px 0 0; padding: 0 22px; font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--adm-ink-3); }
 .adm-card-section { padding: 16px 22px 20px; }
 .adm-card-section + .adm-card-section { border-top: 1px solid var(--adm-line); }
 /* Explicit minmax(0, 1fr) column: without it the implicit `auto` track grows to

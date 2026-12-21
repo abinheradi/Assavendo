@@ -142,6 +142,16 @@ export async function GET() {
       detail: env.ALIEXPRESS_APP_KEY ? 'configuré' : 'non configuré',
     },
     {
+      key: 'DNS_PROVIDER_TOKEN', label: 'Jeton du fournisseur DNS', group: 'domaines', required: false,
+      present: Boolean(env.DNS_PROVIDER_TOKEN),
+      detail: env.DNS_PROVIDER_TOKEN ? 'présent' : 'absent : le client ne peut pas gérer ses DNS automatiquement',
+    },
+    {
+      key: 'DNS_ACCOUNT_ID', label: 'Identifiant de compte DNS', group: 'domaines', required: false,
+      present: Boolean(env.DNS_ACCOUNT_ID),
+      detail: env.DNS_ACCOUNT_ID ? 'présent' : 'absent : création de zone impossible',
+    },
+    {
       key: 'AI_KEYS_SECRET', label: 'Chiffrement des clés IA', group: 'intégrations', required: false,
       present: Boolean(env.AI_KEYS_SECRET),
       detail: env.AI_KEYS_SECRET ? 'présent' : 'absent : les clés IA ne peuvent pas être enregistrées',
