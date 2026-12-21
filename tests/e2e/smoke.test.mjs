@@ -130,6 +130,23 @@ test('limite de débit : le formulaire de contact finit par refuser', { skip }, 
   assert.ok(limited, 'la limite de débit ne s’est pas déclenchée');
 });
 
+test('DNS client : session obligatoire, domaine obligatoire, aucune fuite', { skip }, async () => {
+  const noDomain = await fetch(`${BASE}/api/account/domains/dns`, { headers: ipHeader() });
+  assert.equal(noDomain.status, 400);
+  const anonymous = await fetch(`${BASE}/api/account/domains/dns?domain=exemple.com`, { headers: ipHeader() });
+  assert.equal(anonymous.status, 401);
+  const body = await anonymous.json();
+  assert.ok(!/cloudflare|token|SQL|postgres/i.test(JSON.stringify(body)), 'message technique exposé');
+  const post = await fetch(`${BASE}/api/account/domains/dns`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', ...ipHeader() },
+    body: JSON.stringify({ domain: 'exemple.com', action: 'create', type: 'A', host: '@', content: '76.76.21.21' }),
+  });
+  assert.equal(post.status, 401);
+  const adminDns = await fetch(`${BASE}/api/admin/dns`, { headers: ipHeader() });
+  assert.ok([401, 403].includes(adminDns.status), `console DNS non protégée : ${adminDns.status}`);
+});
+
 test('page inconnue : 404 propre, pas une trace serveur', { skip }, async () => {
   const { res, body } = await get('/fr/cette-page-n-existe-pas');
   assert.equal(res.status, 404);

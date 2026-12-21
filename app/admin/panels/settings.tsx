@@ -5,6 +5,7 @@ import {
   BadgeCheck, Coins, Globe2, Lock, Receipt, RotateCcw, Save, ShieldCheck, SlidersHorizontal, Store, Truck,
 } from 'lucide-react';
 import { DomainsSettingsPanel } from './domains-settings';
+import { DnsSettingsPanel } from './dns-settings';
 import { EnvSettingsPanel } from './env-settings';
 import { DISPLAY_CURRENCIES, SHOP_COUNTRIES } from '../../../lib/commerce/options';
 import type { AdminLang } from '../i18n';
@@ -448,6 +449,9 @@ export function SettingsPanel({
 
           {/* ------------------------------ Readiness ------------------------------ */}
           <DomainsSettingsPanel lang={lang} settings={settings} dirtyKeys={dirtyKeys} onChange={onChange} />
+
+          {/* Gestion DNS par le client : fournisseur, test de connexion, file d'attente. */}
+          <DnsSettingsPanel lang={lang} />
 
           <EnvSettingsPanel lang={lang} />
 
