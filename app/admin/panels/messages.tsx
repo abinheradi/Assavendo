@@ -91,7 +91,7 @@ export function MessagesPanel({
             </button>
           ))}
         </div>
-        <label style={{ display: 'flex', alignItems: 'center', gap: 8, border: '1px solid var(--adm-line-2)', background: '#fff', borderRadius: 9, padding: '0 11px', height: 38, flex: '1 1 200px', maxWidth: 320 }}>
+        <label style={{ display: 'flex', alignItems: 'center', gap: 8, border: '1px solid var(--adm-line-2)', background: 'var(--adm-panel)', borderRadius: 9, padding: '0 11px', height: 38, flex: '1 1 200px', maxWidth: 320 }}>
           <Search size={15} aria-hidden="true" />
           <span className="sr-only">{fr ? 'Rechercher des messages' : 'Search messages'}</span>
           <input placeholder={fr ? 'Nom, e-mail, sujet…' : 'Name, email, topic…'} value={q} onChange={(e) => setQ(e.target.value)} style={{ border: 0, outline: 'none', background: 'transparent', width: '100%', fontSize: 13.5 }} />

@@ -6,7 +6,7 @@ import { formatMoney, majorToMinor, minorToMajor } from '../../lib/money';
 import {
   ArrowLeft, ArrowRight, Check, ChevronRight, ClipboardList, Globe2, Inbox, LayoutDashboard, LockKeyhole, LogOut, Mail,
   Menu, Package, PackageCheck, Plus, RefreshCw, Save, Search, Settings, ShieldAlert, ShieldCheck, Ticket, TrendingUp, Truck,
-  Users, X, Languages, BrainCircuit, ImageDown,
+  Users, X, Languages, BrainCircuit, ImageDown, Sun, Moon,
 } from 'lucide-react';
 import {
   DEFAULT_SETTINGS, FULFILLMENT_STATUSES, MESSAGE_STATUSES, ORDER_STATUSES,
@@ -1094,12 +1094,45 @@ export default function AdminConsole() {
   }, [data, settings, api, toast, confirm, reload, reloadSettings, selectTab, uploadFile, uploadMedia, signOut]);
 
   /* ------------------------------------------------------------------ */
+  /* Thème clair / sombre                                               */
+  /* ------------------------------------------------------------------ */
+
+  /* Le choix est mémorisé et suit, à défaut, la préférence du système. Il porte sur la console
+     entière (data-theme sur la racine) : aucun écran ne peut rester dans l'ancien thème. */
+  const [adminTheme, setAdminTheme] = useState<'light' | 'dark'>('light');
+
+  useEffect(() => {
+    try {
+      const stored = window.localStorage.getItem('av_adm_theme');
+      if (stored === 'dark' || stored === 'light') {
+        setAdminTheme(stored);
+        return;
+      }
+    } catch {
+      /* stockage indisponible : on garde la préférence système */
+    }
+    if (window.matchMedia?.('(prefers-color-scheme: dark)').matches) setAdminTheme('dark');
+  }, []);
+
+  const toggleTheme = useCallback(() => {
+    setAdminTheme((current) => {
+      const next = current === 'dark' ? 'light' : 'dark';
+      try {
+        window.localStorage.setItem('av_adm_theme', next);
+      } catch {
+        /* sans stockage, le choix ne survit pas à la session — sans bloquer */
+      }
+      return next;
+    });
+  }, []);
+
+  /* ------------------------------------------------------------------ */
   /* Login / MFA                                                        */
   /* ------------------------------------------------------------------ */
 
   if (!data) {
     return (
-      <div className="adm">
+      <div className="adm" data-theme={adminTheme}>
         <main className="adm-login-shell">
           <section className="adm-login-art">
             <div>
@@ -1207,7 +1240,7 @@ export default function AdminConsole() {
 
   return (
     <AdminContext.Provider value={ctx}>
-      <div className="adm">
+      <div className="adm" data-theme={adminTheme}>
         <div className="adm-app">
           {drawerOpen && <div className="adm-sidebar-backdrop" onClick={() => setDrawerOpen(false)} aria-hidden="true" />}
           <aside className={`adm-sidebar${drawerOpen ? ' open' : ''}`} id="adm-sidebar" aria-label={lang === 'fr' ? 'Navigation d’administration' : 'Administration navigation'}>
@@ -1279,6 +1312,17 @@ export default function AdminConsole() {
                   <Languages size={16} aria-hidden="true" />
                   <span style={{ fontSize: 12, fontWeight: 700, letterSpacing: '.04em' }}>{lang.toUpperCase()}</span>
                 </button>
+                <button
+                  type="button"
+                  className="adm-top-btn"
+                  onClick={toggleTheme}
+                  aria-label={adminTheme === 'dark'
+                    ? (lang === 'fr' ? 'Passer en thème clair' : 'Switch to light theme')
+                    : (lang === 'fr' ? 'Passer en thème sombre' : 'Switch to dark theme')}
+                  title={adminTheme === 'dark' ? (lang === 'fr' ? 'Thème clair' : 'Light theme') : (lang === 'fr' ? 'Thème sombre' : 'Dark theme')}
+                >
+                  {adminTheme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}
+                </button>
                 <button type="button" className="adm-top-btn" onClick={() => void reload()} aria-label={lang === 'fr' ? 'Actualiser le tableau de bord' : 'Refresh dashboard'} title={lang === 'fr' ? 'Actualiser le tableau de bord' : 'Refresh dashboard'}>
                   <RefreshCw size={17} className={loading ? 'spin' : ''} />
                 </button>
@@ -1329,7 +1373,7 @@ export default function AdminConsole() {
                     </div>
                   </div>
                   <div className="adm-toolbar">
-                    <label className="adm-search" style={{ display: 'flex', alignItems: 'center', gap: 8, border: '1px solid var(--adm-line-2)', background: '#fff', borderRadius: 9, padding: '0 11px', height: 38 }}>
+                    <label className="adm-search" style={{ display: 'flex', alignItems: 'center', gap: 8, border: '1px solid var(--adm-line-2)', background: 'var(--adm-panel)', borderRadius: 9, padding: '0 11px', height: 38 }}>
                       <Search size={16} aria-hidden="true" />
                       <span className="sr-only">{lang === 'fr' ? 'Rechercher des produits' : 'Search products'}</span>
                       <input placeholder={lang === 'fr' ? 'Rechercher des produits…' : 'Search products…'} value={query} onChange={(e) => setQuery(e.target.value)} style={{ border: 0, outline: 'none', background: 'transparent', width: '100%', fontSize: 13.5 }} />
@@ -2057,7 +2101,7 @@ function OrdersSection({
             </button>
           ))}
         </div>
-        <label style={{ display: 'flex', alignItems: 'center', gap: 8, border: '1px solid var(--adm-line-2)', background: '#fff', borderRadius: 9, padding: '0 11px', height: 38, flex: '1 1 200px', maxWidth: 320 }}>
+        <label style={{ display: 'flex', alignItems: 'center', gap: 8, border: '1px solid var(--adm-line-2)', background: 'var(--adm-panel)', borderRadius: 9, padding: '0 11px', height: 38, flex: '1 1 200px', maxWidth: 320 }}>
           <Search size={15} aria-hidden="true" />
           <span className="sr-only">{fr ? 'Rechercher des commandes' : 'Search orders'}</span>
           <input placeholder={fr ? 'Numéro de commande, e-mail, pays…' : 'Order number, email, country…'} value={q} onChange={(e) => setQ(e.target.value)} style={{ border: 0, outline: 'none', background: 'transparent', width: '100%', fontSize: 13.5 }} />

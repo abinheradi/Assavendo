@@ -86,12 +86,12 @@ export function DomainsSettingsPanel({ lang, settings, dirtyKeys, onChange }: {
   };
 
   const row = (ok: boolean, label: string, detail: string) => (
-    <div key={label} style={{ display: 'flex', gap: 10, alignItems: 'baseline' }}>
-      <span aria-hidden="true" style={{ color: ok ? 'var(--adm-success, #1f6b45)' : 'var(--adm-danger, #b3261e)', fontWeight: 700 }}>
+    <div key={label} className="adm-check-row">
+      <span aria-hidden="true" style={{ color: ok ? 'var(--adm-ok)' : 'var(--adm-danger)', fontWeight: 700 }}>
         {ok ? '✓' : '×'}
       </span>
-      <span style={{ fontWeight: 600, minWidth: 200 }}>{label}</span>
-      <span style={{ color: 'var(--adm-ink-3)' }}>{detail}</span>
+      <span className="adm-check-label">{label}</span>
+      <span className="adm-check-detail">{detail}</span>
     </div>
   );
 
@@ -143,8 +143,8 @@ export function DomainsSettingsPanel({ lang, settings, dirtyKeys, onChange }: {
         {gridError && <Alert kind="warn">{gridError}</Alert>}
         {grid && (
           <>
-            <div style={{ maxHeight: 260, overflowY: 'auto' }}>
-              <table className="adm-table" style={{ width: '100%', fontSize: 12.5 }}>
+            <div className="adm-table-scroll" style={{ maxHeight: 260, overflowY: 'auto' }}>
+              <table className="adm-table" style={{ width: '100%', fontSize: 12.5, minWidth: 420 }}>
                 <thead>
                   <tr>
                     <th style={{ textAlign: 'left' }}>{fr ? 'Extension' : 'Extension'}</th>
@@ -183,8 +183,8 @@ export function DomainsSettingsPanel({ lang, settings, dirtyKeys, onChange }: {
       {grid && grid.renewals.length > 0 && (
         <div className="adm-card-section">
           <h3 style={{ fontSize: 13, margin: '0 0 8px' }}>{fr ? 'Domaines vendus — échéances' : 'Sold domains — expiry'}</h3>
-          <div style={{ maxHeight: 220, overflowY: 'auto' }}>
-            <table className="adm-table" style={{ width: '100%', fontSize: 12.5 }}>
+          <div className="adm-table-scroll" style={{ maxHeight: 220, overflowY: 'auto' }}>
+            <table className="adm-table" style={{ width: '100%', fontSize: 12.5, minWidth: 420 }}>
               <thead>
                 <tr>
                   <th style={{ textAlign: 'left' }}>{fr ? 'Domaine' : 'Domain'}</th>
@@ -225,7 +225,7 @@ export function DomainsSettingsPanel({ lang, settings, dirtyKeys, onChange }: {
             <input key="horizon" className="input" type="number" min={3} max={60} aria-label="renewal window" value={settings.domain_renewal_horizon_days}
               onChange={(e) => onChange({ domain_renewal_horizon_days: e.target.value })} />],
         ] as Array<[keyof SettingsState, string, string, React.ReactNode]>).map(([key, label, help, control]) => (
-          <div key={key} style={{ display: 'grid', gridTemplateColumns: '1fr 220px', gap: 16, alignItems: 'center', padding: '10px 0', borderBottom: '1px solid var(--adm-line, #e6e6e2)' }}>
+          <div key={key} className="adm-inline-row">
             <div>
               <b style={{ fontSize: 13 }}>{label} {dirty(key) && <span style={{ color: 'var(--adm-danger, #b3261e)', fontSize: 11 }}>●</span>}</b>
               <div style={{ fontSize: 12.5, color: 'var(--adm-ink-3)' }}>{help}</div>
@@ -239,7 +239,7 @@ export function DomainsSettingsPanel({ lang, settings, dirtyKeys, onChange }: {
           ['domain_privacy_after_register', fr ? 'Confidentialité WHOIS après enregistrement' : 'WHOIS privacy after registration',
             fr ? 'Masque les coordonnées du titulaire. Certaines extensions la refusent : ce n’est pas une erreur.' : 'Masks registrant details. Some extensions refuse it: that is not an error.'],
         ] as Array<[keyof SettingsState, string, string]>).map(([key, label, help]) => (
-          <div key={key} style={{ display: 'grid', gridTemplateColumns: '1fr 220px', gap: 16, alignItems: 'center', padding: '10px 0', borderBottom: '1px solid var(--adm-line, #e6e6e2)' }}>
+          <div key={key} className="adm-inline-row">
             <div>
               <b style={{ fontSize: 13 }}>{label} {dirty(key) && <span style={{ color: 'var(--adm-danger, #b3261e)', fontSize: 11 }}>●</span>}</b>
               <div style={{ fontSize: 12.5, color: 'var(--adm-ink-3)' }}>{help}</div>
