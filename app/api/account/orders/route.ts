@@ -15,7 +15,7 @@ export async function GET() {
     const user = userData.user;
     const { data: orders, error: orderError } = await supabase
       .from('orders')
-      .select('id,order_number,status,payment_status,fulfillment_status,display_currency,base_currency,display_total_minor,total_minor,created_at')
+      .select('id,order_number,status,payment_status,fulfillment_status,display_currency,base_currency,display_total_minor,total_minor,created_at,metadata')
       .eq('customer_id', user.id)
       .order('created_at', { ascending: false })
       .limit(50);
@@ -27,7 +27,7 @@ export async function GET() {
       const sb = createAdminClient();
       const { data } = await sb
         .from('orders')
-        .select('id,order_number,status,payment_status,fulfillment_status,display_currency,base_currency,display_total_minor,total_minor,created_at')
+        .select('id,order_number,status,payment_status,fulfillment_status,display_currency,base_currency,display_total_minor,total_minor,created_at,metadata')
         .is('customer_id', null)
         .eq('customer_email', user.email.toLowerCase())
         .order('created_at', { ascending: false })
@@ -81,10 +81,27 @@ export async function GET() {
 
     return NextResponse.json({
       email: user.email,
-      orders: ordered.map((order) => ({
-        ...order,
-        items: itemsByOrder.get(order.id) ?? [],
-      })),
+      orders: ordered.map((order) => {
+        /* La facture est un document dû au client : il doit pouvoir la télécharger des années
+           plus tard, pas seulement le jour de l'achat depuis un e-mail. */
+        const metadata = (order.metadata ?? {}) as Record<string, unknown>;
+        const invoiceUrl = typeof metadata.invoice_pdf_url === 'string'
+          ? metadata.invoice_pdf_url
+          : typeof metadata.invoice_hosted_url === 'string' ? metadata.invoice_hosted_url : null;
+        const { metadata: _metadata, ...rest } = order;
+        return {
+          ...rest,
+          items: itemsByOrder.get(order.id) ?? [],
+          invoice: invoiceUrl
+            ? {
+                url: invoiceUrl,
+                hostedUrl: typeof metadata.invoice_hosted_url === 'string' ? metadata.invoice_hosted_url : null,
+                number: typeof metadata.invoice_number === 'string' ? metadata.invoice_number : order.order_number,
+                date: typeof metadata.invoice_created_at === 'string' ? metadata.invoice_created_at : order.created_at,
+              }
+            : null,
+        };
+      }),
       downloads: grants ?? [],
     });
   } catch (error) {

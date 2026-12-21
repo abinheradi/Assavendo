@@ -200,7 +200,7 @@ export function SettingsPanel({
               <div className={rowClass('store_registered_address')}>
                 <div className="adm-setting-info"><b>{s.addressLabel} {dirtyBadge('store_registered_address')}</b><span>{s.addressHelp}</span></div>
                 <div className="adm-setting-control wide">
-                  <textarea className="textarea" aria-label={s.addressLabel} rows={2} maxLength={400} style={{ width: 230, minHeight: 64 }} value={settings.store_registered_address} onChange={(e) => onChange({ store_registered_address: e.target.value })} />
+                  <textarea className="textarea" aria-label={s.addressLabel} rows={3} maxLength={400} value={settings.store_registered_address} onChange={(e) => onChange({ store_registered_address: e.target.value })} />
                 </div>
               </div>
 
