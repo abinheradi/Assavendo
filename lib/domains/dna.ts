@@ -261,6 +261,39 @@ export async function registerDomain(request: DomainRegistrationRequest): Promis
   }
 }
 
+/**
+ * État de la passerelle, sans jeton (route `/health`).
+ *
+ * `register` répond à la seule question qui compte avant une vente réelle : la passerelle
+ * acceptera-t-elle de dépenser le solde revendeur ? Sans ce drapeau armé, un client paierait
+ * un domaine que le registraire refuserait de créer.
+ */
+export async function fetchGatewayHealth(): Promise<{
+  ok: boolean;
+  status: number | null;
+  register: boolean | null;
+  dnaConfigured?: boolean | null;
+  tokenConfigured?: boolean | null;
+  error?: string;
+} | null> {
+  const config = gateway();
+  if (!config) return null;
+  try {
+    const response = await fetch(`${config.url}/health`, { cache: 'no-store', signal: AbortSignal.timeout(15_000) });
+    const payload = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+    return {
+      ok: response.ok,
+      status: response.status,
+      register: typeof payload.register === 'boolean' ? payload.register : null,
+      dnaConfigured: typeof payload.dnaConfigured === 'boolean' ? payload.dnaConfigured : null,
+      tokenConfigured: typeof payload.tokenConfigured === 'boolean' ? payload.tokenConfigured : null,
+      error: response.ok ? undefined : `HTTP ${response.status}`,
+    };
+  } catch (error) {
+    return { ok: false, status: 0, register: null, error: error instanceof Error ? error.message : 'unreachable' };
+  }
+}
+
 export interface DomainInfo {
   domainName: string;
   status: string | null;

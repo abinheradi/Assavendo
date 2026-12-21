@@ -41,6 +41,7 @@ export function DomainsSettingsPanel({ lang, settings, dirtyKeys, onChange }: {
   const [gridError, setGridError] = useState('');
   const [diag, setDiag] = useState<null | {
     gateway: { configured: boolean; urlPresent: boolean; tokenPresent: boolean };
+    paid: { reachable: boolean; register: boolean | null; dnaConfigured: boolean | null; tokenConfigured: boolean | null; error: string | null };
     probe: string;
     elapsedMs: number;
     catalogue: { ok: boolean; status: number | null; error: string | null; accountSuspended: boolean; total: number | null; received: number };
@@ -178,6 +179,13 @@ export function DomainsSettingsPanel({ lang, settings, dirtyKeys, onChange }: {
             diag.bulk.ok
               ? (fr ? `répond : ${diag.bulk.status ?? 'sans statut'} pour ${diag.probe}` : `answers: ${diag.bulk.status ?? 'no status'} for ${diag.probe}`)
               : (fr ? `HTTP ${diag.bulk.httpStatus ?? '—'} · ${diag.bulk.error ?? 'sans motif'}${diag.bulk.message ? ` · ${diag.bulk.message}` : ''}` : `HTTP ${diag.bulk.httpStatus ?? '—'} · ${diag.bulk.error ?? 'no reason'}${diag.bulk.message ? ` · ${diag.bulk.message}` : ''}`))}
+          {/* Ce que la passerelle fera d'un vrai paiement : enregistrer, ou refuser. */}
+          {row(diag.paid.register === true, fr ? 'Enregistrement réel armé' : 'Real registration armed',
+            diag.paid.register === true
+              ? (fr ? 'la passerelle accepte d’enregistrer et de débiter le solde revendeur' : 'the gateway accepts registration and charges the reseller balance')
+              : diag.paid.register === false
+                ? (fr ? 'la passerelle refuse encore les opérations payantes : une commande payée échouerait. Armez ALLOW_PAID=1 sur le service, puis relancez ce diagnostic.' : 'the gateway still refuses paid operations: a paid order would fail. Set ALLOW_PAID=1 on the service, then re-run this diagnostic.')
+                : (fr ? `état illisible (${diag.paid.error ?? 'passerelle injoignable'})` : `state unreadable (${diag.paid.error ?? 'gateway unreachable'})`))}
           {row(diag.single.status !== null && diag.single.status !== 'unknown', fr ? 'Vérification d’un seul nom (bouton « Vérifier »)' : 'Single-name check (“Check” button)',
             diag.single.status && diag.single.status !== 'unknown'
               ? (fr ? `répond : ${diag.single.status}` : `answers: ${diag.single.status}`)
@@ -325,6 +333,21 @@ export function DomainsSettingsPanel({ lang, settings, dirtyKeys, onChange }: {
 
       {status && (
         <div className="adm-card-section" style={{ display: 'grid', gap: 6, fontSize: 13 }}>
+          {/* La question qui compte avant de vendre un domaine : ce paiement en crée-t-il un ?
+              Répondue ici, en clair, sans jargon Stripe. */}
+          {row(
+            status.key.valid && status.key.mode === 'live',
+            fr ? 'Vente de domaines' : 'Domain sales',
+            status.key.mode === 'live'
+              ? (fr
+                ? 'active : un paiement enregistre le domaine dans la seconde et le client le retrouve dans « Mes domaines ».'
+                : 'live: a payment registers the domain within seconds and the customer finds it under “My domains”.')
+              : status.key.mode === 'test'
+                ? (fr
+                  ? 'mode TEST : une commande est payée pour de faux, aucun domaine réel n’est créé. La commande apparaît dans Alertes, marquée « commande de test ». Passez la clé Stripe en live pour vendre réellement.'
+                  : 'TEST mode: an order is paid with test money, no real domain is created. The order shows in Alerts marked “test order”. Switch the Stripe key to live to sell for real.')
+                : (fr ? 'inactive : la clé Stripe manque, aucun paiement de domaine ne peut aboutir.' : 'inactive: the Stripe key is missing, no domain payment can complete.'),
+          )}
           {row(
             status.key.valid && status.key.mode === 'live',
             fr ? 'Clé secrète' : 'Secret key',
