@@ -83,6 +83,20 @@ const LABELS = {
     lastRenewal: 'Dernier renouvellement',
     invoice: 'Facture',
     paidOn: 'le',
+    useTitle: 'Utiliser ce domaine ailleurs (site, e-mail, boutique)',
+    useIntro: 'Le domaine ne contient rien par lui-même : il pointe vers un hébergeur. Vous choisissez où, quand vous voulez, sans nous demander.',
+    useStep1: '1. Chez votre hébergeur (ou votre créateur de site), cherchez « ajouter un domaine existant ». Il vous donne deux ou trois adresses de serveurs de noms.',
+    useStep2: '2. Collez-les ci-dessus dans « Serveurs de noms », puis enregistrez. C’est tout : votre site et vos e-mails sont chez lui, le domaine reste à vous.',
+    useStep3: '3. Si votre hébergeur ne donne que des enregistrements (A, CNAME, MX) et pas de serveurs de noms, créez un compte DNS gratuit chez un fournisseur (Cloudflare par exemple), recopiez-y ces enregistrements, puis mettez ici les serveurs de noms qu’il vous indique.',
+    useWait: 'La bascule se propage en quelques minutes à 48 h. Le domaine reste joignable et votre adresse e-mail ne change pas.',
+    useKeep: 'Sans changement de serveurs de noms, le domaine affiche une page d’attente : il est enregistré, mais il ne mène encore nulle part.',
+    recordsTitle: 'Ce que votre hébergeur peut vous demander',
+    recordA: 'A — l’adresse de votre site (un numéro du type 76.76.21.21)',
+    recordCname: 'CNAME — un sous-domaine (www) qui suit l’adresse principale',
+    recordMx: 'MX — la boîte e-mail professionnelle (Google Workspace, Microsoft 365…)',
+    recordTxt: 'TXT — la preuve de propriété et les protections anti-usurpation',
+    recordsNote: 'Nous n’hébergeons pas la zone DNS : ces enregistrements se créent chez celui qui détient vos serveurs de noms — c’est précisément pour cela que l’étape 1 compte.',
+    copyServers: 'Copier les serveurs de noms',
   },
   en: {
     title: 'My domains',
@@ -127,6 +141,20 @@ const LABELS = {
     lastRenewal: 'Last renewal',
     invoice: 'Invoice',
     paidOn: 'on',
+    useTitle: 'Use this domain elsewhere (site, email, store)',
+    useIntro: 'A domain holds nothing by itself: it points to a host. You choose where, whenever you want, without asking us.',
+    useStep1: '1. At your host (or website builder), look for “add an existing domain”. It gives you two or three name server addresses.',
+    useStep2: '2. Paste them above under “Name servers”, then save. That is all: your site and email live there, the domain stays yours.',
+    useStep3: '3. If your host only gives records (A, CNAME, MX) and no name servers, open a free DNS account (Cloudflare, for instance), copy those records there, then enter the name servers it gives you here.',
+    useWait: 'The switch propagates in minutes to 48 hours. The domain stays reachable and your email address does not change.',
+    useKeep: 'Without changing name servers, the domain shows a holding page: it is registered, but it leads nowhere yet.',
+    recordsTitle: 'What your host may ask for',
+    recordA: 'A — your site address (a number such as 76.76.21.21)',
+    recordCname: 'CNAME — a subdomain (www) following the main address',
+    recordMx: 'MX — the professional mailbox (Google Workspace, Microsoft 365…)',
+    recordTxt: 'TXT — proof of ownership and anti-spoofing protection',
+    recordsNote: 'We do not host the DNS zone: those records are created with whoever holds your name servers — which is exactly why step 1 matters.',
+    copyServers: 'Copy name servers',
   },
 } as const;
 
@@ -451,6 +479,36 @@ export default function DomainsPanel({ locale }: { locale: 'fr' | 'en' }) {
                         {busy === d.name ? '…' : t.save}
                       </button>
                     </div>
+
+                    <details className="domain-help">
+                      <summary>{t.useTitle}</summary>
+                      <p className="field-hint" style={{ marginTop: 8 }}>{t.useIntro}</p>
+                      <p className="field-hint">{t.useStep1}</p>
+                      <p className="field-hint">{t.useStep2}</p>
+                      <p className="field-hint">{t.useStep3}</p>
+                      <p className="field-hint" style={{ marginTop: 8 }}>{t.useWait}</p>
+                      <p className="field-hint">{t.useKeep}</p>
+                      <div style={{ marginTop: 10 }}>
+                        <strong style={{ fontSize: '0.82rem' }}>{t.recordsTitle}</strong>
+                        <ul style={{ margin: '6px 0 0', paddingLeft: 18, fontSize: '0.8rem', color: 'var(--text-muted)', display: 'grid', gap: 4 }}>
+                          <li>{t.recordA}</li>
+                          <li>{t.recordCname}</li>
+                          <li>{t.recordMx}</li>
+                          <li>{t.recordTxt}</li>
+                        </ul>
+                      </div>
+                      <p className="field-hint" style={{ marginTop: 8 }}>{t.recordsNote}</p>
+                      <button
+                        type="button"
+                        className="btn btn-outline btn-sm"
+                        style={{ marginTop: 8 }}
+                        onClick={() => {
+                          void navigator.clipboard?.writeText((d.nameservers || []).join('\n'));
+                        }}
+                      >
+                        {t.copyServers}
+                      </button>
+                    </details>
 
                     <div className="field" style={{ margin: 0 }}>
                       <label>

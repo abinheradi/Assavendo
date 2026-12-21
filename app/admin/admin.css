@@ -338,6 +338,8 @@
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 .adm .textarea { resize: vertical; min-height: 88px; line-height: 1.55; }
+/* Une adresse de siège fait trois lignes : un champ trop court coupait le texte en plein mot. */
+.adm-setting-control.wide .textarea { width: 320px; min-height: 92px; }
 .adm .select { appearance: none; padding-right: 32px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%237c766d' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 11px center; }
 .adm .input:focus, .adm .select:focus, .adm .textarea:focus { outline: 0; border-color: #9a7fbd; box-shadow: 0 0 0 3px rgba(140, 118, 158, 0.18); }
 .adm .input[aria-invalid='true'], .adm .select[aria-invalid='true'], .adm .textarea[aria-invalid='true'] { border-color: var(--adm-danger); }
@@ -555,8 +557,21 @@
   .adm-login-card .adm-wordmark { display: inline-block; color: var(--adm-ink); margin-bottom: 22px; }
   .adm-login-card .adm-wordmark span { color: var(--adm-brand); }
   .adm-settings-layout { grid-template-columns: minmax(0, 1fr); }
-  .adm-settings-nav { position: static; display: flex; overflow-x: auto; padding: 6px; }
-  .adm-settings-nav button { white-space: nowrap; }
+  /* Les rubriques restent sous la barre du haut pendant tout le défilement, et passent à la
+     ligne plutôt que d'être tronquées : on ne cherche plus une section coupée en deux. */
+  .adm-settings-nav {
+    position: sticky;
+    top: 60px;
+    z-index: 24;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    padding: 6px;
+    background: var(--adm-panel);
+    box-shadow: var(--adm-shadow);
+  }
+  .adm-settings-nav button { white-space: nowrap; height: 32px; }
+  .adm-settings-panel section { scroll-margin-top: 146px; }
 }
 
 @media (max-width: 680px) {
