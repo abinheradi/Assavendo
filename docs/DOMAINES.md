@@ -314,7 +314,9 @@ mode en cours).
 Le prix de vente suit le **tarif revendeur** de DomainNameAPI, auquel s'applique une marge en
 pourcentage (`domain_margin_percent`, réglable dans Admin › Réglages › Noms de domaine, 25 % par
 défaut). Le calcul est dans `lib/domains/pricing.ts` : `salePriceMinor` arrondit au `,90`
-supérieur et ne descend jamais sous `coût + 1 $`.
+au `,90` **supérieur** : le prix ne passe jamais sous `coût × (1 + marge)`, sur aucune extension.
+Il n'y a plus de « coût + 1 $ » — cette règle laissait un .shop à 2,99 $ pour 1,99 $ de coût, soit
+1 $ de marge pour 25 % annoncés ; il vaut 2,90 $, et 0,99 $ de coût donne 1,90 $.
 
 **Pourquoi un pourcentage et pas « coût + 1 $ »** : les frais d'encaissement Stripe (2,9 % +
 0,30 $) sont proportionnels au prix. Avec une marge fixe de 1 $, la marge devenait négative
@@ -324,12 +326,14 @@ au-delà d'environ 24 $ de prix de vente — **322 des 724 extensions se vendaie
 | Extension | Coût | Prix de vente | Marge nette (après Stripe) |
 | --- | --- | --- | --- |
 | .org | 9,99 $ | 12,90 $ | 2,24 $ |
-| .com | 11,99 $ | 14,90 $ | 2,18 $ |
+| .com | 11,99 $ | 15,90 $ | 3,15 $ |
 | .net | 13,99 $ | 17,90 $ | 3,09 $ |
 | .fr | 14,99 $ | 18,90 $ | 3,06 $ |
 | .co | 19,49 $ | 24,90 $ | 4,39 $ |
 | .africa | 25,90 $ | 32,90 $ | 5,75 $ |
 | .io | 44,99 $ | 56,90 $ | 9,96 $ |
+| .shop | 1,99 $ | 2,90 $ | 0,53 $ |
+| .sbs | 0,99 $ | 1,90 $ | 0,55 $ |
 
 `netMarginMinor()` et `breakEvenPriceMinor()` sont les deux formules de référence : l'admin affiche
 la colonne **Marge nette** (rouge si négative), et un test unitaire vérifie qu'aucune extension de
