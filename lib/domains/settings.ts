@@ -1,0 +1,71 @@
+/**
+ * Réglages des domaines, lus en base.
+ *
+ * Ces valeurs se règlent dans Admin › Réglages › Noms de domaine et sont consommées par
+ * l'enregistrement lui-même : c'est le point qui évite un réglage décoratif. Si une ligne manque
+ * en base, la valeur de repli est celle du code — jamais un domaine enregistré avec des
+ * paramètres vides.
+ */
+import type { SupabaseClient } from '@supabase/supabase-js';
+
+export interface DomainDefaults {
+  nameservers: string[];
+  period: number;
+  lockAfterRegister: boolean;
+  privacyAfterRegister: boolean;
+  renewalHorizonDays: number;
+}
+
+const FALLBACK_NAMESERVERS = ['tr.apiname.com', 'eu.apiname.com'];
+
+export async function loadDomainDefaults(supabase: SupabaseClient): Promise<DomainDefaults> {
+  const keys = [
+    'domain_nameservers',
+    'domain_default_period',
+    'domain_lock_after_register',
+    'domain_privacy_after_register',
+    'domain_renewal_horizon_days',
+  ];
+  let rows: Array<{ key: string; value: unknown }> = [];
+  try {
+    const { data } = await supabase.from('store_settings').select('key,value').in('key', keys);
+    rows = (data ?? []) as Array<{ key: string; value: unknown }>;
+  } catch {
+    rows = [];
+  }
+  const read = (key: string): unknown => rows.find((r) => r.key === key)?.value;
+  const text = (key: string, fallback: string) => {
+    const value = read(key);
+    return typeof value === 'string' && value.trim() ? value.trim() : fallback;
+  };
+  const bool = (key: string, fallback: boolean) => {
+    const value = read(key);
+    if (typeof value === 'boolean') return value;
+    if (value === 'true') return true;
+    if (value === 'false') return false;
+    return fallback;
+  };
+  const int = (key: string, fallback: number, min: number, max: number) => {
+    const n = Number(read(key));
+    return Number.isFinite(n) && n >= min && n <= max ? Math.trunc(n) : fallback;
+  };
+
+  const configured = text('domain_nameservers', '')
+    .split(',')
+    .map((host) => host.trim().toLowerCase())
+    .filter(Boolean);
+  const nameservers = configured.length >= 2
+    ? configured
+    : (process.env.DNA_NAMESERVERS || '')
+      .split(',')
+      .map((host) => host.trim().toLowerCase())
+      .filter(Boolean);
+
+  return {
+    nameservers: nameservers.length >= 2 ? nameservers : FALLBACK_NAMESERVERS,
+    period: int('domain_default_period', 1, 1, 10),
+    lockAfterRegister: bool('domain_lock_after_register', true),
+    privacyAfterRegister: bool('domain_privacy_after_register', false),
+    renewalHorizonDays: int('domain_renewal_horizon_days', 14, 3, 60),
+  };
+}

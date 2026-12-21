@@ -269,6 +269,11 @@ export interface SettingsState {
   store_registered_address: string;
   store_vat_number: string;
   store_contact_email: string;
+  domain_nameservers: string;
+  domain_default_period: string;
+  domain_lock_after_register: boolean;
+  domain_privacy_after_register: boolean;
+  domain_renewal_horizon_days: string;
 }
 
 export const DEFAULT_SETTINGS: SettingsState = {
@@ -293,6 +298,11 @@ export const DEFAULT_SETTINGS: SettingsState = {
   store_registered_address: '',
   store_vat_number: '',
   store_contact_email: '',
+  domain_nameservers: 'tr.apiname.com,eu.apiname.com',
+  domain_default_period: '1',
+  domain_lock_after_register: true,
+  domain_privacy_after_register: true,
+  domain_renewal_horizon_days: '14',
 };
 
 function asText(value: unknown, fallback = ''): string {
@@ -340,6 +350,11 @@ export function parseSettings(rows: SettingRow[] | undefined | null): SettingsSt
     store_registered_address: asText(read('store_registered_address', '')),
     store_vat_number: asText(read('store_vat_number', '')),
     store_contact_email: asText(read('store_contact_email', '')),
+    domain_nameservers: asText(read('domain_nameservers', 'tr.apiname.com,eu.apiname.com'), 'tr.apiname.com,eu.apiname.com'),
+    domain_default_period: asText(read('domain_default_period', 1), '1'),
+    domain_lock_after_register: asBool(read('domain_lock_after_register', true), true),
+    domain_privacy_after_register: asBool(read('domain_privacy_after_register', true), true),
+    domain_renewal_horizon_days: asText(read('domain_renewal_horizon_days', 14), '14'),
   };
 }
 
@@ -372,11 +387,21 @@ export function canonicalSettings(state: SettingsState): Record<string, any> {
     store_registered_address: state.store_registered_address.trim(),
     store_vat_number: state.store_vat_number.trim(),
     store_contact_email: state.store_contact_email.trim().toLowerCase(),
+    domain_nameservers: state.domain_nameservers.trim().toLowerCase(),
+    domain_default_period: Math.trunc(num(state.domain_default_period)),
+    domain_lock_after_register: state.domain_lock_after_register,
+    domain_privacy_after_register: state.domain_privacy_after_register,
+    domain_renewal_horizon_days: Math.trunc(num(state.domain_renewal_horizon_days)),
   };
 }
 
 /** Keys edited through the settings form. Base currency is handled by the conversion flow. */
 export const EDITABLE_SETTING_KEYS: Array<keyof SettingsState> = [
+  'domain_nameservers',
+  'domain_default_period',
+  'domain_lock_after_register',
+  'domain_privacy_after_register',
+  'domain_renewal_horizon_days',
   'default_locale',
   'enabled_locales',
   'fx_margin_percent',

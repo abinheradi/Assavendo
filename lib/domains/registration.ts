@@ -10,7 +10,9 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { buildDnaContacts, registrantFromMetadata, type RegistrantInput } from './contacts';
-import { fetchDomainInfo, registerDomain } from './dna';
+import { applyDomainSetting, fetchDomainInfo, registerDomain } from './dna';
+import { loadDomainDefaults } from './settings';
+import { alertAdmin } from '../notify/alerts';
 
 const DOMAIN_RE = /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}$/;
 
@@ -146,9 +148,12 @@ export async function registerOrderDomain(
     return { ok: false, domainName, code: 'registrant_invalid', message: `Registrant details rejected: ${built.problem}` };
   }
 
-  const requested = Number(params.period ?? 1);
-  const period = Number.isInteger(requested) && requested >= 1 && requested <= 10 ? requested : 1;
-  const servers = nameServers();
+  /* Les réglages de l'admin sont la vérité : période par défaut, serveurs de noms, verrou et
+     confidentialité appliqués juste après l'inscription. */
+  const defaults = await loadDomainDefaults(supabase);
+  const requested = Number(params.period ?? defaults.period);
+  const period = Number.isInteger(requested) && requested >= 1 && requested <= 10 ? requested : defaults.period;
+  const servers = defaults.nameservers.length >= 2 ? defaults.nameservers : nameServers();
 
   await supabase.from('domain_registrations').upsert(
     {
@@ -181,6 +186,20 @@ export async function registerOrderDomain(
         updated_at: now,
       })
       .ilike('domain_name', domainName);
+    /* L'exploitant doit l'apprendre dans la seconde, avec le message réel du registraire —
+       le client, lui, ne verra qu'un incident technique. */
+    await alertAdmin({
+      subject: `Domaine non enregistré — ${domainName}`,
+      summary: `L'enregistrement de ${domainName} a échoué. La commande est payée : il faut débloquer le domaine.`,
+      fields: [
+        ['Commande', order.order_number],
+        ['Domaine', domainName],
+        ['Code registraire', outcome.errorCode ?? '—'],
+        ['Message registraire', outcome.errorMessage ?? '—'],
+        ['Corrélation', outcome.correlationId ?? '—'],
+      ],
+      action: 'Recharger le solde revendeur si le message parle de balance, puis Admin › Commandes › « Enregistrer ».',
+    });
     await supabase.from('order_events').insert({
       order_id: orderId,
       type: 'domain_registration_failed',
@@ -215,10 +234,22 @@ export async function registerOrderDomain(
     await supabase.from('order_items').update({ supplier_order_ref: outcome.domainId }).eq('id', orderItemId);
   }
 
+  /* Verrou et confidentialité : appliqués tout de suite, sans jamais faire échouer une
+     inscription déjà payée. Un refus d'extension (10001 : pas de confidentialité) est normal. */
+  const hardening: string[] = [];
+  if (defaults.lockAfterRegister) {
+    const locked = await applyDomainSetting(domainName, { kind: 'lock', locked: true });
+    hardening.push(locked.ok ? 'verrouillé' : `verrou refusé (${locked.error ?? 'inconnu'})`);
+  }
+  if (defaults.privacyAfterRegister) {
+    const privacy = await applyDomainSetting(domainName, { kind: 'privacy', enabled: true });
+    if (!privacy.ok) hardening.push(`confidentialité refusée (${privacy.error ?? 'inconnu'})`);
+  }
+
   await supabase.from('order_events').insert({
     order_id: orderId,
     type: 'domain_registered',
-    message: `${domainName} enregistré chez DomainNameAPI (statut ${outcome.statusName || 'inconnu'}).`,
+    message: `${domainName} enregistré chez DomainNameAPI (statut ${outcome.statusName || 'inconnu'}).${hardening.length ? ` ${hardening.join(', ')}.` : ''}`,
     metadata: { domain: domainName, domain_id: outcome.domainId ?? null, status: outcome.statusName ?? null, correlation_id: outcome.correlationId ?? null },
   });
 
