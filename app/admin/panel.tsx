@@ -6,7 +6,7 @@ import { formatMoney, majorToMinor, minorToMajor } from '../../lib/money';
 import {
   ArrowLeft, ArrowRight, Check, ChevronRight, ClipboardList, Globe2, Inbox, LayoutDashboard, LockKeyhole, LogOut, Mail,
   Menu, Package, PackageCheck, Plus, RefreshCw, Save, Search, Settings, ShieldAlert, ShieldCheck, Ticket, TrendingUp, Truck,
-  Users, X, Languages, BrainCircuit, ImageDown, Sun, Moon,
+  Users, X, Languages, BrainCircuit, ImageDown, Sun, Moon, BellRing,
 } from 'lucide-react';
 import {
   DEFAULT_SETTINGS, FULFILLMENT_STATUSES, MESSAGE_STATUSES, ORDER_STATUSES,
@@ -28,6 +28,7 @@ import { PaymentDiagnostics } from './panels/payment-diagnostics';
 import { CouponModal, blankCoupon, couponToForm, type CouponForm } from './panels/coupon-modal';
 import { ZoneModal, blankZone, type ZoneForm } from './panels/zone-modal';
 import { SectionNav } from './panels/section-nav';
+import { AlertsPanel } from './panels/alerts';
 import { ProductStatusBlocks } from './panels/product-blocks';
 import { SupplierModal, blankSupplier, parseColumnMapping, parseParameterMapping, supplierToForm, type SupplierForm } from './panels/supplier-modal';
 import { FulfillmentModal, type FulfillmentForm } from './panels/fulfillment-modal';
@@ -51,6 +52,12 @@ function navGroups(lang: AdminLang): Array<{ label: string; items: Array<[TabId,
         ['orders', fr ? 'Commandes' : 'Orders', ClipboardList],
         ['products', fr ? 'Produits' : 'Products', Package],
         ['messages', fr ? 'Messages' : 'Messages', Inbox],
+      ],
+    },
+    {
+      label: fr ? 'Supervision' : 'Monitoring',
+      items: [
+        ['alerts', fr ? 'Alertes' : 'Alerts', BellRing],
       ],
     },
     {
@@ -85,6 +92,7 @@ function tabMeta(lang: AdminLang): Record<TabId, { eyebrow: string; title: strin
       overview: { eyebrow: 'Vue d’ensemble', title: 'Votre boutique en un coup d’œil.', lede: 'Chiffres en direct issus des commandes vérifiées et du catalogue.' },
       products: { eyebrow: 'Gestion du catalogue', title: 'Produits', lede: 'Créer et gérer des produits, services et biens numériques bilingues.' },
       orders: { eyebrow: 'Commandes & service client', title: 'Commandes', lede: 'Paiement, expédition et statuts de commande suivis séparément. Les commandes payées proviennent des webhooks Stripe vérifiés.' },
+      alerts: { eyebrow: 'Supervision', title: 'Alertes techniques', lede: 'Ce qui a échoué et demande une action : domaine payé non enregistré, solde revendeur épuisé, livraison incomplète.' },
       messages: { eyebrow: 'Demandes de contact diagnostic', title: 'Messages', lede: 'Demandes envoyées depuis les pages de problèmes, les résultats de tests et la page de contact. Chacune porte le problème ou l’outil qui l’a déclenchée.' },
       coupons: { eyebrow: 'Promotions', title: 'Codes promo', lede: 'Remises en pourcentage ou montant fixe, limitées à des produits, catégories ou types de produits.' },
       customers: { eyebrow: 'Répertoire clients', title: 'Clients', lede: 'Profils enregistrés et acheteurs invités, avec nombre de commandes et revenus confirmés.' },
@@ -98,6 +106,7 @@ function tabMeta(lang: AdminLang): Record<TabId, { eyebrow: string; title: strin
   }
   return {
     overview: { eyebrow: 'Store overview', title: 'Your store, at a glance.', lede: 'Live figures from verified orders and the catalogue.' },
+    alerts: { eyebrow: 'Monitoring', title: 'Technical alerts', lede: 'What failed and needs action: paid domain not registered, reseller balance empty, partial fulfilment.' },
     products: { eyebrow: 'Catalogue management', title: 'Products', lede: 'Create and manage bilingual products, services and digital goods.' },
     orders: { eyebrow: 'Orders & customer care', title: 'Orders', lede: 'Payment, fulfilment and order statuses are tracked separately. Paid orders come from verified Stripe webhooks.' },
     messages: { eyebrow: 'Diagnostic contact requests', title: 'Messages', lede: 'Requests sent from the problem pages, the test results and the contact page. Each one carries the problem or the tool that triggered it.' },
@@ -1100,6 +1109,21 @@ export default function AdminConsole() {
   /* Le choix est mémorisé et suit, à défaut, la préférence du système. Il porte sur la console
      entière (data-theme sur la racine) : aucun écran ne peut rester dans l'ancien thème. */
   const [adminTheme, setAdminTheme] = useState<'light' | 'dark'>('light');
+  /* Compteur d'incidents non lus : visible dans le menu, sans avoir à ouvrir la rubrique. */
+  const [alertsUnread, setAlertsUnread] = useState(0);
+
+  const refreshAlertCount = useCallback(async () => {
+    try {
+      const res = await api('/api/admin/alerts?unread=1&limit=1', 'GET');
+      setAlertsUnread(Number(res.unread ?? 0));
+    } catch {
+      /* un compteur muet ne doit jamais gêner le travail : l'e-mail d'alerte reste le filet */
+    }
+  }, [api]);
+
+  useEffect(() => {
+    if (data) void refreshAlertCount();
+  }, [data, refreshAlertCount]);
 
   useEffect(() => {
     try {
@@ -1266,6 +1290,7 @@ export default function AdminConsole() {
                       {label}
                       {id === 'orders' && pendingFulfilment > 0 && <span className="adm-nav-count">{pendingFulfilment}</span>}
                       {id === 'messages' && newMessages > 0 && <span className="adm-nav-count">{newMessages}</span>}
+                      {id === 'alerts' && alertsUnread > 0 && <span className="adm-nav-count">{alertsUnread}</span>}
                     </button>
                   ))}
                 </nav>
@@ -1430,6 +1455,18 @@ export default function AdminConsole() {
                     <PaymentDiagnostics lang={lang} />
                   </div>
                 </>
+              )}
+
+              {tab === 'alerts' && (
+                <AlertsPanel
+                  lang={lang}
+                  orders={paidOrders}
+                  onOpenOrder={(orderId) => {
+                    const found = paidOrders.find((o) => o.id === orderId);
+                    if (found) setOrderDetail(found);
+                  }}
+                  onChanged={() => void refreshAlertCount()}
+                />
               )}
 
               {tab === 'messages' && (

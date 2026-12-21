@@ -88,6 +88,9 @@ export async function POST(request: NextRequest) {
         ]),
       ],
       action: 'Recharger le solde revendeur si nécessaire, puis Admin › Commandes › domaine › « Enregistrer ».',
+      kind: 'customer_request',
+      severity: 'warning',
+      orderId: order.id,
     });
 
     return NextResponse.json({ ok: true }, { headers: { 'Cache-Control': 'no-store' } });

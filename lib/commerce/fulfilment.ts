@@ -67,6 +67,9 @@ export async function fulfilPaidOrder(
       summary: 'Une partie de la livraison automatique a échoué (domaine, carte ou facture).',
       fields: [['Commande', order.order_number], ['Erreur', error instanceof Error ? error.message : 'unknown']],
       action: 'Vérifier la commande dans Admin › Commandes.',
+      kind: 'fulfilment',
+      severity: 'error',
+      orderId,
     });
   }
 

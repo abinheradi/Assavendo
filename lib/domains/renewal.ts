@@ -15,6 +15,7 @@
  * au prochain passage.
  */
 import Stripe from 'stripe';
+import { alertAdmin } from '../notify/alerts';
 import { createAdminClient } from '../supabase/admin';
 import { renewalBillingForEmail, stripeClient } from '../commerce/billing';
 import { fetchDomainInfo, renewDomain } from './dna';
@@ -326,6 +327,17 @@ async function executeRenewal(input: {
       .eq('id', input.renewalId);
     if (failure.declined) input.summary.declined += 1;
     else input.summary.failed += 1;
+    /* Double trace : le client reçoit son avis, l'exploitant reçoit l'alerte (e-mail + console). */
+    if (!failure.declined) {
+      await alertAdmin({
+        subject: `Renouvellement refusé — ${domain}`,
+        summary: 'Le débit hors session du renouvellement a échoué. Le domaine n’a pas été renouvelé.',
+        fields: [['Domaine', domain], ['Code', failure.code], ['Message', failure.message.slice(0, 300)]],
+        action: 'Vérifier la carte du client (portail Stripe) ou renouveler manuellement avant l’échéance.',
+        kind: 'renewal',
+        severity: 'error',
+      });
+    }
     /* Le client doit l'apprendre maintenant, pas le jour où son site tombe. */
     await sendRenewalFailed({
       ...noticeBase,
@@ -353,6 +365,14 @@ async function executeRenewal(input: {
       })
       .eq('id', input.renewalId);
     input.summary.failed += 1;
+    await alertAdmin({
+      subject: `Carte débitée mais domaine non renouvelé — ${domain}`,
+      summary: 'Le paiement a été encaissé puis le registre a refusé le renouvellement. À traiter : remboursement ou reprise.',
+      fields: [['Domaine', domain], ['Paiement', intent.id], ['Code', renewed.error ?? 'gateway_failed_after_charge']],
+      action: 'Reprendre le renouvellement depuis Admin › Réglages › Noms de domaine, ou rembourser le client.',
+      kind: 'renewal',
+      severity: 'error',
+    });
     return { domain, outcome: 'failed', reason: 'renewal_refused_after_charge', amountMinor, currency };
   }
 

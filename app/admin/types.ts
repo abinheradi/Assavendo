@@ -5,6 +5,7 @@ export type TabId =
   | 'products'
   | 'orders'
   | 'messages'
+  | 'alerts'
   | 'coupons'
   | 'customers'
   | 'suppliers'
@@ -20,6 +21,7 @@ export const TAB_IDS: TabId[] = [
   'products',
   'orders',
   'messages',
+  'alerts',
   'coupons',
   'customers',
   'suppliers',
