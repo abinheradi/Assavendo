@@ -229,6 +229,12 @@ export async function POST(request: NextRequest) {
       await reportDnsFailure(owned.domainName, 'nameservers', 'registrar_refused', nsResult.error ?? 'unknown');
       return NextResponse.json({ error: say('nsFailed', locale) }, { status: 502 });
     }
+    /* Le registraire vient d'accepter : on aligne la ligne de suivi, sinon l'écran du compte
+       continuerait d'afficher les anciens serveurs de noms juste après l'activation. */
+    await sb.from('domain_registrations').update({
+      nameservers,
+      updated_at: new Date().toISOString(),
+    }).eq('id', owned.id);
     return NextResponse.json({ automatic: true, activation: 'pending', nameservers });
   }
 
