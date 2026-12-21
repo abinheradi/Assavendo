@@ -14,6 +14,7 @@ import { applyDomainSetting, fetchDomainInfo, registerDomain } from './dna';
 import { loadDomainDefaults } from './settings';
 import { loadDnsConfig, reportDnsFailure } from '../dns';
 import { alertAdmin } from '../notify/alerts';
+import { sendDomainActiveEmail } from '../notify/email';
 
 const DOMAIN_RE = /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}$/;
 
@@ -126,6 +127,17 @@ export async function registerOrderDomain(
      `test` : elle ne passe ni en renouvellement, ni dans le décompte des domaines enregistrés,
      et l'admin la voit pour ce qu'elle est. */
   if ((process.env.STRIPE_SECRET_KEY ?? '').trim().startsWith('sk_test_')) {
+    /* Un même paiement est constaté deux fois (webhook + page de confirmation) : sans cette
+       lecture, la console recevrait deux alertes identiques pour la même commande. On regarde la
+       trace elle-même, pas l'état du domaine — c'est ce qui permet de compléter une trace
+       manquante en rejouant la commande. */
+    const [{ data: alreadyEvents }, { data: alreadyAlerts }] = await Promise.all([
+      supabase.from('order_events').select('id').eq('order_id', orderId).eq('type', 'domain_registration_skipped').limit(1),
+      supabase.from('admin_alerts').select('id').eq('order_id', orderId).eq('kind', 'domain_test_order').limit(1),
+    ]);
+    const eventTraced = (alreadyEvents ?? []).length > 0;
+    const alertTraced = (alreadyAlerts ?? []).length > 0;
+
     await supabase.from('domain_registrations').upsert(
       {
         order_id: orderId,
@@ -141,11 +153,29 @@ export async function registerOrderDomain(
       },
       { onConflict: 'domain_name' },
     );
-    await supabase.from('order_events').insert({
-      order_id: orderId,
-      type: 'domain_registration_skipped',
-      message: `${domainName} : commande en mode test Stripe, aucun enregistrement réel effectué.`,
-      metadata: { domain: domainName, reason: 'stripe_test_mode' },
+    if (!eventTraced) {
+      await supabase.from('order_events').insert({
+        order_id: orderId,
+        type: 'domain_registration_skipped',
+        message: `${domainName} : commande en mode test Stripe, aucun enregistrement réel effectué.`,
+        metadata: { domain: domainName, reason: 'stripe_test_mode' },
+      });
+    }
+    /* Le constat doit aussi apparaître dans la console : c'est là que l'exploitant vérifie que
+       la demande est bien arrivée. Pas d'e-mail : un test n'est pas un incident. */
+    if (!alertTraced) await alertAdmin({
+      subject: `Commande de test : ${domainName} — rien n’a été envoyé au registraire`,
+      summary: `La commande ${order?.order_number ?? ''} a été payée avec la clé Stripe de test. Aucun domaine n’a été créé et aucun solde revendeur n’a été débité.`,
+      fields: [
+        ['Domaine', domainName],
+        ['Commande', order?.order_number ?? '—'],
+        ['Client', order?.customer_email ?? '—'],
+      ],
+      action: 'Aucune action. Pour un domaine réel, la commande doit être payée avec la clé Stripe de production (sk_live_…).',
+      kind: 'domain_test_order',
+      severity: 'info',
+      orderId,
+      notify: false,
     });
     return {
       ok: true,
@@ -345,6 +375,21 @@ export async function registerOrderDomain(
     message: `${domainName} enregistré chez DomainNameAPI (statut ${outcome.statusName || 'inconnu'}).${hardening.length ? ` ${hardening.join(', ')}.` : ''}`,
     metadata: { domain: domainName, domain_id: outcome.domainId ?? null, status: outcome.statusName ?? null, correlation_id: outcome.correlationId ?? null },
   });
+
+  /* Le client apprend que son domaine existe au moment où il existe — avec le lien pour gérer
+     ses DNS lui-même. Un échec d'e-mail ne remet pas en cause un domaine déjà enregistré. */
+  if (order?.customer_email) {
+    const base = (process.env.APP_URL || 'https://www.assavendo.store').replace(/\/$/, '');
+    const locale = String((order as Record<string, unknown>).locale ?? 'fr') === 'en' ? 'en' : 'fr';
+    await sendDomainActiveEmail({
+      to: String(order.customer_email),
+      domain: domainName,
+      orderNumber: order.order_number ?? null,
+      locale,
+      expiresAt: outcome.expirationDate ? new Date(outcome.expirationDate).toISOString() : null,
+      manageUrl: `${base}/${locale}/account/domains`,
+    }).catch(() => null);
+  }
 
   return {
     ok: true,

@@ -14,7 +14,7 @@ import { emailConfigured, escapeHtml, sendEmail } from './email';
 
 export interface AlertResult {
   sent: boolean;
-  reason: 'sent' | 'not_configured' | 'failed';
+  reason: 'sent' | 'not_configured' | 'failed' | 'skipped';
   detail?: string;
   /** true quand la ligne a bien été écrite dans admin_alerts : l'alerte reste consultable. */
   stored?: boolean;
@@ -35,6 +35,8 @@ export async function alertAdmin(input: {
   kind?: string;
   severity?: 'error' | 'warning' | 'info';
   orderId?: string | null;
+  /** false : la ligne est écrite dans la console, sans e-mail. Pour un constat, pas un incident. */
+  notify?: boolean;
 }): Promise<AlertResult> {
   /* 1. On enregistre d'abord. Un e-mail peut se perdre, une ligne en base reste : la console
      affiche l'incident même si RESEND n'est pas configuré. */
@@ -65,6 +67,10 @@ export async function alertAdmin(input: {
     }
   } catch (error) {
     console.error('[ALERTE non enregistrée]', input.subject, error instanceof Error ? error.message : 'unknown');
+  }
+
+  if (input.notify === false) {
+    return { sent: false, reason: 'skipped', stored, id };
   }
 
   const to = alertRecipient();
