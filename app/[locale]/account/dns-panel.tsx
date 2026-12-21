@@ -24,6 +24,10 @@ const T = {
     en: 'DNS management is not enabled for this domain yet. One click creates the zone and points the domain at our name servers.',
   },
   activate: { fr: 'Activer la gestion DNS', en: 'Enable DNS management' },
+  notRegistered: {
+    fr: 'Votre domaine est en cours d’enregistrement. La gestion DNS s’ouvrira d’elle-même dès qu’il sera créé — sous un jour ouvré — sans aucune démarche de votre part.',
+    en: 'Your domain is still being registered. DNS management opens by itself as soon as it exists — within one business day — with nothing for you to do.',
+  },
   activating: { fr: 'Activation…', en: 'Enabling…' },
   activationRequested: {
     fr: 'Activation demandée. La bascule prend de quelques minutes à 24 heures : les enregistrements fonctionneront dès qu’elle sera terminée.',
@@ -99,6 +103,8 @@ interface Payload {
   domain: string;
   zone: { status: string; nameservers: string[]; activatedAt: string | null } | null;
   automatic: boolean;
+  /** Faux tant que le domaine n'existe pas chez le registraire : la gestion s'ouvre ensuite. */
+  registered?: boolean;
   records: DnsRecord[];
 }
 
@@ -208,7 +214,13 @@ export default function DnsPanel({ locale, domain }: { locale: Loc; domain: stri
       {error && <div className="alert alert-error" role="alert" style={{ marginTop: 8 }}>{error}</div>}
       {notice && <div className="alert alert-success" role="status" style={{ marginTop: 8 }}>{notice}</div>}
 
-      {data && !zone && (
+      {/* Domaine pas encore créé chez le registraire : on explique l'attente, on ne propose pas
+          un bouton que le registraire refuserait d'appliquer. */}
+      {data && data.registered === false && (
+        <p className="field-hint" style={{ marginTop: 10 }}>{L('notRegistered', locale)}</p>
+      )}
+
+      {data && !zone && data.registered !== false && (
         <div style={{ marginTop: 10, display: 'grid', gap: 8 }}>
           <p className="field-hint" style={{ margin: 0 }}>{L('needActivation', locale)}</p>
           <button
