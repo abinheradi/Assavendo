@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getAdminContext } from '../../../../../lib/admin';
 import { createAdminClient } from '../../../../../lib/supabase/admin';
 import { stripeClient } from '../../../../../lib/commerce/billing';
+import { isMissingStripeCustomer } from '../../../../../lib/commerce/stripe-customer';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -163,7 +164,14 @@ export async function GET() {
         });
         portalConfigured = true;
       } catch (error) {
-        portalError = error instanceof Error ? error.message : 'portal_unavailable';
+        /* Client créé avec l'autre clé (test ↔ live) : il sera recréé automatiquement au
+           prochain paiement ou à la première ouverture du portail par le client. */
+        const message = error instanceof Error ? error.message : '';
+        portalError = isMissingStripeCustomer(error)
+          ? 'customer_from_other_mode'
+          : /default configuration/i.test(message)
+            ? 'portal_not_configured'
+            : message || 'portal_unavailable';
       }
     }
   }

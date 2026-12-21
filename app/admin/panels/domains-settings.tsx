@@ -398,6 +398,10 @@ export function DomainsSettingsPanel({ lang, settings, dirtyKeys, onChange }: {
             fr ? 'Portail client' : 'Customer portal',
             status.portal.configured
               ? (fr ? 'ouvrable, le client gère sa carte' : 'available, the customer manages their card')
+              : status.portal.error === 'customer_from_other_mode'
+                ? (fr ? 'client Stripe créé avec l’autre clé (test ↔ live) : il est recréé tout seul au prochain paiement ou à la première ouverture par le client' : 'Stripe customer created with the other key (test ↔ live): it is recreated automatically on the next payment or when the customer first opens it')
+              : status.portal.error === 'portal_not_configured'
+                ? (fr ? 'pas encore activé dans Stripe : ouvrez Stripe › Paramètres › Facturation › Portail client, puis « Enregistrer ». Une seule fois.' : 'not enabled in Stripe yet: open Stripe › Settings › Billing › Customer portal, then “Save”. One-time step.')
               : status.portal.error === 'no_customer_yet'
                 ? (fr ? 'pas encore de client enregistré' : 'no customer yet')
                 : (fr ? `non ouvrable : ${status.portal.error ?? 'configuration incomplète'}` : `unavailable: ${status.portal.error ?? 'incomplete setup'}`),

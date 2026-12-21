@@ -10,6 +10,7 @@
  */
 import Stripe from 'stripe';
 import { createAdminClient } from '../supabase/admin';
+import { isMissingStripeCustomer } from './stripe-customer';
 
 export interface BillingCard {
   brand: string | null;
@@ -34,11 +35,56 @@ export function stripeClient(): Stripe | null {
 }
 
 /**
+ * Ce client Stripe existe-t-il dans le mode courant ?
+ *
+ * Un identifiant `cus_…` créé avec la clé de test n'existe pas pour la clé live (et
+ * inversement). Le garder tel quel faisait échouer **tout** le parcours : « Le paiement
+ * sécurisé n'a pas pu démarrer » au checkout, « Portail client non ouvrable » dans l'admin,
+ * avec un message Stripe que le client ne peut pas comprendre.
+ *
+ * Une panne passagère de Stripe n'est pas une absence de client : on ne remplace un compte que
+ * si Stripe dit explicitement qu'il n'existe pas.
+ */
+async function stripeCustomerUsable(stripe: Stripe, customerId: string): Promise<boolean> {
+  if (!customerId) return false;
+  try {
+    const customer = await stripe.customers.retrieve(customerId);
+    return !(customer as Stripe.DeletedCustomer).deleted;
+  } catch (error) {
+    if (isMissingStripeCustomer(error)) return false;
+    /* Erreur réseau ou 5xx : on ne jette pas un client valide sur un incident passager. */
+    return true;
+  }
+}
+
+/** Crée un client Stripe pour cet e-mail, ou renvoie null si Stripe refuse. */
+async function createStripeCustomer(
+  stripe: Stripe,
+  email: string,
+  customerId?: string | null,
+): Promise<Stripe.Customer | null> {
+  try {
+    return await stripe.customers.create({
+      email,
+      metadata: { source: 'assavendo', customer_id: customerId ?? '' },
+    });
+  } catch (error) {
+    console.error('Stripe customer creation failed', error instanceof Error ? error.message : 'unknown');
+    return null;
+  }
+}
+
+/**
  * Retrouve — ou crée — le compte de facturation Stripe d'un e-mail.
  *
  * Un client invité puis inscrit garde le même compte : l'e-mail est la clé, pas l'identifiant
  * Supabase. Deux comptes Stripe pour une même personne rendraient la carte introuvable au
  * moment du renouvellement.
+ *
+ * Si le client enregistré n'existe plus dans le mode courant (bascule test → live, changement
+ * de compte Stripe), il est recréé et la ligne est mise à jour : la vente ne s'arrête pas sur
+ * un identifiant périmé. Les cartes de l'ancien mode deviennent inutilisables, donc le mandat
+ * de renouvellement est retiré en même temps — promettre un débit impossible serait pire.
  */
 export async function ensureBillingAccount(
   email: string,
@@ -62,24 +108,47 @@ export async function ensureBillingAccount(
     .eq('email', clean)
     .maybeSingle();
   if (existing) {
-    /* Rattachement progressif : un invité qui crée un compte est reconnu sans changer de carte. */
-    if (options.customerId && !existing.customer_id) {
-      await sb.from('billing_accounts').update({ customer_id: options.customerId }).eq('id', existing.id);
-      return { ...existing, customer_id: options.customerId };
+    const record = existing as BillingAccountRow;
+    if (await stripeCustomerUsable(stripe, record.stripe_customer_id)) {
+      /* Rattachement progressif : un invité qui crée un compte est reconnu sans changer de carte. */
+      if (options.customerId && !record.customer_id) {
+        await sb.from('billing_accounts').update({ customer_id: options.customerId }).eq('id', record.id);
+        return { ...record, customer_id: options.customerId };
+      }
+      return record;
     }
-    return existing as BillingAccountRow;
+
+    const replacement = await createStripeCustomer(stripe, clean, options.customerId ?? record.customer_id);
+    if (!replacement) return null;
+    const now = new Date().toISOString();
+    await sb
+      .from('billing_accounts')
+      .update({
+        stripe_customer_id: replacement.id,
+        customer_id: record.customer_id ?? options.customerId ?? null,
+        renewal_consent_at: null,
+        renewal_consent_version: null,
+        updated_at: now,
+      })
+      .eq('id', record.id);
+    /* Les moyens de paiement de l'ancien mode ne sont plus débitables : on les marque détachés
+       plutôt que de laisser croire qu'une carte est enregistrée. */
+    await sb
+      .from('payment_methods')
+      .update({ detached_at: now })
+      .eq('billing_account_id', record.id)
+      .is('detached_at', null);
+    return {
+      ...record,
+      stripe_customer_id: replacement.id,
+      customer_id: record.customer_id ?? options.customerId ?? null,
+      renewal_consent_at: null,
+      renewal_consent_version: null,
+    };
   }
 
-  let customer: Stripe.Customer;
-  try {
-    customer = await stripe.customers.create({
-      email: clean,
-      metadata: { source: 'assavendo', customer_id: options.customerId ?? '' },
-    });
-  } catch (error) {
-    console.error('Stripe customer creation failed', error instanceof Error ? error.message : 'unknown');
-    return null;
-  }
+  const customer = await createStripeCustomer(stripe, clean, options.customerId);
+  if (!customer) return null;
 
   const { data: inserted, error } = await sb
     .from('billing_accounts')
@@ -265,13 +334,10 @@ export async function createBillingPortalUrl(email: string, returnUrl: string, l
   } catch {
     return null;
   }
-  const { data: account } = await sb
-    .from('billing_accounts')
-    .select('stripe_customer_id')
-    .eq('email', clean)
-    .maybeSingle();
-
-  const stripeCustomerId = account?.stripe_customer_id ?? (await ensureBillingAccount(clean))?.stripe_customer_id ?? null;
+  /* On passe par `ensureBillingAccount` : il vérifie que le client existe dans le mode courant
+     et le recrée sinon. L'ancien code lisait l'identifiant brut, donc le portail restait fermé
+     après une bascule test → live. */
+  const stripeCustomerId = (await ensureBillingAccount(clean))?.stripe_customer_id ?? null;
   if (!stripeCustomerId) return null;
 
   try {

@@ -20,6 +20,7 @@ import { LEGAL_VERSION } from '../../../lib/legal/meta';
 import { logCheckoutEvent } from '../../../lib/commerce/checkout-log';
 import { ensureBillingAccount } from '../../../lib/commerce/billing';
 import { limitRequest } from '../../../lib/rate-limit';
+import { alertAdmin } from '../../../lib/notify/alerts';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -540,6 +541,22 @@ async function handleCheckout(request: NextRequest) {
     const detail = error instanceof Error ? error.message : String(error);
     console.error('Checkout session creation failed', detail);
     await logCheckoutEvent({ stage: 'session_create', ok: false, quoteId, orderId: order.orderId, locale, message: detail });
+    /* Le client, lui, ne voit qu'une phrase : « Le paiement sécurisé n'a pas pu démarrer ». Sans
+       cette alerte, l'échec restait invisible côté boutique — c'est exactement ce qui s'est
+       produit le 21 décembre (client Stripe de test conservé après la bascule en live). */
+    await alertAdmin({
+      subject: `Paiement impossible, ${order.orderNumber}`,
+      summary: 'La session de paiement Stripe n’a pas pu être créée : le client a vu « Le paiement sécurisé n’a pas pu démarrer ». Aucun montant n’a été prélevé.',
+      fields: [
+        ['Commande', order.orderNumber],
+        ['Client', email],
+        ['Erreur Stripe', detail],
+      ],
+      action: 'Corriger la cause (souvent un client Stripe ou une carte de l’autre mode, test ↔ live), puis demander au client de réessayer.',
+      kind: 'checkout_failure',
+      severity: 'error',
+      orderId: order.orderId,
+    }).catch(() => undefined);
     await cancelPendingOrder(order.orderId, 'checkout session creation failed', locale).catch(() => undefined);
     return fail({ error: locale === 'fr' ? 'Le paiement sécurisé n’a pas pu démarrer. Réessayez.' : 'Secure checkout could not be started. Please try again.' }, 502);
   }
