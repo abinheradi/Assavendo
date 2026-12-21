@@ -23,6 +23,7 @@ const STRING_KEYS: Record<string, StringRule> = {
   checkout_status: { max: 40, pattern: /^(test_mode_until_stripe_configured|live|sales_paused)$/, label: 'Checkout status', required: true },
   default_locale: { max: 5, pattern: /^[a-z]{2}$/, label: 'Default language', required: true },
   display_rounding: { max: 20, pattern: /^(none|nearest_unit|ending_99)$/, label: 'Display rounding', required: true },
+  domain_nameservers: { max: 200, pattern: /^[a-z0-9.-]+(\s*,\s*[a-z0-9.-]+)*$/, label: 'Domain name servers', required: true },
 };
 
 const SUPPORTED_LOCALES = ['fr', 'en'];
@@ -41,9 +42,11 @@ const NUMERIC_KEYS: Record<string, { min: number; max: number; integer?: boolean
   fx_margin_percent: { min: 0, max: 50, label: 'FX margin' },
   quote_ttl_minutes: { min: 5, max: 240, integer: true, label: 'Quote validity' },
   reservation_ttl_minutes: { min: 5, max: 120, integer: true, label: 'Stock reservation duration' },
+  domain_default_period: { min: 1, max: 10, integer: true, label: 'Default registration period' },
+  domain_renewal_horizon_days: { min: 3, max: 60, integer: true, label: 'Renewal window' },
 };
 
-const BOOLEAN_KEYS = new Set(['dropshipping_enabled', 'coupons_stack_with_tiers']);
+const BOOLEAN_KEYS = new Set(['dropshipping_enabled', 'coupons_stack_with_tiers', 'domain_lock_after_register', 'domain_privacy_after_register']);
 
 const ALLOWED_KEYS = new Set([
   'base_currency',

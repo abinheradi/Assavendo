@@ -18,7 +18,8 @@ interface SessionOrder {
     email: string | null;
   };
   items: Array<{ title: string; quantity: number; totalMinor: number | null; type: string | null; currency: string | null; customerInput?: string | null }>;
-  events: Array<{ type: string; message: string | null; created_at: string }>;
+  events: Array<{ type: string; created_at: string }>;
+  issue?: { kind: string; domain: string | null; status: string; resolvable: boolean } | null;
   downloads: Array<{ token: string; title: string; expiresAt: string | null; maxDownloads: number | null; downloadCount: number }>;
   shipments: Array<{ status: string; tracking_number: string | null; tracking_url: string | null }>;
   sessionStatus?: string | null;
@@ -38,12 +39,31 @@ const STATUS_LABELS: Record<string, { fr: string; en: string }> = {
   fulfilled: { fr: 'préparée', en: 'fulfilled' },
 };
 
+/* Le journal est traduit, jamais recopié : un client lit « Paiement confirmé », pas
+   « Payment confirmed by Stripe webhook » ni un message du registraire. */
+const EVENT_COPY: Record<string, { fr: string; en: string }> = {
+  created: { fr: 'Commande créée, en attente du paiement.', en: 'Order created, awaiting payment.' },
+  checkout_consent: { fr: 'Conditions de vente acceptées.', en: 'Terms of sale accepted.' },
+  paid: { fr: 'Paiement confirmé.', en: 'Payment confirmed.' },
+  payment_received: { fr: 'Paiement reçu.', en: 'Payment received.' },
+  email_sent: { fr: 'Confirmation envoyée par e-mail.', en: 'Confirmation e-mail sent.' },
+  email_skipped: { fr: 'Confirmation par e-mail non envoyée : service e-mail non configuré.', en: 'Confirmation e-mail not sent: e-mail service not configured.' },
+  domain_registered: { fr: 'Nom de domaine enregistré à votre nom.', en: 'Domain name registered in your name.' },
+  domain_registration_pending: { fr: 'Enregistrement du domaine en cours.', en: 'Domain registration in progress.' },
+  domain_registration_failed: { fr: 'Vérification technique en cours sur votre commande.', en: 'A technical check is running on your order.' },
+  customer_resolution_requested: { fr: 'Votre demande a été transmise à notre équipe.', en: 'Your request reached our team.' },
+  refunded: { fr: 'Remboursement effectué.', en: 'Refund issued.' },
+  cancelled: { fr: 'Commande annulée.', en: 'Order cancelled.' },
+};
+
 export default function OrderPage() {
   const store = useStore();
   const locale = store.locale;
   const [data, setData] = useState<SessionOrder | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [resolving, setResolving] = useState(false);
+  const [resolved, setResolved] = useState(false);
 
   const sessionId = useMemo(() => {
     if (typeof window === 'undefined') return '';
@@ -114,6 +134,29 @@ export default function OrderPage() {
   const locale_ = locale as 'fr' | 'en';
   const label = (value: string) => STATUS_LABELS[value]?.[locale_] ?? value;
   const hasDigital = data.items.some((item) => String(item.type ?? '').startsWith('digital'));
+  /* Livraison : uniquement s'il y a vraiment quelque chose à livrer. Un domaine ou un fichier
+     n'a pas de colis — afficher « nous préparons votre colis » sur une commande de domaine était
+     une promesse fausse. */
+  const hasPhysical = data.items.some((item) => String(item.type ?? '') === 'physical');
+  const showDelivery = hasPhysical && data.shipments.length === 0;
+  const eventCopy = (type: string) => EVENT_COPY[type]?.[locale_] ?? null;
+  const issue = data.issue && data.issue.resolvable && !resolved ? data.issue : null;
+
+  const requestResolution = async () => {
+    setResolving(true);
+    try {
+      const res = await fetch('/api/orders/session/resolve', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ session_id: sessionId }),
+      });
+      if (res.ok) setResolved(true);
+    } catch {
+      /* silencieux : le client ne doit pas voir une erreur réseau s'ajouter à la sienne */
+    } finally {
+      setResolving(false);
+    }
+  };
   /* Never claim an e-mail was sent unless the order history says it was. */
   const emailEvent = data.events.find((e) => e.type === 'email_sent' || e.type === 'email_skipped');
   const emailClaim = emailEvent?.type === 'email_sent'
@@ -150,6 +193,28 @@ export default function OrderPage() {
           </div>
         )}
       </div>
+
+      {issue && (
+        <div className="alert alert-warning" style={{ maxWidth: 720, marginBottom: 24, alignItems: 'flex-start' }}>
+          <span>
+            {locale_ === 'fr'
+              ? 'Une vérification technique est nécessaire sur votre commande. Vous n’avez rien à refaire : notre équipe est prévenue et s’en occupe.'
+              : 'A technical check is needed on your order. You have nothing to redo: our team has been notified and is handling it.'}
+          </span>
+          <button type="button" className="btn btn-sm btn-primary" onClick={() => void requestResolution()} disabled={resolving} style={{ marginLeft: 'auto' }}>
+            {resolving
+              ? (locale_ === 'fr' ? 'Envoi…' : 'Sending…')
+              : (locale_ === 'fr' ? 'Résoudre ce problème' : 'Resolve this issue')}
+          </button>
+        </div>
+      )}
+      {resolved && (
+        <div className="alert alert-info" style={{ maxWidth: 720, marginBottom: 24 }}>
+          {locale_ === 'fr'
+            ? 'C’est transmis. Notre équipe débloque votre commande et vous écrit dès que c’est réglé.'
+            : 'Sent. Our team is unblocking your order and will write to you once resolved.'}
+        </div>
+      )}
 
       <div className="order-grid">
         <div>
@@ -208,12 +273,12 @@ export default function OrderPage() {
             <dl className="kv">
               <dt>{locale_ === 'fr' ? 'Commande' : 'Order'}</dt><dd>{label(data.order.status)}</dd>
               <dt>{locale_ === 'fr' ? 'Paiement' : 'Payment'}</dt><dd>{label(data.order.paymentStatus)}</dd>
-              <dt>{locale_ === 'fr' ? 'Préparation' : 'Fulfilment'}</dt><dd>{label(data.order.fulfillmentStatus)}</dd>
+              {hasPhysical && (<><dt>{locale_ === 'fr' ? 'Préparation' : 'Fulfilment'}</dt><dd>{label(data.order.fulfillmentStatus)}</dd></>)}
               <dt>Date</dt><dd>{formatDate(data.order.createdAt, locale, true)}</dd>
             </dl>
           </section>
 
-          {!hasDigital && data.shipments.length === 0 && (
+          {showDelivery && (
             <section className="panel">
               <h2><Package size={17} style={{ display: 'inline', verticalAlign: '-3px' }} /> {locale_ === 'fr' ? 'Livraison' : 'Delivery'}</h2>
               <p className="muted">
@@ -247,8 +312,7 @@ export default function OrderPage() {
                   <div key={i} className="timeline-item">
                     <span className="timeline-dot" />
                     <div className="timeline-body">
-                      <strong>{e.type}</strong>
-                      {e.message && <div>{e.message}</div>}
+                      <strong>{eventCopy(e.type) ?? ''}</strong>
                       <time>{formatDate(e.created_at, locale, true)}</time>
                     </div>
                   </div>

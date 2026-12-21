@@ -68,12 +68,28 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    const [{ data: items }, { data: events }, { data: grants }, { data: jobs }] = await Promise.all([
+    const [{ data: items }, { data: events }, { data: grants }, { data: jobs }, { data: registrations }] = await Promise.all([
       sb.from('order_items').select('title_snapshot,quantity,line_total_minor,product_type,currency,snapshot,customer_input').eq('order_id', order.id),
       sb.from('order_events').select('type,message,created_at').eq('order_id', order.id).order('created_at'),
       sb.from('download_grants').select('token,title,expires_at,max_downloads,download_count,revoked_at').eq('order_id', order.id).order('created_at'),
       sb.from('fulfillment_jobs').select('status,tracking_number,tracking_url').eq('order_id', order.id),
+      sb.from('domain_registrations').select('domain_name,state,error_code,created_at').eq('order_id', order.id),
     ]);
+
+    /* Un client ne lit jamais le journal technique. Les types internes sont filtrés ici, pas
+       seulement masqués à l'écran : le message du registraire (« Insufficient balance ») ne doit
+       pas circuler dans la réponse HTTP. */
+    const PUBLIC_EVENTS = new Set([
+      'created', 'checkout_consent', 'paid', 'payment_received', 'email_sent', 'email_skipped',
+      'domain_registered', 'domain_registration_pending', 'domain_registration_failed',
+      'customer_resolution_requested', 'refunded', 'cancelled',
+    ]);
+    const publicEvents = (events ?? [])
+      .filter((e) => PUBLIC_EVENTS.has(String(e.type)))
+      .map((e) => ({ type: e.type, created_at: e.created_at }));
+
+    const failedRegistration = (registrations ?? []).find((r) => r.state === 'failed');
+    const pendingRegistration = (registrations ?? []).find((r) => r.state === 'pending');
 
     return NextResponse.json(
       {
@@ -95,7 +111,12 @@ export async function GET(request: NextRequest) {
           currency: i.currency,
           customerInput: (i as { customer_input?: string | null }).customer_input ?? null,
         })),
-        events: events ?? [],
+        events: publicEvents,
+        issue: failedRegistration
+          ? { kind: 'domain_registration', domain: failedRegistration.domain_name, status: 'failed', resolvable: true }
+          : pendingRegistration
+            ? { kind: 'domain_registration', domain: pendingRegistration.domain_name, status: 'pending', resolvable: false }
+            : null,
         downloads: (grants ?? [])
           .filter((g) => !g.revoked_at)
           .map((g) => ({

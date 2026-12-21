@@ -5,6 +5,7 @@ import {
   BadgeCheck, Coins, Globe2, Lock, Receipt, RotateCcw, Save, ShieldCheck, SlidersHorizontal, Store, Truck,
 } from 'lucide-react';
 import { DomainsSettingsPanel } from './domains-settings';
+import { EnvSettingsPanel } from './env-settings';
 import { DISPLAY_CURRENCIES, SHOP_COUNTRIES } from '../../../lib/commerce/options';
 import type { AdminLang } from '../i18n';
 import { SETTINGS_TEXT } from './settings-i18n';
@@ -435,7 +436,9 @@ export function SettingsPanel({
           </section>
 
           {/* ------------------------------ Readiness ------------------------------ */}
-          <DomainsSettingsPanel lang={lang} />
+          <DomainsSettingsPanel lang={lang} settings={settings} dirtyKeys={dirtyKeys} onChange={onChange} />
+
+          <EnvSettingsPanel lang={lang} />
 
           <section id="set-readiness" className="adm-card" aria-labelledby="h-readiness">
             <div className="adm-card-head">

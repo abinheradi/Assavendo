@@ -1,6 +1,8 @@
 import { timingSafeEqual } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { runDomainRenewals, sendRenewalReminders } from '../../../../lib/domains/renewal';
+import { createAdminClient } from '../../../../lib/supabase/admin';
+import { loadDomainDefaults } from '../../../../lib/domains/settings';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -33,10 +35,12 @@ export async function GET(request: NextRequest) {
   const job = params.get('job') ?? 'all';
 
   /* Les rappels passent en premier : prévenir avant de débiter, jamais l'inverse. */
+  /* La fenêtre de renouvellement se règle dans Admin › Réglages › Noms de domaine. */
+  const defaults = await loadDomainDefaults(createAdminClient());
   const reminders = job === 'renewals' ? null : await sendRenewalReminders({ limit: 40 });
   const renewals = job === 'reminders' ? null : await runDomainRenewals({
     limit: Number.isFinite(limit) ? limit : 8,
-    horizonDays: 14,
+    horizonDays: defaults.renewalHorizonDays,
     live,
   });
 

@@ -84,6 +84,39 @@ export default async function HomePage({ params }: { params: Promise<{ locale: s
 
   return (
     <>
+      {/* Les cinq familles en premier, en bande horizontale : on voit ce que l'on vend avant
+          de lire quoi que ce soit. Le défilement est horizontal, avec accroche aux cartes. */}
+      <section className="poster-band" id="families" aria-label={locale === 'fr' ? 'Nos familles de produits' : 'Our product families'}>
+        <div className="container poster-band-head">
+          <p className="eyebrow">{locale === 'fr' ? 'CE QUE NOUS PROPOSONS' : 'WHAT WE OFFER'}</p>
+          <Link href={`/${locale}/shop`} className="section-link">
+            {t('homeExplore')} <ArrowRight size={15} />
+          </Link>
+        </div>
+        <div className="poster-rail">
+          {families.map((f) => (
+            <Link key={f.id} href={f.href} className="poster-card">
+              <img
+                src={f.image}
+                alt=""
+                width={1600}
+                height={1000}
+                loading={f.id === 'domaines' ? 'eager' : 'lazy'}
+                decoding="async"
+              />
+              <span className="poster-card-body">
+                <span className="poster-card-kicker">{f.kicker}</span>
+                <span className="poster-card-title">{f.title}</span>
+                <span className="poster-card-text">{f.text}</span>
+                <span className="poster-card-cta">
+                  {t('homeExplore')} <ArrowRight size={14} />
+                </span>
+              </span>
+            </Link>
+          ))}
+        </div>
+      </section>
+
       <section className="hero">
         <div className="container hero-inner">
           <p className="eyebrow reveal">{t('homeEyebrow')}</p>
@@ -103,41 +136,7 @@ export default async function HomePage({ params }: { params: Promise<{ locale: s
         </div>
       </section>
 
-      <section className="section family-showcase" id="families">
-        <div className="container">
-          <div className="section-head">
-            <div>
-              <p className="eyebrow">{locale === 'fr' ? 'CE QUE NOUS PROPOSONS' : 'WHAT WE OFFER'}</p>
-              <h2 className="display">{t('homeFamiliesTitle')}</h2>
-            </div>
-            <Link href={`/${locale}/shop`} className="section-link">
-              {t('homeExplore')} <ArrowRight size={15} />
-            </Link>
-          </div>
-          <div className="family-posters">
-            {families.map((f) => (
-              <Link key={f.id} href={f.href} className="family-poster">
-                <img
-                  src={f.image}
-                  alt=""
-                  width={900}
-                  height={1200}
-                  loading={f.id === 'domaines' ? 'eager' : 'lazy'}
-                  decoding="async"
-                />
-                <span className="family-poster-body">
-                  <span className="family-poster-kicker">{f.kicker}</span>
-                  <span className="family-poster-title">{f.title}</span>
-                  <span className="family-poster-text">{f.text}</span>
-                  <span className="family-poster-cta">
-                    {t('homeExplore')} <ArrowRight size={14} />
-                  </span>
-                </span>
-              </Link>
-            ))}
-          </div>
-        </div>
-      </section>
+
 
       <section className="section" style={{ paddingTop: 0 }}>
         <div className="container">
@@ -171,17 +170,17 @@ export default async function HomePage({ params }: { params: Promise<{ locale: s
       <section className="section" style={{ paddingTop: 0 }}>
         <div className="container">
           <div className="family-grid">
-            <div className="family-card" style={{ minHeight: 0 }}>
+            <div className="poster-card" style={{ minHeight: 0 }}>
               <span className="family-icon"><ShieldCheck size={21} /></span>
               <h3>{t('homeTrustSecureTitle')}</h3>
               <p>{t('homeTrustSecureText')}</p>
             </div>
-            <div className="family-card" style={{ minHeight: 0 }}>
+            <div className="poster-card" style={{ minHeight: 0 }}>
               <span className="family-icon"><Layers size={21} /></span>
               <h3>{t('homeTrustPriceTitle')}</h3>
               <p>{t('homeTrustPriceText')}</p>
             </div>
-            <div className="family-card" style={{ minHeight: 0 }}>
+            <div className="poster-card" style={{ minHeight: 0 }}>
               <span className="family-icon"><Truck size={21} /></span>
               <h3>{t('homeTrustDeliveryTitle')}</h3>
               <p>{t('homeTrustDeliveryText')}</p>

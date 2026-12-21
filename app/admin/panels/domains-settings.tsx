@@ -4,7 +4,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { Globe2, RefreshCw } from 'lucide-react';
 import { useAdmin } from '../context';
 import type { AdminLang } from '../i18n';
-import { Alert, Btn } from '../ui';
+import { Alert, Btn, Switch } from '../ui';
+import type { SettingsState } from '../types';
 
 /**
  * Réglages des noms de domaine, là où l'on cherche : dans les réglages du site.
@@ -23,13 +24,21 @@ interface StripeStatus {
   renewal: { autopilot: boolean; customers?: number; cards?: number; registeredDomains?: number; autoRenewDomains?: number; dueSoon?: number };
 }
 
-export function DomainsSettingsPanel({ lang }: { lang: AdminLang }) {
+export function DomainsSettingsPanel({ lang, settings, dirtyKeys, onChange }: {
+  lang: AdminLang;
+  settings: SettingsState;
+  dirtyKeys: Array<keyof SettingsState>;
+  onChange: (patch: Partial<SettingsState>) => void;
+}) {
   const { api, toast } = useAdmin();
+  const dirty = (key: keyof SettingsState) => dirtyKeys.includes(key);
   const fr = lang === 'fr';
   const [status, setStatus] = useState<StripeStatus | null>(null);
   const [busy, setBusy] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [error, setError] = useState('');
+  const [grid, setGrid] = useState<{ currency: string; rows: Array<{ tld: string; available: boolean; costRegisterMinor: number | null; currentMinor: number | null; proposedMinor: number | null; needsDocuments: boolean; featured: boolean }>; renewals: Array<{ domain: string; status: string | null; expiresAt: string | null; days: number | null; renewalMode: string | null; customer: string | null }> } | null>(null);
+  const [gridError, setGridError] = useState('');
   const [syncInfo, setSyncInfo] = useState<{ ok?: boolean; detail?: string | null; activeVariants?: number | null; catalogueTotal?: number | null; catalogueReturned?: number; excludedNoPrice?: number; excludedNoYear?: number; excludedUnsupported?: number } | null>(null);
 
   const check = useCallback(async () => {
@@ -44,9 +53,20 @@ export function DomainsSettingsPanel({ lang }: { lang: AdminLang }) {
     }
   }, [api, fr]);
 
+  const loadGrid = useCallback(async () => {
+    setGridError('');
+    try {
+      const res = await api('/api/admin/domains/prices', 'GET');
+      setGrid({ currency: res.currency, rows: res.rows ?? [], renewals: res.renewals ?? [] });
+    } catch (e) {
+      setGridError(e instanceof Error ? e.message : (fr ? 'Grille indisponible.' : 'Grid unavailable.'));
+    }
+  }, [api, fr]);
+
   useEffect(() => {
     void check();
-  }, [check]);
+    void loadGrid();
+  }, [check, loadGrid]);
 
   const sync = async () => {
     setSyncing(true);
@@ -117,6 +137,127 @@ export function DomainsSettingsPanel({ lang }: { lang: AdminLang }) {
           </Alert>
         </div>
       )}
+
+      <div className="adm-card-section">
+        <h3 style={{ fontSize: 13, margin: '0 0 8px' }}>{fr ? 'Grille des extensions' : 'Extension grid'}</h3>
+        {gridError && <Alert kind="warn">{gridError}</Alert>}
+        {grid && (
+          <>
+            <div style={{ maxHeight: 260, overflowY: 'auto' }}>
+              <table className="adm-table" style={{ width: '100%', fontSize: 12.5 }}>
+                <thead>
+                  <tr>
+                    <th style={{ textAlign: 'left' }}>{fr ? 'Extension' : 'Extension'}</th>
+                    <th style={{ textAlign: 'right' }}>{fr ? 'Prix de vente' : 'Selling price'}</th>
+                    <th style={{ textAlign: 'right' }}>{fr ? 'Coût' : 'Cost'}</th>
+                    <th style={{ textAlign: 'left' }}>{fr ? 'État' : 'Status'}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {grid.rows.map((row) => (
+                    <tr key={row.tld}>
+                      <td>{row.tld}{row.featured ? ' ★' : ''}</td>
+                      <td style={{ textAlign: 'right' }}>{row.currentMinor != null ? `${(row.currentMinor / 100).toFixed(2)} ${grid.currency}` : (row.proposedMinor != null ? `${(row.proposedMinor / 100).toFixed(2)} ${grid.currency}` : '—')}</td>
+                      <td style={{ textAlign: 'right', color: 'var(--adm-ink-3)' }}>{row.costRegisterMinor != null ? `${(row.costRegisterMinor / 100).toFixed(2)}` : '—'}</td>
+                      <td style={{ color: 'var(--adm-ink-3)' }}>
+                        {!row.available
+                          ? (fr ? 'à revérifier' : 'to recheck')
+                          : row.needsDocuments
+                            ? (fr ? 'documents requis' : 'documents required')
+                            : (fr ? 'vendable' : 'sellable')}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <p style={{ margin: '8px 0 0', fontSize: 12, color: 'var(--adm-ink-3)' }}>
+              {fr
+                ? `${grid.rows.length} extension(s) dans la grille. Le prix de vente se modifie dans Produits › « nom de domaine » ; la synchronisation ci-dessus aligne les coûts.`
+                : `${grid.rows.length} extension(s) in the grid. Selling prices are edited under Products › “domain name”; the sync above aligns costs.`}
+            </p>
+          </>
+        )}
+      </div>
+
+      {grid && grid.renewals.length > 0 && (
+        <div className="adm-card-section">
+          <h3 style={{ fontSize: 13, margin: '0 0 8px' }}>{fr ? 'Domaines vendus — échéances' : 'Sold domains — expiry'}</h3>
+          <div style={{ maxHeight: 220, overflowY: 'auto' }}>
+            <table className="adm-table" style={{ width: '100%', fontSize: 12.5 }}>
+              <thead>
+                <tr>
+                  <th style={{ textAlign: 'left' }}>{fr ? 'Domaine' : 'Domain'}</th>
+                  <th style={{ textAlign: 'left' }}>{fr ? 'Client' : 'Customer'}</th>
+                  <th style={{ textAlign: 'right' }}>{fr ? 'Échéance' : 'Expiry'}</th>
+                  <th style={{ textAlign: 'left' }}>{fr ? 'Renouvellement' : 'Renewal'}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {grid.renewals.map((row) => (
+                  <tr key={row.domain}>
+                    <td>{row.domain}</td>
+                    <td style={{ color: 'var(--adm-ink-3)' }}>{row.customer ?? '—'}</td>
+                    <td style={{ textAlign: 'right', color: row.days != null && row.days <= 14 ? 'var(--adm-danger, #b3261e)' : undefined }}>
+                      {row.expiresAt ? `${new Date(row.expiresAt).toLocaleDateString(fr ? 'fr-FR' : 'en-GB')}${row.days != null ? ` · ${row.days} j` : ''}` : '—'}
+                    </td>
+                    <td style={{ color: 'var(--adm-ink-3)' }}>{row.renewalMode ?? (fr ? 'défaut' : 'default')}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      <div className="adm-card-section" style={{ display: 'grid', gap: 2 }}>
+        {([
+          ['domain_nameservers', fr ? 'Serveurs de noms' : 'Name servers',
+            fr ? 'Deux au minimum, séparés par une virgule. Appliqués à chaque nouvel enregistrement.' : 'At least two, comma separated. Applied to every new registration.',
+            <input key="ns" className="input" aria-label="nameservers" value={settings.domain_nameservers}
+              onChange={(e) => onChange({ domain_nameservers: e.target.value })} placeholder="tr.apiname.com,eu.apiname.com" />],
+          ['domain_default_period', fr ? 'Durée par défaut' : 'Default term',
+            fr ? 'Nombre d’années facturées à l’enregistrement (1 à 10).' : 'Years billed at registration (1 to 10).',
+            <input key="period" className="input" type="number" min={1} max={10} aria-label="default period" value={settings.domain_default_period}
+              onChange={(e) => onChange({ domain_default_period: e.target.value })} />],
+          ['domain_renewal_horizon_days', fr ? 'Fenêtre de renouvellement' : 'Renewal window',
+            fr ? 'Nombre de jours avant échéance où le rappel part et où le débit peut être tenté (3 à 60).' : 'Days before expiry when reminders go out and charges may be attempted (3 to 60).',
+            <input key="horizon" className="input" type="number" min={3} max={60} aria-label="renewal window" value={settings.domain_renewal_horizon_days}
+              onChange={(e) => onChange({ domain_renewal_horizon_days: e.target.value })} />],
+        ] as Array<[keyof SettingsState, string, string, React.ReactNode]>).map(([key, label, help, control]) => (
+          <div key={key} style={{ display: 'grid', gridTemplateColumns: '1fr 220px', gap: 16, alignItems: 'center', padding: '10px 0', borderBottom: '1px solid var(--adm-line, #e6e6e2)' }}>
+            <div>
+              <b style={{ fontSize: 13 }}>{label} {dirty(key) && <span style={{ color: 'var(--adm-danger, #b3261e)', fontSize: 11 }}>●</span>}</b>
+              <div style={{ fontSize: 12.5, color: 'var(--adm-ink-3)' }}>{help}</div>
+            </div>
+            {control}
+          </div>
+        ))}
+        {([
+          ['domain_lock_after_register', fr ? 'Verrouiller après enregistrement' : 'Lock after registration',
+            fr ? 'Empêche un transfert non autorisé. Se déverrouille depuis le compte client.' : 'Blocks unauthorised transfers. Unlocked from the customer account.'],
+          ['domain_privacy_after_register', fr ? 'Confidentialité WHOIS après enregistrement' : 'WHOIS privacy after registration',
+            fr ? 'Masque les coordonnées du titulaire. Certaines extensions la refusent : ce n’est pas une erreur.' : 'Masks registrant details. Some extensions refuse it: that is not an error.'],
+        ] as Array<[keyof SettingsState, string, string]>).map(([key, label, help]) => (
+          <div key={key} style={{ display: 'grid', gridTemplateColumns: '1fr 220px', gap: 16, alignItems: 'center', padding: '10px 0', borderBottom: '1px solid var(--adm-line, #e6e6e2)' }}>
+            <div>
+              <b style={{ fontSize: 13 }}>{label} {dirty(key) && <span style={{ color: 'var(--adm-danger, #b3261e)', fontSize: 11 }}>●</span>}</b>
+              <div style={{ fontSize: 12.5, color: 'var(--adm-ink-3)' }}>{help}</div>
+            </div>
+            <Switch
+              checked={Boolean(settings[key])}
+              onChange={(value) => onChange({ [key]: value } as Partial<SettingsState>)}
+              label={Boolean(settings[key]) ? (fr ? 'Activé' : 'On') : (fr ? 'Désactivé' : 'Off')}
+              ariaLabel={label}
+            />
+          </div>
+        ))}
+        <p style={{ margin: '10px 0 0', fontSize: 12.5, color: 'var(--adm-ink-3)' }}>
+          {fr
+            ? 'Ces réglages sont enregistrés avec le bouton « Enregistrer » de la page, comme les autres.'
+            : 'These settings are saved with the page’s “Save” button, like the others.'}
+        </p>
+      </div>
 
       {status && (
         <div className="adm-card-section" style={{ display: 'grid', gap: 6, fontSize: 13 }}>

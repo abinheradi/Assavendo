@@ -8,6 +8,7 @@
  * importe qui constate le paiement, la même suite s'exécute, et chaque étape est idempotente.
  */
 import type Stripe from 'stripe';
+import { alertAdmin } from '../notify/alerts';
 import { createAdminClient } from '../supabase/admin';
 import { autoRegisterOrderDomains, type AutoRegisterSummary } from '../domains/registration';
 import { savePaymentMethodFromSession, type BillingCard } from './billing';
@@ -61,6 +62,12 @@ export async function fulfilPaidOrder(
     summary.domains = await autoRegisterOrderDomains(sb, orderId);
   } catch (error) {
     console.error('Domain auto-registration failed', orderId, error instanceof Error ? error.message : 'unknown');
+    await alertAdmin({
+      subject: `Livraison incomplète — ${order.order_number}`,
+      summary: 'Une partie de la livraison automatique a échoué (domaine, carte ou facture).',
+      fields: [['Commande', order.order_number], ['Erreur', error instanceof Error ? error.message : 'unknown']],
+      action: 'Vérifier la commande dans Admin › Commandes.',
+    });
   }
 
   /* 2. La carte du renouvellement, seulement si le client l'a autorisée. */
