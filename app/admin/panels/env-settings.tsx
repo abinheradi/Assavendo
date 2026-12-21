@@ -93,13 +93,13 @@ export function EnvSettingsPanel({ lang }: { lang: AdminLang }) {
               <div style={{ fontSize: 11, letterSpacing: '0.1em', textTransform: 'uppercase', color: 'var(--adm-ink-3)', marginBottom: 6 }}>{label}</div>
               <div style={{ display: 'grid', gap: 4 }}>
                 {groupRows.map((row) => (
-                  <div key={row.key} style={{ display: 'grid', gridTemplateColumns: '16px 1fr', gap: 10, alignItems: 'baseline', fontSize: 13, padding: '6px 0', borderBottom: '1px solid var(--adm-line, #e6e6e2)' }}>
+                  <div key={row.key} style={{ display: 'grid', gridTemplateColumns: '16px minmax(0, 1fr)', gap: 10, alignItems: 'baseline', fontSize: 13, padding: '6px 0', borderBottom: '1px solid var(--adm-line-soft)' }}>
                     <span aria-hidden="true" style={{ color: row.present ? 'var(--adm-success, #1f6b45)' : row.required ? 'var(--adm-danger, #b3261e)' : 'var(--adm-ink-3)', fontWeight: 700 }}>
                       {row.present ? '✓' : row.required ? '×' : '–'}
                     </span>
                     <div>
-                      <b>{row.label}</b> <code style={{ fontSize: 11.5, color: 'var(--adm-ink-3)' }}>{row.key}</code>
-                      <div style={{ color: 'var(--adm-ink-3)', fontSize: 12.5 }}>{row.detail}</div>
+                      <b>{row.label}</b> <code style={{ fontSize: 11.5, color: 'var(--adm-ink-3)', overflowWrap: 'anywhere' }}>{row.key}</code>
+                      <div style={{ color: 'var(--adm-ink-3)', fontSize: 12.5, overflowWrap: 'anywhere' }}>{row.detail}</div>
                     </div>
                   </div>
                 ))}
