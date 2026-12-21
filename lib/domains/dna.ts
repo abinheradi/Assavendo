@@ -82,28 +82,74 @@ export interface TldPrice {
   renewPrice: number | null;
   currency: string;
   isRequireDocument: boolean;
+  /* Extension dont le registre impose un mandataire : son coût s'ajoute au prix affiché. */
+  isTrusteeRequired: boolean;
+  trusteePrice: number | null;
+  priceGroup: string | null;
 }
 
-/** Grille revendeur : gratuite chez DNA, mise en cache une heure par la passerelle. */
-export async function fetchTldCatalogue(currency = 'USD'): Promise<TldPrice[] | null> {
+export interface TldCatalogueResult {
+  ok: boolean;
+  items?: TldPrice[];
+  status?: number;
+  error?: string;
+  priceGroup?: string | null;
+  accountSuspended?: boolean;
+}
+
+/**
+ * Grille revendeur : gratuite chez DNA, mise en cache une heure par la passerelle.
+ *
+ * La version détaillée garde la raison d'un échec (statut HTTP, code d'erreur) : sans elle, une
+ * grille vide ne dit pas si la passerelle dort, si l'IP est refusée ou si le compte est
+ * suspendu — et on finit par chercher au hasard.
+ */
+export async function fetchTldCatalogueDetailed(currency = 'USD'): Promise<TldCatalogueResult> {
   const config = gateway();
-  if (!config) return null;
+  if (!config) return { ok: false, error: 'gateway_unconfigured' };
   try {
     const response = await fetch(`${config.url}/v1/products/tlds?currency=${encodeURIComponent(currency)}`, {
       headers: { Authorization: `Bearer ${config.token}` },
       cache: 'no-store',
       signal: AbortSignal.timeout(50_000),
     });
+    const payload = (await response.json().catch(() => ({}))) as {
+      items?: TldPrice[];
+      error?: string;
+      code?: string;
+      reason?: string;
+      message?: string;
+      priceGroup?: string;
+      accountSuspended?: boolean;
+      clientIp?: string;
+    };
     if (!response.ok) {
-      console.error('TLD catalogue failed', response.status);
-      return null;
+      console.error('TLD catalogue failed', response.status, payload.error ?? payload.reason ?? 'unknown');
+      return {
+        ok: false,
+        status: response.status,
+        error: payload.error || payload.code || payload.reason || `http_${response.status}`,
+        priceGroup: payload.priceGroup ?? null,
+        accountSuspended: payload.accountSuspended === true,
+      };
     }
-    const payload = (await response.json()) as { items?: TldPrice[] };
-    return Array.isArray(payload.items) ? payload.items : null;
+    if (!Array.isArray(payload.items)) return { ok: false, status: response.status, error: 'empty_catalogue' };
+    return {
+      ok: true,
+      items: payload.items,
+      status: response.status,
+      priceGroup: payload.priceGroup ?? null,
+      accountSuspended: payload.accountSuspended === true,
+    };
   } catch (error) {
     console.error('TLD catalogue unreachable', error instanceof Error ? error.message : 'unknown');
-    return null;
+    return { ok: false, error: 'gateway_unreachable' };
   }
+}
+
+export async function fetchTldCatalogue(currency = 'USD'): Promise<TldPrice[] | null> {
+  const result = await fetchTldCatalogueDetailed(currency);
+  return result.ok && result.items ? result.items : null;
 }
 
 export interface DomainRegistrationRequest {

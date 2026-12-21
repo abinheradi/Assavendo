@@ -2,8 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { revalidateTag } from 'next/cache';
 import { getAdminContext } from '../../../../../lib/admin';
 import { revalidateStorefront } from '../../../../../lib/revalidate-store';
-import { fetchTldCatalogue, type TldPrice } from '../../../../../lib/domains/dna';
+import { fetchTldCatalogueDetailed, type TldPrice } from '../../../../../lib/domains/dna';
 import { salePriceMinor } from '../../../../../lib/domains/pricing';
+import { lastSyncResult, syncDomainPrices } from '../../../../../lib/domains/catalog';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -87,18 +88,33 @@ function buildRows(variants: VariantRow[], catalogue: TldPrice[], margin: number
   });
 }
 
-export async function GET() {
+export async function GET(request: NextRequest) {
   const { c, r } = await guard();
   if (r) return r;
+
+  /* `?sync=1` force une synchronisation immédiate et renvoie son résultat : c'est le bouton
+     « pourquoi mes prix ne se chargent pas » de l'admin. */
+  const forced = request.nextUrl.searchParams.get('sync') === '1'
+    ? await syncDomainPrices(true)
+    : null;
 
   const loaded = await loadVariants(c.supabase);
   if (!loaded) return NextResponse.json({ error: 'Domain product not found.' }, { status: 404 });
 
   const currency = String(loaded.product.base_currency || 'USD').toUpperCase();
-  const catalogue = await fetchTldCatalogue(currency);
-  if (!catalogue) {
+  const catalogue = await fetchTldCatalogueDetailed(currency);
+  if (!catalogue.ok || !catalogue.items) {
     return NextResponse.json(
-      { error: 'gateway_unavailable', configured: Boolean(process.env.DNA_GATEWAY_URL && process.env.DNA_GATEWAY_TOKEN) },
+      {
+        error: 'gateway_unavailable',
+        configured: Boolean(process.env.DNA_GATEWAY_URL && process.env.DNA_GATEWAY_TOKEN),
+        /* Diagnostic : la passerelle Render répond-elle, et que dit-elle ? */
+        detail: catalogue.error ?? 'unknown',
+        status: catalogue.status ?? null,
+        priceGroup: catalogue.priceGroup ?? null,
+        accountSuspended: catalogue.accountSuspended === true,
+        lastSync: lastSyncResult(),
+      },
       { status: 503 },
     );
   }
@@ -107,7 +123,10 @@ export async function GET() {
   return NextResponse.json({
     currency,
     marginPercent: margin,
-    rows: buildRows(loaded.variants, catalogue, margin),
+    priceGroup: catalogue.priceGroup ?? null,
+    rows: buildRows(loaded.variants, catalogue.items, margin),
+    forced,
+    lastSync: lastSyncResult(),
   });
 }
 
@@ -127,11 +146,13 @@ export async function POST(request: NextRequest) {
   if (!loaded) return NextResponse.json({ error: 'Domain product not found.' }, { status: 404 });
 
   const currency = String(loaded.product.base_currency || 'USD').toUpperCase();
-  const catalogue = await fetchTldCatalogue(currency);
-  if (!catalogue) return NextResponse.json({ error: 'gateway_unavailable' }, { status: 503 });
+  const catalogue = await fetchTldCatalogueDetailed(currency);
+  if (!catalogue.ok || !catalogue.items) {
+    return NextResponse.json({ error: 'gateway_unavailable', detail: catalogue.error ?? 'unknown', status: catalogue.status ?? null }, { status: 503 });
+  }
 
   const margin = marginPercent();
-  const rows = buildRows(loaded.variants, catalogue, margin).filter(
+  const rows = buildRows(loaded.variants, catalogue.items, margin).filter(
     (row) => row.available && row.proposedMinor !== null && (!wanted || wanted.has(row.variantId)),
   );
 
@@ -167,5 +188,5 @@ export async function POST(request: NextRequest) {
 
   revalidateTag('catalog');
   revalidateStorefront();
-  return NextResponse.json({ updated, marginPercent: margin });
+  return NextResponse.json({ updated, marginPercent: margin, priceGroup: catalogue.priceGroup ?? null });
 }

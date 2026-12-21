@@ -38,6 +38,28 @@ const ALLOW_PAID = /^(1|true|yes|on)$/i.test(String(process.env.ALLOW_PAID || ''
 const TLD_TTL_MS = 60 * 60 * 1000;
 const tldCache = new Map();
 
+/* Le prix applicable est celui du groupe de prix du compte (`resellerGroupName`). Un compte
+   passé en tarif remisé ne doit pas être facturé au tarif Standard : on lit donc le compte, et
+   on garde la réponse une heure. */
+const ACCOUNT_TTL_MS = 60 * 60 * 1000;
+let accountCache = null;
+
+async function priceGroupName(correlationId) {
+  if (accountCache && Date.now() - accountCache.at < ACCOUNT_TTL_MS) return accountCache;
+  const { status, payload } = await dna('/resellers/me', null, correlationId);
+  const refused = whitelistError(payload);
+  if (refused) return { at: Date.now(), error: refused.error, clientIp: refused.clientIp, name: null };
+  if (status >= 400) return { at: Date.now(), error: 'dna_error', status, name: null };
+  accountCache = {
+    at: Date.now(),
+    name: typeof payload?.resellerGroupName === 'string' ? payload.resellerGroupName : null,
+    currencyCode: payload?.accountCurrency ?? null,
+    status: payload?.status ?? null,
+    suspended: payload?.isBalanceSuspended === true,
+  };
+  return accountCache;
+}
+
 /* DNA limite `domains/search` à 2 appels par seconde : on sérialise, une requête toutes les 550 ms. */
 const MIN_GAP_MS = 550;
 let lastCallAt = 0;
@@ -155,7 +177,14 @@ const server = createServer(async (req, res) => {
       const cached = tldCache.get(currency);
       if (cached && Date.now() - cached.at < TLD_TTL_MS) return json(res, 200, cached.payload);
 
-      const { status, payload } = await dna(`/products/tlds?maxResultCount=500&currency=${currency}`, null);
+      /* Le groupe de prix du compte décide quelle colonne de `prices` s'applique. */
+      const account = await priceGroupName(correlationId);
+      if (account?.error && account.error !== 'dna_error') {
+        return json(res, 401, { error: account.error, clientIp: account.clientIp, correlationId });
+      }
+      const groupName = account?.name || 'Standard';
+
+      const { status, payload } = await dna(`/products/tlds?maxResultCount=500&currency=${currency}`, null, correlationId);
       const refused = whitelistError(payload);
       if (refused) return json(res, 401, { error: refused.error, clientIp: refused.clientIp, message: refused.message, correlationId });
       if (status >= 400) return json(res, status, { error: 'dna_error', reason: payload?.reason ?? null, correlationId });
@@ -163,8 +192,8 @@ const server = createServer(async (req, res) => {
       /* On ne garde que ce qui sert à fixer un prix de vente : coût d'enregistrement et de
          renouvellement pour un an, et les deux drapeaux qui changent le parcours client. */
       const items = (Array.isArray(payload?.items) ? payload.items : []).map((entry) => {
-        const group = (Array.isArray(entry?.prices) ? entry.prices : []).find((p) => p?.priceGroup === 'Standard')
-          ?? (Array.isArray(entry?.prices) ? entry.prices[0] : null);
+        const groups = Array.isArray(entry?.prices) ? entry.prices : [];
+        const group = groups.find((p) => p?.priceGroup === groupName) ?? groups[0] ?? null;
         const one = (list) => (Array.isArray(list) ? list : []).find((row) => Number(row?.period) === 1) ?? (Array.isArray(list) ? list[0] : null);
         const register = one(group?.register);
         const renew = one(group?.renew);
@@ -176,10 +205,23 @@ const server = createServer(async (req, res) => {
           registrationPeriods: Array.isArray(entry?.registrationPeriods) ? entry.registrationPeriods : [],
           isRequireDocument: entry?.isRequireDocument === true,
           isTrusteeRequired: entry?.isTrusteeRequired === true,
+          trusteePrice: (() => {
+            const list = Array.isArray(group?.trustee) ? group.trustee : [];
+            const row = list.find((item) => Number(item?.period) === 1) ?? list[0] ?? null;
+            return row ? Number(row.price) : null;
+          })(),
+          priceGroup: groupName,
         };
       }).filter((item) => item.name && item.registerPrice !== null);
 
-      const trimmed = { currency, fetchedAt: new Date().toISOString(), items };
+      const trimmed = {
+        currency,
+        priceGroup: groupName,
+        accountCurrency: account?.currencyCode ?? null,
+        accountSuspended: account?.suspended === true,
+        fetchedAt: new Date().toISOString(),
+        items,
+      };
       tldCache.set(currency, { at: Date.now(), payload: trimmed });
       return json(res, 200, trimmed);
     }
