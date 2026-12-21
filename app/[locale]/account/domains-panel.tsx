@@ -7,19 +7,26 @@ import { formatDate } from '../../../lib/format';
 /**
  * « Mes domaines » : le client gère lui-même ce qu'il a acheté.
  *
- * Un domaine acheté ici appartient au client. Il doit donc pouvoir, sans nous écrire, changer
- * les serveurs de noms (mettre son site chez un hébergeur, brancher une boîte mail) et récupérer
- * son code de transfert s'il veut déménager ailleurs. Aucun de ces écrans ne nomme le registraire.
+ * Serveurs de noms, verrou de transfert, confidentialité des données personnelles, mode de
+ * renouvellement, code de transfert. Aucun écran ne nomme le registraire : pour le client, la
+ * boutique est le registraire. Les interrupteurs n'affichent que l'état relu après coup — jamais
+ * un état « demandé » qui ne serait pas passé.
  */
 
 interface AccountDomain {
   name: string;
-  tld: string | null;
+  tld: string;
   state: 'pending' | 'registered' | 'failed';
   status: string | null;
   statusReason: string | null;
   expiresAt: string | null;
+  remainingDays: number | null;
   nameservers: string[];
+  lockStatus: boolean | null;
+  privacyProtection: boolean | null;
+  renewalMode: string | null;
+  privacyAvailable: boolean;
+  live: boolean;
   orderNumber: string | null;
   registeredAt: string;
 }
@@ -32,18 +39,33 @@ const LABELS = {
     pending: 'En cours d’activation',
     failed: 'Enregistrement à reprendre',
     expires: 'Expire le',
+    days: (n: number) => (n === 1 ? 'expire demain' : `expire dans ${n} jours`),
+    expired: 'expiré',
+    offline: 'état non vérifié à l’instant',
+    settings: 'Réglages',
+    lock: 'Verrou de transfert',
+    lockOn: 'Le domaine ne peut pas partir chez un autre prestataire sans votre accord.',
+    lockOff: 'Domaine déverrouillé : un transfert peut être demandé par un tiers.',
+    privacy: 'Confidentialité des données personnelles',
+    privacyOn: 'Votre nom, votre adresse et votre téléphone sont masqués dans l’annuaire public.',
+    privacyOff: 'Vos coordonnées figurent dans l’annuaire public du domaine.',
+    privacyUnsupported: 'Cette extension ne propose pas la confidentialité.',
+    renewal: 'Renouvellement automatique',
+    renewalOn: 'Le domaine est renouvelé automatiquement avant expiration. Le renouvellement vous est facturé au tarif en vigueur à ce moment-là.',
+    renewalOff: 'Le domaine expirera à la fin de sa période si vous ne le renouvelez pas.',
+    renewalUnset: 'Non confirmé',
     servers: 'Serveurs de noms',
-    serversHint: 'Les adresses qui indiquent où sont votre site et vos e-mails. Enregistrez-les chez votre hébergeur avant de les saisir ici.',
+    serversHint: 'Les adresses qui indiquent où sont votre site et vos e-mails. Configurez-les chez votre hébergeur avant de les saisir ici.',
     save: 'Enregistrer',
-    saved: 'Serveurs de noms mis à jour. La propagation peut prendre quelques heures.',
+    saved: 'Réglages enregistrés.',
     auth: 'Code de transfert',
     authHint: 'Nécessaire pour déplacer le domaine vers un autre prestataire. Gardez-le privé.',
     authBtn: 'Obtenir mon code',
-    authNote: 'Ce code est affiché une seule fois ici. Il reste valable jusqu’à sa régénération.',
+    authNote: 'Ce code est affiché une seule fois ici. Le régénérer invalide le précédent immédiatement.',
     copy: 'Copier',
     copied: 'Copié',
-    loading: 'Chargement…',
     error: 'Action impossible pour le moment.',
+    pendingHint: 'Les réglages apparaîtront dès que le domaine sera actif.',
   },
   en: {
     title: 'My domains',
@@ -52,23 +74,40 @@ const LABELS = {
     pending: 'Being activated',
     failed: 'Registration to retry',
     expires: 'Expires on',
+    days: (n: number) => (n === 1 ? 'expires tomorrow' : `expires in ${n} days`),
+    expired: 'expired',
+    offline: 'state not verified right now',
+    settings: 'Settings',
+    lock: 'Transfer lock',
+    lockOn: 'The domain cannot move to another provider without your consent.',
+    lockOff: 'Domain unlocked: a third party can request a transfer.',
+    privacy: 'Personal data privacy',
+    privacyOn: 'Your name, address and phone are hidden from the public directory.',
+    privacyOff: 'Your contact details appear in the public domain directory.',
+    privacyUnsupported: 'This extension does not offer privacy.',
+    renewal: 'Automatic renewal',
+    renewalOn: 'The domain renews automatically before expiry. The renewal is billed at the price in force at that time.',
+    renewalOff: 'The domain will expire at the end of its term unless you renew it.',
+    renewalUnset: 'Not confirmed',
     servers: 'Name servers',
     serversHint: 'The addresses that tell the internet where your site and email live. Set them up with your host before entering them here.',
     save: 'Save',
-    saved: 'Name servers updated. Propagation can take a few hours.',
+    saved: 'Settings saved.',
     auth: 'Transfer code',
     authHint: 'Required to move the domain to another provider. Keep it private.',
     authBtn: 'Get my code',
-    authNote: 'This code is shown once here. It stays valid until regenerated.',
+    authNote: 'This code is shown once here. Regenerating it invalidates the previous one immediately.',
     copy: 'Copy',
     copied: 'Copied',
-    loading: 'Loading…',
     error: 'Action not possible right now.',
+    pendingHint: 'Settings will appear as soon as the domain is active.',
   },
 } as const;
 
+type Labels = typeof LABELS.fr | typeof LABELS.en;
+
 export default function DomainsPanel({ locale }: { locale: 'fr' | 'en' }) {
-  const t = LABELS[locale] ?? LABELS.fr;
+  const t: Labels = LABELS[locale] ?? LABELS.fr;
   const [domains, setDomains] = useState<AccountDomain[] | null>(null);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<string | null>(null);
@@ -96,6 +135,56 @@ export default function DomainsPanel({ locale }: { locale: 'fr' | 'en' }) {
     void load();
   }, [load]);
 
+  const call = async (domain: string, payload: Record<string, unknown>) => {
+    const res = await fetch('/api/account/domains', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ domain, ...payload }),
+    });
+    const body = await res.json().catch(() => ({}));
+    return { ok: res.ok, body } as { ok: boolean; body: Record<string, unknown> };
+  };
+
+  const flip = async (domain: AccountDomain, action: 'lock' | 'privacy' | 'renewal') => {
+    const previous = domains;
+    const patch = (value: boolean) =>
+      setDomains((list) =>
+        (list || []).map((d) =>
+          d.name !== domain.name
+            ? d
+            : action === 'lock'
+              ? { ...d, lockStatus: value }
+              : action === 'privacy'
+                ? { ...d, privacyProtection: value }
+                : { ...d, renewalMode: value ? 'AutoRenew' : 'AutoExpire' },
+        ),
+      );
+
+    const target =
+      action === 'lock' ? domain.lockStatus !== true
+        : action === 'privacy' ? domain.privacyProtection !== true
+          : domain.renewalMode !== 'AutoRenew';
+    patch(target);
+    setBusy(domain.name);
+    setMessage((m) => ({ ...m, [domain.name]: '' }));
+    try {
+      const payload =
+        action === 'lock' ? { action: 'lock', locked: target }
+          : action === 'privacy' ? { action: 'privacy', enabled: target }
+            : { action: 'renewal-mode', renewalMode: target ? 'AutoRenew' : 'AutoExpire' };
+      const { ok, body } = await call(domain.name, payload);
+      if (!ok) {
+        setDomains(previous);
+        setMessage((m) => ({ ...m, [domain.name]: String(body.error || t.error) }));
+      }
+    } catch {
+      setDomains(previous);
+      setMessage((m) => ({ ...m, [domain.name]: t.error }));
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const saveServers = async (domain: AccountDomain) => {
     setBusy(domain.name);
     setMessage((m) => ({ ...m, [domain.name]: '' }));
@@ -104,18 +193,15 @@ export default function DomainsPanel({ locale }: { locale: 'fr' | 'en' }) {
         .split(/[\s,;]+/)
         .map((host) => host.trim().toLowerCase())
         .filter(Boolean);
-      const res = await fetch('/api/account/domains', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ domain: domain.name, action: 'nameservers', nameServers }),
-      });
-      const body = await res.json().catch(() => ({}));
-      setMessage((m) => ({ ...m, [domain.name]: res.ok ? t.saved : body.error || t.error }));
-      if (res.ok) {
-        setDomains((list) =>
-          (list || []).map((d) => (d.name === domain.name ? { ...d, nameservers: body.nameservers || nameServers } : d)),
-        );
+      const { ok, body } = await call(domain.name, { action: 'nameservers', nameServers });
+      if (!ok) {
+        setMessage((m) => ({ ...m, [domain.name]: String(body.error || t.error) }));
+        return;
       }
+      setDomains((list) =>
+        (list || []).map((d) => (d.name === domain.name ? { ...d, nameservers: (body.nameservers as string[]) || nameServers } : d)),
+      );
+      setMessage((m) => ({ ...m, [domain.name]: 'ok' }));
     } catch {
       setMessage((m) => ({ ...m, [domain.name]: t.error }));
     } finally {
@@ -127,17 +213,12 @@ export default function DomainsPanel({ locale }: { locale: 'fr' | 'en' }) {
     setBusy(domain.name);
     setMessage((m) => ({ ...m, [domain.name]: '' }));
     try {
-      const res = await fetch('/api/account/domains', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ domain: domain.name, action: 'auth-code' }),
-      });
-      const body = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setMessage((m) => ({ ...m, [domain.name]: body.error || t.error }));
+      const { ok, body } = await call(domain.name, { action: 'auth-code' });
+      if (!ok) {
+        setMessage((m) => ({ ...m, [domain.name]: String(body.error || t.error) }));
         return;
       }
-      setCodes((c) => ({ ...c, [domain.name]: body.authCode }));
+      setCodes((c) => ({ ...c, [domain.name]: String(body.authCode) }));
     } catch {
       setMessage((m) => ({ ...m, [domain.name]: t.error }));
     } finally {
@@ -151,9 +232,46 @@ export default function DomainsPanel({ locale }: { locale: 'fr' | 'en' }) {
       setCopied(domain);
       setTimeout(() => setCopied(null), 2000);
     } catch {
-      // clipboard refusé : le code reste sélectionnable à l'écran
+      /* presse-papiers refusé : le code reste sélectionnable à l'écran */
     }
   };
+
+  const switchRow = (
+    domain: AccountDomain,
+    key: 'lock' | 'privacy' | 'renewal',
+    title: string,
+    description: string,
+    checked: boolean,
+    disabled = false,
+  ) => (
+    <label
+      key={key}
+      style={{
+        display: 'flex',
+        gap: 12,
+        alignItems: 'flex-start',
+        padding: '10px 12px',
+        border: '1px solid var(--line)',
+        borderRadius: 12,
+        cursor: disabled ? 'not-allowed' : 'pointer',
+        opacity: disabled ? 0.55 : 1,
+        background: 'var(--bg-subtle)',
+      }}
+    >
+      <input
+        type="checkbox"
+        role="switch"
+        checked={checked}
+        disabled={disabled || busy === domain.name}
+        onChange={() => void flip(domain, key)}
+        style={{ marginTop: 3, width: 18, height: 18, accentColor: 'var(--accent)' }}
+      />
+      <span style={{ display: 'grid', gap: 2 }}>
+        <span style={{ fontWeight: 600, fontSize: '0.9rem' }}>{title}</span>
+        <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)', lineHeight: 1.45 }}>{description}</span>
+      </span>
+    </label>
+  );
 
   return (
     <section className="panel" style={{ marginBottom: 18 }}>
@@ -169,64 +287,113 @@ export default function DomainsPanel({ locale }: { locale: 'fr' | 'en' }) {
           {domains.map((d) => {
             const active = d.state === 'registered';
             const code = codes[d.name];
+            const days = d.remainingDays;
+            const soon = typeof days === 'number' && days <= 30;
             return (
-              <article key={d.name} style={{ border: '1px solid var(--line)', borderRadius: 14, padding: '14px 16px', display: 'grid', gap: 12 }}>
+              <article
+                key={d.name}
+                style={{ border: '1px solid var(--line)', borderRadius: 14, padding: '14px 16px', display: 'grid', gap: 14 }}
+              >
                 <header style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', justifyContent: 'space-between' }}>
                   <div>
                     <strong style={{ fontSize: '1.02rem' }}>{d.name}</strong>
-                    {d.expiresAt && (
-                      <div className="muted" style={{ fontSize: '0.82rem' }}>
-                        {t.expires} {formatDate(d.expiresAt, locale)}
-                      </div>
-                    )}
+                    <div className="muted" style={{ fontSize: '0.82rem', display: 'grid', gap: 2 }}>
+                      {d.expiresAt && (
+                        <span>
+                          {t.expires} {formatDate(d.expiresAt, locale)}
+                          {typeof days === 'number' && days >= 0 ? ` · ${t.days(days)}` : ''}
+                          {typeof days === 'number' && days < 0 ? ` · ${t.expired}` : ''}
+                        </span>
+                      )}
+                      {!d.live && active && <span style={{ fontSize: '0.76rem' }}>{t.offline}</span>}
+                    </div>
                   </div>
                   <span className={`badge ${active ? 'badge-success' : d.state === 'failed' ? 'badge-danger' : 'badge-warning'}`}>
                     {active ? t.active : d.state === 'failed' ? t.failed : t.pending}
                   </span>
                 </header>
 
-                {active && (
-                  <div className="field" style={{ margin: 0 }}>
-                    <label htmlFor={`ns-${d.name}`}>
-                      <Server size={14} style={{ verticalAlign: '-2px' }} /> {t.servers}
-                    </label>
-                    <textarea
-                      id={`ns-${d.name}`}
-                      className="input"
-                      rows={2}
-                      spellCheck={false}
-                      value={drafts[d.name] ?? ''}
-                      onChange={(e) => setDrafts((v) => ({ ...v, [d.name]: e.target.value }))}
-                      placeholder={'ns1.exemple.com\nns2.exemple.com'}
-                    />
-                    <p className="field-hint">{t.serversHint}</p>
-                    <button className="btn btn-primary btn-sm" style={{ alignSelf: 'flex-start' }} disabled={busy === d.name} onClick={() => saveServers(d)}>
-                      {busy === d.name ? '…' : t.save}
-                    </button>
-                  </div>
-                )}
+                {!active && <p className="muted" style={{ fontSize: '0.84rem', margin: 0 }}>{t.pendingHint}</p>}
 
                 {active && (
-                  <div className="field" style={{ margin: 0 }}>
-                    <label>
-                      <KeyRound size={14} style={{ verticalAlign: '-2px' }} /> {t.auth}
-                    </label>
-                    <p className="field-hint" style={{ marginTop: 0 }}>{t.authHint}</p>
-                    {code ? (
-                      <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                        <code style={{ padding: '8px 12px', borderRadius: 8, background: 'var(--bg-elevated)', border: '1px solid var(--line)', letterSpacing: '0.06em' }}>{code}</code>
-                        <button className="btn btn-outline btn-sm" onClick={() => copy(d.name, code)}>{copied === d.name ? t.copied : t.copy}</button>
-                      </div>
-                    ) : (
-                      <button className="btn btn-outline btn-sm" style={{ alignSelf: 'flex-start' }} disabled={busy === d.name} onClick={() => getCode(d)}>
-                        <ShieldCheck size={14} /> {busy === d.name ? '…' : t.authBtn}
+                  <>
+                    <div style={{ display: 'grid', gap: 8, gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))' }}>
+                      {switchRow(
+                        d,
+                        'lock',
+                        t.lock,
+                        d.lockStatus === true ? t.lockOn : t.lockOff,
+                        d.lockStatus === true,
+                      )}
+                      {d.privacyAvailable
+                        ? switchRow(d, 'privacy', t.privacy, d.privacyProtection === true ? t.privacyOn : t.privacyOff, d.privacyProtection === true)
+                        : switchRow(d, 'privacy', t.privacy, t.privacyUnsupported, false, true)}
+                      {switchRow(
+                        d,
+                        'renewal',
+                        t.renewal,
+                        d.renewalMode === 'AutoRenew' ? t.renewalOn : d.renewalMode === 'AutoExpire' ? t.renewalOff : t.renewalUnset,
+                        d.renewalMode === 'AutoRenew',
+                      )}
+                    </div>
+
+                    <div className="field" style={{ margin: 0 }}>
+                      <label htmlFor={`ns-${d.name}`}>
+                        <Server size={14} style={{ verticalAlign: '-2px' }} /> {t.servers}
+                      </label>
+                      <textarea
+                        id={`ns-${d.name}`}
+                        className="input"
+                        rows={2}
+                        spellCheck={false}
+                        value={drafts[d.name] ?? ''}
+                        onChange={(e) => setDrafts((v) => ({ ...v, [d.name]: e.target.value }))}
+                        placeholder={'ns1.exemple.com\nns2.exemple.com'}
+                      />
+                      <p className="field-hint">{t.serversHint}</p>
+                      <button
+                        className="btn btn-primary btn-sm"
+                        style={{ alignSelf: 'flex-start' }}
+                        disabled={busy === d.name}
+                        onClick={() => saveServers(d)}
+                      >
+                        {busy === d.name ? '…' : t.save}
                       </button>
-                    )}
-                    {code && <p className="field-hint">{t.authNote}</p>}
-                  </div>
+                    </div>
+
+                    <div className="field" style={{ margin: 0 }}>
+                      <label>
+                        <KeyRound size={14} style={{ verticalAlign: '-2px' }} /> {t.auth}
+                      </label>
+                      <p className="field-hint" style={{ marginTop: 0 }}>{t.authHint}</p>
+                      {code ? (
+                        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                          <code style={{ padding: '8px 12px', borderRadius: 8, background: 'var(--bg-elevated)', border: '1px solid var(--line)', letterSpacing: '0.06em' }}>
+                            {code}
+                          </code>
+                          <button className="btn btn-outline btn-sm" onClick={() => copy(d.name, code)}>
+                            {copied === d.name ? t.copied : t.copy}
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          className="btn btn-outline btn-sm"
+                          style={{ alignSelf: 'flex-start' }}
+                          disabled={busy === d.name}
+                          onClick={() => getCode(d)}
+                        >
+                          <ShieldCheck size={14} /> {busy === d.name ? '…' : t.authBtn}
+                        </button>
+                      )}
+                      {code && <p className="field-hint">{t.authNote}</p>}
+                    </div>
+                  </>
                 )}
 
-                {message[d.name] && <div className="alert alert-info" role="status">{message[d.name]}</div>}
+                {message[d.name] === 'ok' && <div className="alert alert-success" role="status">{t.saved}</div>}
+                {message[d.name] && message[d.name] !== 'ok' && (
+                  <div className="alert alert-error" role="alert">{message[d.name]}</div>
+                )}
               </article>
             );
           })}

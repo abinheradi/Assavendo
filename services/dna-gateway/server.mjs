@@ -13,7 +13,12 @@
  *   POST /v1/domains/bulk-search disponibilité de 1 à 30 domaines en un appel (10 points)
  *   GET  /v1/balance             solde du compte revendeur
  *   GET  /v1/products/tlds       grille des extensions et de leurs prix (gratuit chez DNA)
- *   GET  /v1/domains/info        état, expiration et serveurs de noms d'un domaine
+ *   GET  /v1/domains/info        état, expiration, verrou, confidentialité, serveurs de noms
+ *   PUT  /v1/domains/name-server  changer les serveurs de noms
+ *   PUT  /v1/domains/auth-code    régénérer le code de transfert
+ *   POST /v1/domains/lock|unlock  verrou de transfert
+ *   POST /v1/domains/privacy      confidentialité WHOIS
+ *   POST /v1/domains/renewal-mode renouvellement automatique ou expiration
  *   POST /v1/domains/register    inscription réelle (débitte le solde) — désactivée par défaut
  *
  * L'inscription est une opération payante : elle n'est armée que si ALLOW_PAID=1 et si la
@@ -115,6 +120,16 @@ async function readJson(req, limit = 4096) {
 }
 
 /** Appel DNA, une requête à la fois, avec délai maximum. */
+/* Une erreur DNA arrive tantôt à plat (`{code, message}`), tantôt dans `error`. Une seule
+   lecture pour les deux formes : le client ne doit jamais voir « dna_error » sans explication. */
+function dnaCode(payload) {
+  return payload?.error?.code ?? payload?.code ?? payload?.error ?? null;
+}
+
+function dnaMessage(payload) {
+  return payload?.error?.message ?? payload?.message ?? payload?.reason ?? null;
+}
+
 async function dna(path, body, correlationId, method) {
   const previous = queue;
   let release;
@@ -282,6 +297,9 @@ const server = createServer(async (req, res) => {
           currency: register?.currency || renew?.currency || currency,
           registrationPeriods: Array.isArray(entry?.registrationPeriods) ? entry.registrationPeriods : [],
           isRequireDocument: entry?.isRequireDocument === true,
+          /* Certaines extensions ne vendent pas de confidentialité WHOIS : le site doit le
+             savoir avant d'afficher un interrupteur qui échouerait. */
+          isPrivacyAvailable: entry?.isPrivacyAvailable === true,
           isTrusteeRequired: entry?.isTrusteeRequired === true,
           trusteePrice: (() => {
             const list = Array.isArray(group?.trustee) ? group.trustee : [];
@@ -437,6 +455,56 @@ const server = createServer(async (req, res) => {
         nameservers: Array.isArray(payload?.nameservers) ? payload.nameservers : [],
         correlationId,
       });
+    }
+
+    /* Verrou, confidentialité, mode de renouvellement : trois réglages que le client pilote
+       lui-même depuis son compte. Aucun n'est payant, tous répondent 204 chez DNA : on renvoie
+       l'état demandé, le client relit la valeur réelle via /v1/domains/info. */
+    if (
+      (url.pathname === '/v1/domains/lock' || url.pathname === '/v1/domains/unlock')
+      && req.method === 'POST'
+    ) {
+      const body = await readJson(req, 4096);
+      const domainName = String(body.domainName || '').trim().toLowerCase();
+      if (!DOMAIN_RE.test(domainName)) return json(res, 400, { error: 'invalid_domain_name' });
+      const locked = url.pathname.endsWith('/lock');
+
+      const { status, payload } = await dna(`/domains/${locked ? 'lock' : 'unlock'}`, { domainName }, correlationId);
+      const refused = whitelistError(payload);
+      if (refused) return json(res, 401, { error: refused.error, clientIp: refused.clientIp, message: refused.message, correlationId });
+      if (status >= 400) return json(res, status, { error: 'dna_error', dnaError: dnaCode(payload), message: dnaMessage(payload), correlationId });
+      if (status === 204 || status === 200) return json(res, 200, { ok: true, domainName, lockStatus: locked });
+      return json(res, status, { error: 'dna_error', message: `unexpected_status_${status}`, correlationId });
+    }
+
+    if (url.pathname === '/v1/domains/privacy' && req.method === 'POST') {
+      const body = await readJson(req, 4096);
+      const domainName = String(body.domainName || '').trim().toLowerCase();
+      if (!DOMAIN_RE.test(domainName)) return json(res, 400, { error: 'invalid_domain_name' });
+      /* `privacyStatus` doit être présent : DNA refuse l'absence au lieu de prendre un défaut. */
+      if (typeof body.privacyStatus !== 'boolean') return json(res, 400, { error: 'privacy_status_required' });
+
+      const { status, payload } = await dna('/domains/privacy', { domainName, privacyStatus: body.privacyStatus }, correlationId);
+      const refused = whitelistError(payload);
+      if (refused) return json(res, 401, { error: refused.error, clientIp: refused.clientIp, message: refused.message, correlationId });
+      if (status >= 400) return json(res, status, { error: 'dna_error', dnaError: dnaCode(payload), message: dnaMessage(payload), correlationId });
+      if (status === 204 || status === 200) return json(res, 200, { ok: true, domainName, privacyProtection: body.privacyStatus });
+      return json(res, status, { error: 'dna_error', message: `unexpected_status_${status}`, correlationId });
+    }
+
+    if (url.pathname === '/v1/domains/renewal-mode' && req.method === 'POST') {
+      const body = await readJson(req, 4096);
+      const domainName = String(body.domainName || '').trim().toLowerCase();
+      if (!DOMAIN_RE.test(domainName)) return json(res, 400, { error: 'invalid_domain_name' });
+      const mode = String(body.renewalMode || '').trim();
+      if (mode !== 'AutoRenew' && mode !== 'AutoExpire') return json(res, 400, { error: 'invalid_renewal_mode' });
+
+      const { status, payload } = await dna('/domains/renewal-mode', { domainName, renewalMode: mode }, correlationId);
+      const refused = whitelistError(payload);
+      if (refused) return json(res, 401, { error: refused.error, clientIp: refused.clientIp, message: refused.message, correlationId });
+      if (status >= 400) return json(res, status, { error: 'dna_error', dnaError: dnaCode(payload), message: dnaMessage(payload), correlationId });
+      if (status === 204 || status === 200) return json(res, 200, { ok: true, domainName, renewalMode: mode });
+      return json(res, status, { error: 'dna_error', message: `unexpected_status_${status}`, correlationId });
     }
 
     if (url.pathname === '/v1/domains/register' && req.method === 'POST') {
