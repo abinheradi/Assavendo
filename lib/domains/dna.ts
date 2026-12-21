@@ -86,6 +86,8 @@ export interface TldPrice {
   registrationPeriods: number[];
   /* Extension dont le registre impose un mandataire : son coût s'ajoute au prix affiché. */
   isTrusteeRequired: boolean;
+  /* L'extension vend la confidentialité WHOIS. Sans elle, l'interrupteur ne doit pas exister. */
+  isPrivacyAvailable?: boolean;
   trusteePrice: number | null;
   priceGroup: string | null;
 }
@@ -236,6 +238,10 @@ export interface DomainInfo {
   remainingDay: number | null;
   renewalMode: string | null;
   nameservers: string[];
+  /** Réglages que le client pilote lui-même. */
+  lockStatus?: boolean | null;
+  privacyProtection?: boolean | null;
+  rgpStatus?: string | null;
 }
 
 export async function fetchDomainInfo(domainName: string): Promise<DomainInfo | null> {
@@ -373,5 +379,58 @@ export async function fetchAuthCode(domainName: string): Promise<{ ok: boolean; 
     return { ok: true, authCode: payload.authCode };
   } catch (error) {
     return { ok: false, error: 'gateway_unreachable', message: error instanceof Error ? error.message : 'unknown' };
+  }
+}
+
+/**
+ * Les trois réglages de gestion d'un domaine, sans paiement.
+ *
+ * `action` décrit l'intention du client (« verrouiller », « activer la confidentialité », …) et
+ * non le nom d'un point d'API : la traduction en appel registraire reste dans la passerelle.
+ */
+export type DomainSettingAction =
+  | { kind: 'lock'; locked: boolean }
+  | { kind: 'privacy'; enabled: boolean }
+  | { kind: 'renewal'; mode: 'AutoRenew' | 'AutoExpire' };
+
+export async function applyDomainSetting(
+  domainName: string,
+  action: DomainSettingAction,
+): Promise<GatewayOutcome> {
+  const config = gateway();
+  if (!config) return { ok: false, status: 0, error: 'gateway_unconfigured' };
+
+  const route = action.kind === 'lock'
+    ? (action.locked ? '/v1/domains/lock' : '/v1/domains/unlock')
+    : action.kind === 'privacy'
+      ? '/v1/domains/privacy'
+      : '/v1/domains/renewal-mode';
+
+  const body = action.kind === 'lock'
+    ? { domainName }
+    : action.kind === 'privacy'
+      ? { domainName, privacyStatus: action.enabled }
+      : { domainName, renewalMode: action.mode };
+
+  try {
+    const response = await fetch(`${config.url}${route}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${config.token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      cache: 'no-store',
+      signal: AbortSignal.timeout(50_000),
+    });
+    const payload = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!response.ok) {
+      return {
+        ok: false,
+        status: response.status,
+        error: String(payload.error ?? 'dna_error'),
+        message: [payload.dnaError, payload.message].filter(Boolean).join(' ') || undefined,
+      };
+    }
+    return { ok: true, status: response.status };
+  } catch (error) {
+    return { ok: false, status: 0, error: 'gateway_unreachable', message: error instanceof Error ? error.message : 'unknown' };
   }
 }

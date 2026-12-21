@@ -224,6 +224,8 @@ export async function syncDomainPrices(force = false): Promise<SyncResult> {
         cost_renew_minor: cost.renewPrice != null ? Math.round(Number(cost.renewPrice) * 100) : null,
         trustee_included: cost.isTrusteeRequired === true,
         is_require_document: cost.isRequireDocument === true,
+        /* L'extension vend-elle la confidentialité WHOIS ? Lu dans la grille, jamais supposé. */
+        privacy_available: cost.isPrivacyAvailable === true,
         priced_at: pricedAt,
         priced_currency: currency,
         price_source: 'domainnameapi',

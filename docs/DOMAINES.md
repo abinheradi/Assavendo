@@ -165,3 +165,31 @@ le même e-mail. Les messages d'erreur sont traduits pour un client (« en atten
 
 Routes : `GET|POST /api/account/domains` · passerelle `PUT /v1/domains/name-servers`,
 `PUT /v1/domains/auth-code` → DNA `PUT /domains/dns/name-server`, `PUT /domains/auth`.
+
+## Réglages que le client pilote lui-même
+
+Chaque domaine actif expose quatre réglages dans **Mon compte → Mes domaines**. Ils ne coûtent
+rien, ne passent jamais par Stripe, et sont appliqués chez le registraire avant d'être affichés :
+
+| Réglage | Appel | Remarque |
+| --- | --- | --- |
+| Verrou de transfert | `POST /domains/lock` · `/unlock` | Un domaine vendu reste verrouillé par défaut. Un déverrouillage s'affiche immédiatement, c'est un risque assumé par le client. |
+| Confidentialité WHOIS | `POST /domains/privacy` | `privacyStatus` est **obligatoire** côté API. L'interrupteur n'apparaît que si l'extension le propose (`isPrivacyAvailable` de la grille, stocké en `attributes.privacy_available`). |
+| Mode de renouvellement | `POST /domains/renewal-mode` | `AutoRenew` (1) ou `AutoExpire` (2). ⚠️ `AutoRenew` débite **notre** solde sans appel de notre part : il n'engage le client que si sa facturation est ensuite assurée. |
+| Code de transfert | `PUT /domains/auth` | Régénéré à la demande. Il invalide immédiatement le précédent : ne jamais le faire sans que le client l'ait demandé. |
+
+L'état affiché vient de `GET /domains/info` (verrou, confidentialité, mode, jours restants), relu
+après chaque changement. `domain_registrations.management` n'est qu'un cache d'affichage pour que
+l'écran s'ouvre quand la passerelle Render dort ; il ne décide de rien.
+
+## Cycle de vie et renouvellement
+
+`lib/domains/lifecycle.ts` relit chaque jour l'état des domaines enregistrés, du plus proche de
+l'expiration au plus lointain (30 par passage, séquentiel et espacé — le registraire plafonne à
+5 requêtes par seconde). Le cron `30 3 * * *` (`/api/cron/domains`) enchaîne la grille des prix
+puis ce passage ; `?job=prices` et `?job=lifecycle` permettent de les jouer séparément.
+
+Le passage **ne renouvelle rien** : il met à jour `expires_at`, `dna_status` et le cache, et
+signale ce qui expire (≤ 7 jours, ≤ 45 jours, expiré, plus actif). Un renouvellement reste un
+débit chez le registraire et une facture pour le client ; il ne doit jamais partir d'une tâche de
+fond sans que le paiement soit acquis.
