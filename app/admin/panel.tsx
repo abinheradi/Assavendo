@@ -738,7 +738,23 @@ export default function AdminConsole() {
     try {
       const payload = settingsPayload(settings, keys);
       await api('/api/admin/settings', 'PUT', { settings: payload });
-      toast('success', 'Store settings saved.');
+      /* La marge vient de changer : les prix affichés resteraient ceux de l'ancienne marge
+         pendant dix minutes. On réaligne tout de suite, sinon l'exploitant croit que rien
+         n'a été enregistré. */
+      if (keys.includes('domain_margin_percent')) {
+        try {
+          await api('/api/admin/domains/prices?sync=1', 'GET');
+          toast('success', Number(settings.domain_margin_percent) > 0
+            ? (lang === 'fr' ? 'Réglages enregistrés, prix des extensions recalculés.' : 'Settings saved, extension prices recalculated.')
+            : (lang === 'fr' ? 'Réglages enregistrés : prix remis au tarif DNA, sans marge.' : 'Settings saved: prices reset to the DNA rate, no margin.'));
+        } catch {
+          toast('success', lang === 'fr'
+            ? 'Réglages enregistrés. Le recalcul des prix a échoué : relancez « Synchroniser la grille ».'
+            : 'Settings saved. Price recalculation failed: run “Sync the grid” again.');
+        }
+      } else {
+        toast('success', 'Store settings saved.');
+      }
       await load();
     } catch (e) {
       toast('error', e instanceof Error ? e.message : 'Could not save settings.');

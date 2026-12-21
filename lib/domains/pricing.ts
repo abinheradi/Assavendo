@@ -1,16 +1,21 @@
 /**
  * Passage du tarif revendeur au prix de vente.
  *
- * Le coût vient de DomainNameAPI, la Boutique le revend avec une marge en pourcentage, et le prix
- * est arrondi **au `,90` supérieur** : la marge demandée est donc tenue sur *toutes* les
- * extensions, sans exception. Il n'y a plus de « coût + 1 $ » — cette règle laissait un .shop à
- * 2,99 $ pour 1,99 $ de coût, soit 1 $ de marge pour 25 % annoncés.
+ * **Marge à zéro = prix du registraire, au centime près.** C'est le mode « voir les vrais prix
+ * DNA », utilisé pour un achat d'essai : aucun arrondi, aucun supplément, le client paie
+ * exactement ce que DomainNameAPI facture. Aucune règle ne doit s'y ajouter — ni un « + 1 $ »,
+ * ni un arrondi au ,90 qui ferait payer 0,90 $ de plus sur chaque extension.
+ *
+ * Avec une marge positive, le prix est arrondi **au `,90` supérieur** pour que la marge demandée
+ * soit tenue sur *toutes* les extensions, sans exception.
  *
  * Le prix ne descend jamais sous le coût : un arrondi ne doit pas conduire à vendre à perte.
  */
 export function salePriceMinor(costMajor: number, marginPercent: number): number {
   const cost = Math.max(0, Math.round(Number(costMajor) * 100));
   const margin = Number.isFinite(marginPercent) && marginPercent > 0 ? marginPercent : 0;
+  /* Prix brut : on revend au tarif revendeur, sans arrondi ni supplément. */
+  if (margin <= 0) return cost;
   const raw = cost * (1 + margin / 100);
   /* Le plus petit prix en ,90 qui atteint la marge demandée : 11,99 $ × 1,25 = 14,99 $ → 15,90 $. */
   const rounded = Math.ceil((raw + 10) / 100) * 100 - 10;

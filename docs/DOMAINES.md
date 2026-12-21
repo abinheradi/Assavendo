@@ -314,9 +314,15 @@ mode en cours).
 Le prix de vente suit le **tarif revendeur** de DomainNameAPI, auquel s'applique une marge en
 pourcentage (`domain_margin_percent`, réglable dans Admin › Réglages › Noms de domaine, 25 % par
 défaut). Le calcul est dans `lib/domains/pricing.ts` : `salePriceMinor` arrondit au `,90`
-au `,90` **supérieur** : le prix ne passe jamais sous `coût × (1 + marge)`, sur aucune extension.
+**supérieur** : le prix ne passe jamais sous `coût × (1 + marge)`, sur aucune extension.
 Il n'y a plus de « coût + 1 $ » — cette règle laissait un .shop à 2,99 $ pour 1,99 $ de coût, soit
 1 $ de marge pour 25 % annoncés ; il vaut 2,90 $, et 0,99 $ de coût donne 1,90 $.
+
+**Marge à 0 % = prix brut DNA.** C'est le mode d'un achat d'essai : `salePriceMinor` renvoie
+alors exactement le coût revendeur, au centime près — aucun arrondi au `,90`, aucun supplément.
+Un `.design` à 58,49 $ de coût se vend 58,49 $. Chaque vente perd en revanche les frais Stripe
+(2,9 % + 0,30 $) : l'écran admin l'annonce, la colonne « marge nette » passe en rouge. Remettez
+la marge à 25 % après le test ; l'enregistrement du réglage relance le recalcul des prix.
 
 **Pourquoi un pourcentage et pas « coût + 1 $ »** : les frais d'encaissement Stripe (2,9 % +
 0,30 $) sont proportionnels au prix. Avec une marge fixe de 1 $, la marge devenait négative

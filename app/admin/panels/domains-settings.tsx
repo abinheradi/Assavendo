@@ -202,6 +202,15 @@ export function DomainsSettingsPanel({ lang, settings, dirtyKeys, onChange }: {
 
       <div className="adm-card-section">
         <h3 style={{ fontSize: 13, margin: '0 0 8px' }}>{fr ? 'Grille des extensions' : 'Extension grid'}</h3>
+        {/* Marge à zéro : c'est le mode « tester un vrai achat au prix DNA ». Il perd les frais
+            d'encaissement à chaque vente — on le dit, sans le bloquer. */}
+        {Number(settings.domain_margin_percent) === 0 && (
+          <Alert kind="warn">
+            {fr
+              ? 'Marge à 0 % : les extensions sont vendues au prix brut DNA, au centime près. Chaque vente perd les frais Stripe (2,9 % + 0,30 $) et Stripe Tax s’il est activé. Mode à réserver aux tests d’achat réel ; remettez 25 % ensuite.'
+              : 'Margin at 0%: extensions sell at the raw DNA price, to the cent. Each sale loses the Stripe fees (2.9% + $0.30) and Stripe Tax if enabled. Keep this mode for real-purchase tests; set it back to 25% afterwards.'}
+          </Alert>
+        )}
         {gridError && <Alert kind="warn">{gridError}</Alert>}
         {grid && (
           <>
@@ -288,8 +297,8 @@ export function DomainsSettingsPanel({ lang, settings, dirtyKeys, onChange }: {
               onChange={(e) => onChange({ domain_default_period: e.target.value })} />],
           ['domain_margin_percent', fr ? 'Marge sur les extensions (%)' : 'Domain margin (%)',
             fr
-              ? 'Appliquée au tarif revendeur à chaque synchronisation. À 25 %, un .com à 11,99 $ de coût se vend 15,90 $ — arrondi au ,90 supérieur — et laisse 3,15 $ net après les frais Stripe (2,9 % + 0,30 $).'
-              : 'Applied to the reseller price on each sync. At 25%, a .com costing $11.99 sells for $15.90 — rounded up to the next .90 — and leaves $3.15 net after Stripe fees (2.9% + $0.30).',
+              ? 'Appliquée au tarif revendeur à chaque synchronisation. 0 = prix brut DNA, au centime près : le client paie exactement le tarif revendeur (à réserver aux tests d’achat). À 25 %, un .com à 11,99 $ de coût se vend 15,90 $ — arrondi au ,90 supérieur — et laisse 3,15 $ net après les frais Stripe (2,9 % + 0,30 $).'
+              : 'Applied to the reseller price on each sync. 0 = raw DNA price, to the cent: the customer pays exactly the reseller rate (best kept for purchase tests). At 25%, a .com costing $11.99 sells for $15.90 — rounded up to the next .90 — and leaves $3.15 net after Stripe fees (2.9% + $0.30).',
             <input key="margin" className="input" type="number" min={0} max={200} step={1} aria-label="domain margin percent" value={settings.domain_margin_percent}
               onChange={(e) => onChange({ domain_margin_percent: e.target.value })} />],
           ['domain_renewal_horizon_days', fr ? 'Fenêtre de renouvellement' : 'Renewal window',
