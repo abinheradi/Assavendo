@@ -48,6 +48,9 @@ const NUMERIC_KEYS: Record<string, { min: number; max: number; integer?: boolean
   reservation_ttl_minutes: { min: 5, max: 120, integer: true, label: 'Stock reservation duration' },
   domain_default_period: { min: 1, max: 10, integer: true, label: 'Default registration period' },
   domain_renewal_horizon_days: { min: 3, max: 60, integer: true, label: 'Renewal window' },
+  /* Marge sur le tarif revendeur des extensions : en dessous des frais d'encaissement
+     (2,9 % + 0,30 $), une extension se vend à perte. 25 % par défaut. */
+  domain_margin_percent: { min: 0, max: 200, label: 'Domain margin (%)' },
   /* TVA applicable aux renouvellements de domaine (les commandes passent par Stripe Tax).
      0 par défaut : tant que l'exploitant ne renseigne pas son taux, rien ne change. */
   store_vat_rate: { min: 0, max: 30, label: 'VAT rate on renewals (%)' },

@@ -277,6 +277,8 @@ export interface SettingsState {
   domain_lock_after_register: boolean;
   domain_privacy_after_register: boolean;
   domain_renewal_horizon_days: string;
+  /** Marge sur le tarif revendeur des extensions, en pourcentage. */
+  domain_margin_percent: string;
 }
 
 export const DEFAULT_SETTINGS: SettingsState = {
@@ -307,6 +309,7 @@ export const DEFAULT_SETTINGS: SettingsState = {
   domain_lock_after_register: true,
   domain_privacy_after_register: true,
   domain_renewal_horizon_days: '14',
+  domain_margin_percent: '25',
 };
 
 function asText(value: unknown, fallback = ''): string {
@@ -360,6 +363,7 @@ export function parseSettings(rows: SettingRow[] | undefined | null): SettingsSt
     domain_lock_after_register: asBool(read('domain_lock_after_register', true), true),
     domain_privacy_after_register: asBool(read('domain_privacy_after_register', true), true),
     domain_renewal_horizon_days: asText(read('domain_renewal_horizon_days', 14), '14'),
+    domain_margin_percent: asText(read('domain_margin_percent', 25), '25'),
   };
 }
 
@@ -398,6 +402,7 @@ export function canonicalSettings(state: SettingsState): Record<string, any> {
     domain_lock_after_register: state.domain_lock_after_register,
     domain_privacy_after_register: state.domain_privacy_after_register,
     domain_renewal_horizon_days: Math.trunc(num(state.domain_renewal_horizon_days)),
+    domain_margin_percent: num(state.domain_margin_percent),
   };
 }
 
@@ -408,6 +413,7 @@ export const EDITABLE_SETTING_KEYS: Array<keyof SettingsState> = [
   'domain_lock_after_register',
   'domain_privacy_after_register',
   'domain_renewal_horizon_days',
+  'domain_margin_percent',
   'default_locale',
   'enabled_locales',
   'fx_margin_percent',

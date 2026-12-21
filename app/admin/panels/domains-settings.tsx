@@ -37,7 +37,7 @@ export function DomainsSettingsPanel({ lang, settings, dirtyKeys, onChange }: {
   const [busy, setBusy] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [error, setError] = useState('');
-  const [grid, setGrid] = useState<{ currency: string; rows: Array<{ tld: string; available: boolean; costRegisterMinor: number | null; currentMinor: number | null; proposedMinor: number | null; needsDocuments: boolean; featured: boolean }>; renewals: Array<{ domain: string; status: string | null; expiresAt: string | null; days: number | null; renewalMode: string | null; customer: string | null }> } | null>(null);
+  const [grid, setGrid] = useState<{ currency: string; marginPercent?: number; rows: Array<{ tld: string; available: boolean; costRegisterMinor: number | null; currentMinor: number | null; proposedMinor: number | null; netMinor: number | null; needsDocuments: boolean; featured: boolean }>; renewals: Array<{ domain: string; status: string | null; expiresAt: string | null; days: number | null; renewalMode: string | null; customer: string | null }> } | null>(null);
   const [gridError, setGridError] = useState('');
   const [diag, setDiag] = useState<null | {
     gateway: { configured: boolean; urlPresent: boolean; tokenPresent: boolean };
@@ -67,7 +67,7 @@ export function DomainsSettingsPanel({ lang, settings, dirtyKeys, onChange }: {
     setGridError('');
     try {
       const res = await api('/api/admin/domains/prices', 'GET');
-      setGrid({ currency: res.currency, rows: res.rows ?? [], renewals: res.renewals ?? [] });
+      setGrid({ currency: res.currency, marginPercent: res.marginPercent, rows: res.rows ?? [], renewals: res.renewals ?? [] });
     } catch (e) {
       setGridError(e instanceof Error ? e.message : (fr ? 'Grille indisponible.' : 'Grid unavailable.'));
     }
@@ -204,6 +204,7 @@ export function DomainsSettingsPanel({ lang, settings, dirtyKeys, onChange }: {
                     <th style={{ textAlign: 'left' }}>{fr ? 'Extension' : 'Extension'}</th>
                     <th style={{ textAlign: 'right' }}>{fr ? 'Prix de vente' : 'Selling price'}</th>
                     <th style={{ textAlign: 'right' }}>{fr ? 'Coût' : 'Cost'}</th>
+                    <th style={{ textAlign: 'right' }}>{fr ? 'Marge nette' : 'Net margin'}</th>
                     <th style={{ textAlign: 'left' }}>{fr ? 'État' : 'Status'}</th>
                   </tr>
                 </thead>
@@ -213,6 +214,9 @@ export function DomainsSettingsPanel({ lang, settings, dirtyKeys, onChange }: {
                       <td>{row.tld}{row.featured ? ' ★' : ''}</td>
                       <td style={{ textAlign: 'right' }}>{row.currentMinor != null ? `${(row.currentMinor / 100).toFixed(2)} ${grid.currency}` : (row.proposedMinor != null ? `${(row.proposedMinor / 100).toFixed(2)} ${grid.currency}` : '—')}</td>
                       <td style={{ textAlign: 'right', color: 'var(--adm-ink-3)' }}>{row.costRegisterMinor != null ? `${(row.costRegisterMinor / 100).toFixed(2)}` : '—'}</td>
+                      <td style={{ textAlign: 'right', color: (row.netMinor ?? 0) <= 0 ? 'var(--adm-danger, #b3261e)' : 'var(--adm-ok, #1f6b45)', fontVariantNumeric: 'tabular-nums' }}>
+                        {row.netMinor == null ? '—' : `${(row.netMinor / 100).toFixed(2)}`}
+                      </td>
                       <td style={{ color: 'var(--adm-ink-3)' }}>
                         {!row.available
                           ? (fr ? 'à revérifier' : 'to recheck')
@@ -227,8 +231,8 @@ export function DomainsSettingsPanel({ lang, settings, dirtyKeys, onChange }: {
             </div>
             <p style={{ margin: '8px 0 0', fontSize: 12, color: 'var(--adm-ink-3)' }}>
               {fr
-                ? `${grid.rows.length} extension(s) dans la grille. Le prix de vente se modifie dans Produits › « nom de domaine » ; la synchronisation ci-dessus aligne les coûts.`
-                : `${grid.rows.length} extension(s) in the grid. Selling prices are edited under Products › “domain name”; the sync above aligns costs.`}
+                ? `${grid.rows.length} extension(s) dans la grille, marge ${grid.marginPercent ?? 25} % sur le tarif revendeur. « Marge nette » = prix de vente − coût − frais Stripe (2,9 % + 0,30 $). Une valeur en rouge signale une vente à perte.`
+                : `${grid.rows.length} extension(s) in the grid, ${grid.marginPercent ?? 25}% margin on the reseller price. “Net margin” = selling price − cost − Stripe fees (2.9% + $0.30). A red value flags a loss-making sale.`}
             </p>
           </>
         )}
@@ -274,6 +278,12 @@ export function DomainsSettingsPanel({ lang, settings, dirtyKeys, onChange }: {
             fr ? 'Nombre d’années facturées à l’enregistrement (1 à 10).' : 'Years billed at registration (1 to 10).',
             <input key="period" className="input" type="number" min={1} max={10} aria-label="default period" value={settings.domain_default_period}
               onChange={(e) => onChange({ domain_default_period: e.target.value })} />],
+          ['domain_margin_percent', fr ? 'Marge sur les extensions (%)' : 'Domain margin (%)',
+            fr
+              ? 'Appliquée au tarif revendeur à chaque synchronisation. À 25 %, un .com à 11,99 $ de coût se vend 14,90 $ et laisse 2,18 $ net après les frais Stripe (2,9 % + 0,30 $).'
+              : 'Applied to the reseller price on each sync. At 25%, a .com costing $11.99 sells for $14.90 and leaves $2.18 net after Stripe fees (2.9% + $0.30).',
+            <input key="margin" className="input" type="number" min={0} max={200} step={1} aria-label="domain margin percent" value={settings.domain_margin_percent}
+              onChange={(e) => onChange({ domain_margin_percent: e.target.value })} />],
           ['domain_renewal_horizon_days', fr ? 'Fenêtre de renouvellement' : 'Renewal window',
             fr ? 'Nombre de jours avant échéance où le rappel part et où le débit peut être tenté (3 à 60).' : 'Days before expiry when reminders go out and charges may be attempted (3 to 60).',
             <input key="horizon" className="input" type="number" min={3} max={60} aria-label="renewal window" value={settings.domain_renewal_horizon_days}
