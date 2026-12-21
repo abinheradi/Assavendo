@@ -63,6 +63,41 @@ export async function PATCH(req: NextRequest) {
       if (!rows.length && !current.payment_status.startsWith('paid')) {
         return NextResponse.json({ error: 'An unpaid order cannot be marked as shipped or delivered.' }, { status: 409 });
       }
+
+      /* Un domaine vendu n'est livré que s'il est réellement enregistré. Sans cette vérification,
+         une commande dont l'inscription a été refusée par le registraire pouvait être marquée
+         « livrée », le client lisait « livrée » pour un domaine qui n'existait pas. */
+      const { data: domainItems } = await supabase
+        .from('order_items')
+        .select('customer_input, title_snapshot')
+        .eq('order_id', id);
+      const domainLines = (domainItems ?? [])
+        .map((item) => String(item.customer_input ?? '').trim().toLowerCase())
+        .filter((value) => value.includes('.'));
+      if (domainLines.length) {
+        const { data: registrations } = await supabase
+          .from('domain_registrations')
+          .select('domain_name, state')
+          .eq('order_id', id);
+        const registered = new Set(
+          (registrations ?? [])
+            .filter((row) => row.state === 'registered')
+            .map((row) => String(row.domain_name).toLowerCase()),
+        );
+        const missing = domainLines.filter((line) => !registered.has(line));
+        if (missing.length) {
+          return NextResponse.json(
+            {
+              error:
+                `Impossible : ${missing.join(', ')} n’est pas enregistré chez le registraire. `
+                + 'Enregistrez ou vérifiez le domaine (onglet Domaine) avant de valider la livraison.',
+              domainBlocked: true,
+              domains: missing,
+            },
+            { status: 409 },
+          );
+        }
+      }
     }
     if (typeof b.notes === 'string') changes.notes = b.notes.slice(0, 4000);
     if (!Object.keys(changes).length) return NextResponse.json({ error: 'Nothing to update.' }, { status: 400 });

@@ -10,7 +10,13 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const base = (process.env.APP_URL || 'https://www.assavendo.store').replace(/\/$/, '');
   const now = new Date();
 
-  const staticPaths = ['', '/shop', '/services', '/contact', '/track', '/legal/terms', '/legal/privacy', '/legal/shipping', '/legal/returns'];
+  /* `/domaines` et `/aide` sont des pages d'entrée réelles (recherche de nom, guides) : elles
+     manquaient au sitemap, donc Google ne les découvrait que par liens internes. */
+  const staticPaths = [
+    '', '/shop', '/services', '/domaines', '/aide', '/contact', '/track',
+    '/legal/terms', '/legal/privacy', '/legal/shipping', '/legal/returns',
+  ];
+  const priorities: Record<string, number> = { '': 1, '/shop': 0.9, '/domaines': 0.9, '/services': 0.8 };
 
   const entries: MetadataRoute.Sitemap = [];
   for (const locale of LOCALES) {
@@ -18,8 +24,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       entries.push({
         url: `${base}/${locale}${path}`,
         lastModified: now,
-        changeFrequency: path === '' || path === '/shop' ? 'daily' : 'monthly',
-        priority: path === '' ? 1 : path === '/shop' ? 0.9 : 0.6,
+        changeFrequency: path === '' || path === '/shop' || path === '/domaines' ? 'daily' : 'monthly',
+        priority: priorities[path] ?? 0.6,
         alternates: {
           languages: Object.fromEntries(LOCALES.map((l) => [l, `${base}/${l}${path}`])),
         },

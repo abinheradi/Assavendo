@@ -290,6 +290,13 @@ export function StoreProvider({
     void refreshCart();
   }, [initialCountry, loadConfig, refreshCart]);
 
+  /* La coquille du document est servie une seule fois, en français, pour rester cachable —
+     mais un lecteur d'écran et un traducteur lisent l'attribut `lang` du DOM. On le remet donc
+     dans la langue réellement affichée dès que le client est monté. */
+  useEffect(() => {
+    document.documentElement.lang = locale;
+  }, [locale]);
+
   // Keep cart in sync with account sign-in/out (server merges guest cart on login).
   useEffect(() => {
     const onVisible = () => {

@@ -65,6 +65,8 @@ export interface ProductRow {
   inventory_count: number | null;
   supplier_id: string | null;
   weight_grams: number | null;
+  /** Force une livraison même sur un type numérique (lot d'articles physiques). */
+  requires_shipping: boolean;
   cost_price_minor: number | string | null;
   image_url: string | null;
   gallery: string[];

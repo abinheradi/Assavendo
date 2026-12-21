@@ -14,7 +14,7 @@ function problemPage(locale: string, title: string, detail: string, status: numb
   const fr = locale !== 'en';
   const html = `<!doctype html><html lang="${fr ? 'fr' : 'en'}"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
-<title>${title} — Assavendo</title></head>
+<title>${title}, Assavendo</title></head>
 <body style="margin:0;background:#faf7f1;color:#1d1b18;font-family:system-ui,-apple-system,'Segoe UI',sans-serif">
 <main style="max-width:560px;margin:0 auto;padding:64px 24px">
 <p style="margin:0 0 12px;font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:#8a857c">Assavendo</p>

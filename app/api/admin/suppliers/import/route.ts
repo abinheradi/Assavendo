@@ -117,7 +117,7 @@ export async function POST(req: NextRequest) {
 
   /* Refreshed on every import: the supplier is authoritative on its own content, price, media and
      measurements. Lifecycle (status, visibility, type, category, supplier link) is only set when
-     the draft is created — a re-import must not send a published product back to draft, nor undo
+     the draft is created, a re-import must not send a published product back to draft, nor undo
      an admin's decision to sell it as something else. */
   const content: Record<string, unknown> = {
     slug: existing?.slug ?? baseSlug,

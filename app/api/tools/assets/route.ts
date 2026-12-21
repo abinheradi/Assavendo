@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { parse } from 'node-html-parser';
 import { normalizeUrl, safeFetch, ToolError } from '../../../../lib/services/http';
 import type { AssetsReport, CheckItem } from '../../../../lib/services/types';
+import { limitRequest } from '../../../../lib/rate-limit';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 30;
@@ -37,6 +38,12 @@ async function measure(asset: { url: string; type: AssetKind }): Promise<{ url: 
 }
 
 export async function GET(request: NextRequest) {
+  /* Outil gratuit côté visiteur, mais chaque appel sort sur Internet depuis nos serveurs :
+     on plafonne par adresse pour qu'il ne devienne pas un relais. */
+  const limited = await limitRequest(request, 'asset-audit', { max: 15, windowMs: 10 * 60 * 1000 },
+    { fr: 'Trop d’analyses demandées. Réessayez dans quelques minutes.', en: 'Too many checks requested. Try again in a few minutes.' });
+  if (limited) return limited;
+
   const locale = request.nextUrl.searchParams.get('locale') === 'en' ? 'en' : 'fr';
   const fr = locale === 'fr';
   const normalized = normalizeUrl(request.nextUrl.searchParams.get('url') ?? '');
@@ -123,7 +130,7 @@ export async function GET(request: NextRequest) {
         id: 'scripts',
         label: fr ? 'Poids des scripts' : 'Script weight',
         status: byType.script < 300_000 ? 'pass' : byType.script < 1_000_000 ? 'warn' : 'fail',
-        detail: `${kb(byType.script)} — ${items.filter((i) => i.type === 'script').length} ${fr ? 'fichier(s)' : 'file(s)'}`,
+        detail: `${kb(byType.script)}, ${items.filter((i) => i.type === 'script').length} ${fr ? 'fichier(s)' : 'file(s)'}`,
       },
       {
         id: 'images',

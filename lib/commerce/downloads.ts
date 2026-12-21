@@ -143,7 +143,25 @@ export async function ensureDownloadGrants(orderId: string): Promise<{
   const { error } = await sb
     .from('download_grants')
     .upsert(rows, { onConflict: 'order_item_id,file_id', ignoreDuplicates: true });
-  if (error) console.error('Download grant creation failed', error.message);
+  if (error) {
+    /* Une commande numérique payée sans lien est une livraison manquée : elle doit apparaître
+       dans la console admin, pas seulement dans les journaux du serveur. */
+    console.error('Download grant creation failed', error.message);
+    const { alertAdmin } = await import('../notify/alerts');
+    await alertAdmin({
+      subject: 'Téléchargements non créés',
+      summary: 'Les liens de téléchargement d’une commande payée n’ont pas pu être créés.',
+      fields: [
+        ['Commande', orderId],
+        ['Lignes', String(rows.length)],
+        ['Erreur base', error.message],
+      ],
+      action: 'Vérifier les fichiers du produit puis renvoyer les liens depuis Admin › Commandes.',
+      kind: 'downloads',
+      severity: 'error',
+      orderId,
+    }).catch(() => undefined);
+  }
 
   const after = await existing();
   return { grants: after, created: Math.max(0, after.length - before.length), digitalLines: lines.length, pending: false };

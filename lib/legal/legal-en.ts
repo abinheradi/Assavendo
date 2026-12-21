@@ -218,7 +218,7 @@ If payment is refused, the customer may be invited to choose another payment met
 
 Where a payment period has been agreed for a B2B order, any overdue and unpaid sum may give rise to the interest and recovery costs provided by the contract and, where applicable, by legislation such as the Late Payment of Commercial Debts (Interest) Act 1998 to the extent it applies. Assavendo may suspend new deliveries or services not yet performed after reasonable notice, subject to legal and contractual obligations.
 
-## 8. RETAIL AND WHOLESALE SALES — CART RULES
+## 8. RETAIL AND WHOLESALE SALES, CART RULES
 
 ### 8.1. Two modes of sale
 
@@ -1445,7 +1445,7 @@ Assavendo may request the information reasonably necessary to identify the order
 
 Before any physical return, the customer must obtain the return instructions and the address corresponding to their case, to avoid sending the item to an unauthorised supplier or warehouse. This operational instruction neither suspends nor extends the statutory period for notifying cancellation. The customer must notify their decision in time even if the return instructions have not yet been sent.
 
-## 3. RIGHT OF CANCELLATION — PHYSICAL PRODUCTS
+## 3. RIGHT OF CANCELLATION, PHYSICAL PRODUCTS
 
 ### 3.1. Consumers in the United Kingdom and in EU countries where the right of cancellation applies
 
@@ -1488,7 +1488,7 @@ These exceptions must be interpreted strictly. They cannot be invoked to refuse 
 
 Rights relating to a faulty or non-conforming product are distinct from the right of cancellation for a simple change of mind. They are not removed by the expiry of the 14-day period, by opening the packaging or by downloading another product.
 
-### 4.1. United Kingdom — rights under the Consumer Rights Act 2015
+### 4.1. United Kingdom, rights under the Consumer Rights Act 2015
 
 Where the Consumer Rights Act 2015 applies, products must be of satisfactory quality, fit for any particular purpose made known to the seller and accepted by the seller, and match their description, model or relevant sample.
 
@@ -1498,7 +1498,7 @@ After the expiry of the short-term right to reject, the consumer may in principl
 
 The 30-day period is therefore a short-term right to reject; it does not mean that any claim made after 30 days is automatically excluded, nor that the consumer must limit themselves to a repair or replacement during those 30 days. Remedies after that period remain available under the law.
 
-### 4.2. European Union — legal guarantee of conformity
+### 4.2. European Union, legal guarantee of conformity
 
 For consumers covered by European Union law, the national rules transposing Directive (EU) 2019/771 provide in principle for a legal guarantee of conformity of at least two years from delivery of the goods. Certain Member States may grant longer protection or additional rules.
 
@@ -1670,7 +1670,7 @@ These processing operations are described in Assavendo's Privacy Policy: [Privac
 
 To send a request for cancellation, return, repair, replacement or refund:
 
-- **Assavendo – Returns service** — [[LEGAL_NAME]]
+- **Assavendo – Returns service**, [[LEGAL_NAME]]
 - **Email (returns and customer service):** [[EMAIL]]
 - **Notification address:** [[ADDRESS]]
 - **Website:** [[SITE]]

@@ -1,5 +1,5 @@
 import { unstable_cache } from 'next/cache';
-import { createPublicClient, isSupabaseConfigured } from '../supabase/admin';
+import { createAdminClient, createPublicClient, isSupabaseConfigured } from '../supabase/admin';
 import { createClient as createCookieClient } from '../supabase/server';
 import { getFxRate } from '../rates';
 import { pickZoneForCountry } from './regions';
@@ -61,7 +61,7 @@ export interface CatalogProduct extends ProductRow {
 }
 
 const PUBLISHED_SELECT =
-  'id,slug,sku,title_en,title_fr,description_en,description_fr,short_description_en,short_description_fr,product_type,kind,status,active,visible,b2b_only,category_id,base_price_minor,compare_at_price_minor,base_currency,unit_label,allow_fractional,min_order_quantity,order_multiple,max_order_quantity,pack_size,tier_mode,track_inventory,backorder_allowed,inventory_count,supplier_id,weight_grams,length_mm,width_mm,height_mm,origin_country,warranty_months,processing_days,hs_code,cost_price_minor,image_url,gallery,video_urls,tags,tax_class,publish_at,unpublish_at,specs,metadata,customer_input_kind,customer_input_label_fr,customer_input_label_en,customer_input_help_fr,customer_input_help_en,created_at,updated_at,categories(slug,name_en,name_fr)';
+  'id,slug,sku,title_en,title_fr,description_en,description_fr,short_description_en,short_description_fr,product_type,kind,status,active,visible,b2b_only,category_id,base_price_minor,compare_at_price_minor,base_currency,unit_label,allow_fractional,min_order_quantity,order_multiple,max_order_quantity,pack_size,tier_mode,track_inventory,backorder_allowed,inventory_count,supplier_id,weight_grams,requires_shipping,length_mm,width_mm,height_mm,origin_country,warranty_months,processing_days,hs_code,cost_price_minor,image_url,gallery,video_urls,tags,tax_class,publish_at,unpublish_at,specs,metadata,customer_input_kind,customer_input_label_fr,customer_input_label_en,customer_input_help_fr,customer_input_help_en,created_at,updated_at,categories(slug,name_en,name_fr)';
 
 /** Loads published products with active variants, quantity tiers and live availability. */
 async function loadPublishedCatalog(): Promise<CatalogProduct[]> {
@@ -440,7 +440,7 @@ export async function priceCart(input: PricedCartInput): Promise<CartPricing> {
     }
     /* Un domaine est facturé au prix de SON extension, lu chez DNA. Sans ce prix (grille pas
        encore synchronisée, extension retirée), on bloque la ligne au lieu de retomber sur le
-       prix d'appel du produit — qui n'est qu'un affichage. */
+       prix d'appel du produit, qui n'est qu'un affichage. */
     if (product.slug === 'nom-de-domaine' && (variant?.price_override_minor === null || variant?.price_override_minor === undefined)) {
       issues.push({ code: 'price_unavailable', severity: 'error', lineKey });
       continue;
@@ -485,7 +485,8 @@ export async function priceCart(input: PricedCartInput): Promise<CartPricing> {
       tierMode: product.tier_mode,
       currency: product.base_currency.toUpperCase(),
       availableQuantity: product.availableQuantity,
-      physical: isPhysicalType(product.product_type),
+      /* Le type donne la règle générale ; le drapeau couvre le lot qui contient du physique. */
+      physical: product.requires_shipping === true || isPhysicalType(product.product_type),
       weightGrams: product.weight_grams ?? null,
       supplierId: product.supplier_id,
       serviceRequiresBrief: isServiceType(product.product_type),
@@ -814,7 +815,9 @@ export async function cartMutation(
 
 export async function loadCoupon(code: string | null): Promise<CouponLike | null> {
   if (!code || !isSupabaseConfigured()) return null;
-  const sb = createPublicClient();
+  /* Lecture serveur uniquement : la fonction n'est plus exécutable avec la clé anonyme, sans quoi
+     n'importe qui pouvait interroger la base de codes en direct. */
+  const sb = createAdminClient();
   const { data, error } = await sb.rpc('av_get_coupon', { p_code: code });
   if (error || !data) return null;
   return data as CouponLike;
@@ -838,10 +841,14 @@ export async function getCartWithPricing(
   let couponContext: { customerRedemptions?: number; hasPriorPaidOrder?: boolean } | undefined;
   if (coupon && isSupabaseConfigured()) {
     try {
-      const sb = await cartClient();
-      const { data: userData } = await sb.auth.getUser();
+      const session = await cartClient();
+      const { data: userData } = await session.auth.getUser();
       const email = userData?.user?.email ?? null;
       if (email) {
+        /* L'e-mail vient de la session ; la lecture, elle, passe par le rôle serveur : ces deux
+           fonctions prennent un e-mail en paramètre et ne doivent pas être joignables en direct,
+           sinon elles servent à savoir qui a déjà commandé. */
+        const sb = createAdminClient();
         const [{ data: count }, { data: prior }] = await Promise.all([
           sb.rpc('av_coupon_customer_redemptions', { p_coupon_id: coupon.id, p_email: email }),
           sb.rpc('av_has_prior_paid_order', { p_email: email }),

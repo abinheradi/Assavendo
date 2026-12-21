@@ -67,6 +67,7 @@ function applyAdvanced(target: Record<string, unknown>, source: Record<string, u
     if (v === undefined) return 'Maximum order quantity must be a positive whole number.';
     target.max_order_quantity = v;
   }
+  if (has(source, 'requires_shipping')) target.requires_shipping = source.requires_shipping === true;
   if (has(source, 'weight_grams')) {
     const v = intOrNull(source.weight_grams, 0);
     if (v === undefined) return 'Weight must be a positive whole number of grams.';

@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { passwordStrength } from '../../../../lib/services/password';
 import type { PasswordReport } from '../../../../lib/services/types';
+import { limitRequest } from '../../../../lib/rate-limit';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 20;
@@ -11,6 +12,11 @@ export const maxDuration = 20;
  * only the first 5 characters of the SHA-1 hash ever leave the server.
  */
 export async function POST(request: NextRequest) {
+  /* Le test passe par l'API publique de Have I Been Pwned : on évite d'en faire un proxy. */
+  const limited = await limitRequest(request, 'password-check', { max: 40, windowMs: 10 * 60 * 1000 },
+    { fr: 'Trop de tests. Réessayez dans quelques minutes.', en: 'Too many checks. Try again in a few minutes.' });
+  if (limited) return limited;
+
   let body: Record<string, unknown> = {};
   try {
     body = (await request.json()) as Record<string, unknown>;

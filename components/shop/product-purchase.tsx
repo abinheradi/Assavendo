@@ -96,7 +96,7 @@ export function ProductPurchase({ product, locale }: { product: CatalogCard; loc
   const variant = variants.find((v) => v.id === variantId) ?? null;
   /* Le prix dépend de l'extension : un domaine doit être vendu avec la variante de SON
      extension, sinon un `.store` saisi pendant qu'un `.com` est sélectionné part au prix du
-     `.com` — et le registre refuse ou facture autre chose. */
+     `.com`, et le registre refuse ou facture autre chose. */
   const isDomainProduct = product.customerInputKind === 'domain';
   /* « assavendo.co.uk » → « .co.uk » : une extension peut avoir plusieurs étiquettes. */
   const tldOf = (value: string) => {

@@ -11,7 +11,14 @@ export default function robots(): MetadataRoute.Robots {
       {
         userAgent: '*',
         allow: '/',
-        disallow: ['/admin', '/api/', '/fr/cart', '/en/cart', '/fr/checkout', '/en/checkout', '/fr/account', '/en/account'],
+        /* Chaque page personnelle est aussi marquée `X-Robots-Tag: noindex` par next.config.ts :
+           la ceinture et les bretelles, parce qu'un lien de commande partagé ne doit pas se
+           retrouver dans un moteur de recherche. */
+        disallow: [
+          '/admin', '/api/',
+          '/fr/cart', '/en/cart', '/fr/checkout', '/en/checkout',
+          '/fr/account', '/en/account', '/fr/order', '/en/order',
+        ],
       },
     ],
     sitemap: `${base}/sitemap.xml`,

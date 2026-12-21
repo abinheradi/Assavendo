@@ -133,7 +133,7 @@ export function DomainsSettingsPanel({ lang, settings, dirtyKeys, onChange }: {
                 ? ` Écartées : ${noPrice} sans prix, ${noYear} sans inscription d’un an, ${unsupported} non prises en charge.`
                 : ` Excluded: ${noPrice} no price, ${noYear} no one-year term, ${unsupported} unsupported.`;
             })()}
-            {syncInfo.detail ? ` — ${syncInfo.detail}` : ''}
+            {syncInfo.detail ? `, ${syncInfo.detail}` : ''}
           </Alert>
         </div>
       )}
@@ -182,7 +182,7 @@ export function DomainsSettingsPanel({ lang, settings, dirtyKeys, onChange }: {
 
       {grid && grid.renewals.length > 0 && (
         <div className="adm-card-section">
-          <h3 style={{ fontSize: 13, margin: '0 0 8px' }}>{fr ? 'Domaines vendus — échéances' : 'Sold domains — expiry'}</h3>
+          <h3 style={{ fontSize: 13, margin: '0 0 8px' }}>{fr ? 'Domaines vendus, échéances' : 'Sold domains, expiry'}</h3>
           <div className="adm-table-scroll" style={{ maxHeight: 220, overflowY: 'auto' }}>
             <table className="adm-table" style={{ width: '100%', fontSize: 12.5, minWidth: 420 }}>
               <thead>
@@ -267,7 +267,7 @@ export function DomainsSettingsPanel({ lang, settings, dirtyKeys, onChange }: {
             status.key.error
               ? status.key.error
               : status.key.mode === 'live'
-                ? (fr ? 'live — les vrais paiements sont encaissés' : 'live — real payments are collected')
+                ? (fr ? 'live : les vrais paiements sont encaissés' : 'live : real payments are collected')
                 : status.key.mode === 'test'
                   ? (fr ? 'clé de TEST : aucun mandat réel n’est enregistré' : 'TEST key: no real mandate stored')
                   : (fr ? 'absente' : 'missing'),
@@ -301,7 +301,7 @@ export function DomainsSettingsPanel({ lang, settings, dirtyKeys, onChange }: {
             status.portal.configured,
             fr ? 'Portail client' : 'Customer portal',
             status.portal.configured
-              ? (fr ? 'ouvrable — le client gère sa carte' : 'available — the customer manages their card')
+              ? (fr ? 'ouvrable, le client gère sa carte' : 'available, the customer manages their card')
               : status.portal.error === 'no_customer_yet'
                 ? (fr ? 'pas encore de client enregistré' : 'no customer yet')
                 : (fr ? `non ouvrable : ${status.portal.error ?? 'configuration incomplète'}` : `unavailable: ${status.portal.error ?? 'incomplete setup'}`),
@@ -310,7 +310,7 @@ export function DomainsSettingsPanel({ lang, settings, dirtyKeys, onChange }: {
             status.renewal.autopilot,
             fr ? 'Débits automatiques' : 'Automatic charges',
             status.renewal.autopilot
-              ? (fr ? 'RENEWALS_AUTOPILOT=1 — les renouvellements sont débités' : 'RENEWALS_AUTOPILOT=1 — renewals are charged')
+              ? (fr ? 'RENEWALS_AUTOPILOT=1, les renouvellements sont débités' : 'RENEWALS_AUTOPILOT=1, renewals are charged')
               : (fr ? 'RENEWALS_AUTOPILOT absent : constat seulement, aucun débit' : 'RENEWALS_AUTOPILOT missing: observation only'),
           )}
           <div style={{ color: 'var(--adm-ink-3)', marginTop: 4 }}>

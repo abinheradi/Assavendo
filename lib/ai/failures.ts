@@ -228,27 +228,27 @@ export function planFailureState(failure: AiFailure, now = Date.now()): {
   const iso = (ms: number) => new Date(now + ms).toISOString();
   switch (failure.kind) {
     case 'auth':
-      return { status: 'exhausted', cooldown_until: null, status_detail: 'API key rejected or not permitted — replace the key.' };
+      return { status: 'exhausted', cooldown_until: null, status_detail: 'API key rejected or not permitted, replace the key.' };
     case 'credits':
       return {
         status: 'exhausted',
         cooldown_until: failure.retryAfterSec ? iso(failure.retryAfterSec * 1000) : null,
         status_detail: failure.retryAfterSec
-          ? 'Quota reached — automatic retry after the reset window.'
-          : 'Out of credits or quota exhausted — top up or replace the key, then retry.',
+          ? 'Quota reached, automatic retry after the reset window.'
+          : 'Out of credits or quota exhausted, top up or replace the key, then retry.',
       };
     case 'rate_limit':
       return {
         status: 'cooldown',
         cooldown_until: iso((failure.retryAfterSec ?? 120) * 1000),
-        status_detail: 'Rate-limited — cooling down, will be picked again automatically.',
+        status_detail: 'Rate-limited, cooling down, will be picked again automatically.',
       };
     case 'model':
-      return { status: 'cooldown', cooldown_until: iso(10 * 60 * 1000), status_detail: 'Model unavailable on this account — check the model name.' };
+      return { status: 'cooldown', cooldown_until: iso(10 * 60 * 1000), status_detail: 'Model unavailable on this account, check the model name.' };
     case 'config':
       return { status: 'error', cooldown_until: null, status_detail: 'Configuration incomplete.' };
     case 'transient':
-      return { status: 'cooldown', cooldown_until: iso(90 * 1000), status_detail: 'Temporary provider error — cooling down.' };
+      return { status: 'cooldown', cooldown_until: iso(90 * 1000), status_detail: 'Temporary provider error, cooling down.' };
     case 'request':
     case 'parse':
     default:

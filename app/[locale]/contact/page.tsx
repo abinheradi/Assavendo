@@ -13,7 +13,7 @@ export async function generateMetadata({ params }: { params: Promise<{ locale: s
   return pageMetadata({
     locale,
     path: `/${locale}/contact`,
-    title: locale === 'fr' ? 'Contact — réponse sous 1 jour ouvré' : 'Contact — reply within 1 business day',
+    title: locale === 'fr' ? 'Contact : réponse sous 1 jour ouvré' : 'Contact : reply within 1 business day',
     description: locale === 'fr'
       ? 'Un problème sur votre site, vos e-mails ou votre boutique ? Écrivez-nous : diagnostic gratuit, réponse sous 1 jour ouvré, périmètre et délai annoncés à l’avance.'
       : 'An issue with your site, your email or your shop? Write to us: free diagnosis, reply within 1 business day, scope and lead time announced upfront.',

@@ -120,7 +120,7 @@ export async function sendOrderPaidEmail(input: OrderEmailInput): Promise<EmailR
                 ? `${fr ? 'valable jusqu’au' : 'valid until'} ${new Date(link.expiresAt).toLocaleDateString(fr ? 'fr-FR' : 'en-GB')}`
                 : (fr ? 'sans date d’expiration' : 'no expiry'),
             ].join(fr ? ' · ' : ' · ');
-            return `<p style="margin:0 0 10px"><a href="${escapeHtml(link.url)}" style="display:inline-block;background:#1d1b18;color:#fff;text-decoration:none;padding:9px 14px;border-radius:6px;font-size:14px">${fr ? 'Télécharger' : 'Download'} — ${escapeHtml(link.title)}</a><br><span style="font-size:12px;color:#6b665e">${escapeHtml(limits)}</span></p>`;
+            return `<p style="margin:0 0 10px"><a href="${escapeHtml(link.url)}" style="display:inline-block;background:#1d1b18;color:#fff;text-decoration:none;padding:9px 14px;border-radius:6px;font-size:14px">${fr ? 'Télécharger' : 'Download'}, ${escapeHtml(link.title)}</a><br><span style="font-size:12px;color:#6b665e">${escapeHtml(limits)}</span></p>`;
           })
           .join('')}
         <p style="margin:6px 0 0;font-size:12px;color:#6b665e">${fr
@@ -151,8 +151,8 @@ export async function sendOrderPaidEmail(input: OrderEmailInput): Promise<EmailR
       ? 'Une question sur cette commande ? Répondez simplement à cet e-mail : la réponse arrive dans notre boîte support et nous répondons sous un jour ouvré.'
       : 'A question about this order? Just reply to this e-mail: it reaches our support inbox and we answer within one business day.'}</p>
     <p style="margin:18px 0 0;font-size:12px;color:#8a857c;border-top:1px solid #eee;padding-top:12px">${fr
-      ? 'Assavendo — boutique en ligne éditée au Royaume-Uni. Ce message concerne votre commande ; il n’est pas une newsletter.'
-      : 'Assavendo — online store registered in the United Kingdom. This message concerns your order; it is not a newsletter.'}</p>
+      ? 'Assavendo, boutique en ligne éditée au Royaume-Uni. Ce message concerne votre commande ; il n’est pas une newsletter.'
+      : 'Assavendo, online store registered in the United Kingdom. This message concerns your order; it is not a newsletter.'}</p>
   </div>
 </body></html>`;
 
@@ -221,8 +221,8 @@ export async function sendDownloadEmail(input: DownloadEmailInput): Promise<Emai
   if (!emailConfigured()) return { sent: false, reason: 'not_configured' };
   const fr = input.locale === 'fr';
   const subject = fr
-    ? `Vos fichiers — commande ${input.orderNumber}`
-    : `Your files — order ${input.orderNumber}`;
+    ? `Vos fichiers, commande ${input.orderNumber}`
+    : `Your files, order ${input.orderNumber}`;
 
   const buttons = input.downloads
     .map((link) => {
@@ -237,7 +237,7 @@ export async function sendDownloadEmail(input: DownloadEmailInput): Promise<Emai
           : (fr ? 'sans date d’expiration' : 'no expiry'),
       ].join(' · ');
       return `<div style="margin:0 0 14px">
-        <a href="${escapeHtml(link.url)}" style="display:inline-block;background:#1d1b18;color:#fff;text-decoration:none;padding:11px 16px;border-radius:6px;font-size:14px;font-weight:600">${fr ? 'Télécharger' : 'Download'} — ${escapeHtml(link.title)}</a>
+        <a href="${escapeHtml(link.url)}" style="display:inline-block;background:#1d1b18;color:#fff;text-decoration:none;padding:11px 16px;border-radius:6px;font-size:14px;font-weight:600">${fr ? 'Télécharger' : 'Download'}, ${escapeHtml(link.title)}</a>
         <div style="margin-top:5px;font-size:12px;color:#6b665e">${escapeHtml(limits)}</div>
       </div>`;
     })
@@ -250,15 +250,15 @@ export async function sendDownloadEmail(input: DownloadEmailInput): Promise<Emai
     <p style="margin:0 0 20px;color:#555">${fr ? 'Commande' : 'Order'} <strong>${escapeHtml(input.orderNumber)}</strong></p>
     <div style="padding:16px;border:1px solid #e7e2d8;border-radius:8px;background:#fbf9f5">${buttons}</div>
     <p style="margin:18px 0 8px;font-size:13px;color:#555">${fr
-      ? 'Ces liens vous sont personnels : ne les transférez pas. Si un téléchargement échoue, réessayez dans une minute — l’essai raté ne consomme pas un droit.'
-      : 'These links are personal to you: do not forward them. If a download fails, try again in a minute — a failed attempt does not use up a download.'}</p>
+      ? 'Ces liens vous sont personnels : ne les transférez pas. Si un téléchargement échoue, réessayez dans une minute, l’essai raté ne consomme pas un droit.'
+      : 'These links are personal to you: do not forward them. If a download fails, try again in a minute, a failed attempt does not use up a download.'}</p>
     <p style="margin:0 0 22px"><a href="${escapeHtml(input.orderUrl)}" style="display:inline-block;border:1px solid #d8d1c4;color:#1d1b18;text-decoration:none;padding:10px 16px;border-radius:6px;font-size:14px">${fr ? 'Voir ma commande' : 'View my order'}</a></p>
     <p style="margin:0 0 6px;font-size:13px;color:#555">${fr
       ? 'Un souci avec un fichier ? Répondez à cet e-mail : la réponse arrive dans notre boîte support et nous répondons sous un jour ouvré.'
       : 'A problem with a file? Reply to this e-mail: it reaches our support inbox and we answer within one business day.'}</p>
     <p style="margin:18px 0 0;font-size:12px;color:#8a857c;border-top:1px solid #eee;padding-top:12px">${fr
-      ? 'Assavendo — boutique en ligne éditée au Royaume-Uni. Ce message concerne votre commande ; il n’est pas une newsletter.'
-      : 'Assavendo — online store registered in the United Kingdom. This message concerns your order; it is not a newsletter.'}</p>
+      ? 'Assavendo, boutique en ligne éditée au Royaume-Uni. Ce message concerne votre commande ; il n’est pas une newsletter.'
+      : 'Assavendo, online store registered in the United Kingdom. This message concerns your order; it is not a newsletter.'}</p>
   </div>
 </body></html>`;
 
@@ -319,8 +319,8 @@ export async function sendInvoiceEmail(input: InvoiceEmailInput): Promise<EmailR
   if (!emailConfigured()) return { sent: false, reason: 'not_configured' };
   const fr = input.locale === 'fr';
   const subject = fr
-    ? `Votre facture — commande ${input.orderNumber}`
-    : `Your invoice — order ${input.orderNumber}`;
+    ? `Votre facture, commande ${input.orderNumber}`
+    : `Your invoice, order ${input.orderNumber}`;
 
   const domainLine = input.domainNames.length
     ? `<p style="margin:0 0 14px;color:#555">${fr ? 'Domaine' : 'Domain'} : <strong>${input.domainNames.map(escapeHtml).join(', ')}</strong></p>`
@@ -338,7 +338,7 @@ export async function sendInvoiceEmail(input: InvoiceEmailInput): Promise<EmailR
     <p style="margin:0;font-size:13px;color:#555">${fr
       ? 'Conservez ce document : il tient lieu de justificatif d’achat. Le renouvellement de votre domaine sera facturé séparément, à chaque échéance.'
       : 'Keep this document: it is your proof of purchase. Your domain renewal will be invoiced separately, at each term.'}</p>
-    <p style="margin:18px 0 0;font-size:12px;color:#8a857c;border-top:1px solid #eee;padding-top:12px">Assavendo — ce message concerne votre commande ; il n’est pas une newsletter.</p>
+    <p style="margin:18px 0 0;font-size:12px;color:#8a857c;border-top:1px solid #eee;padding-top:12px">Assavendo, ce message concerne votre commande ; il n’est pas une newsletter.</p>
   </div>
 </body></html>`;
 

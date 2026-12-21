@@ -31,6 +31,10 @@ export async function GET() {
   const ctx = await getAdminContext();
   if (!ctx.user) return NextResponse.json({ error: 'Sign in required.' }, { status: 401 });
   if (!ctx.isAdmin) return NextResponse.json({ error: 'Administrator access required.' }, { status: 403 });
+  /* Cette route énumère où sont les secrets (Stripe, registraire, e-mail, service role) : elle
+     exige donc le même second facteur que toutes les autres routes d'administration. Elle y
+     échappait, un mot de passe suffisait pour lire l'inventaire. */
+  if (!ctx.aal2) return NextResponse.json({ error: 'MFA verification required.', mfaRequired: true }, { status: 403 });
 
   const env = process.env;
   const rows: Row[] = [
@@ -38,7 +42,7 @@ export async function GET() {
       key: 'STRIPE_SECRET_KEY', label: 'Clé secrète Stripe', group: 'paiement', required: true,
       present: Boolean(env.STRIPE_SECRET_KEY),
       detail: env.STRIPE_SECRET_KEY
-        ? (env.STRIPE_SECRET_KEY.startsWith('sk_live_') ? 'mode live' : env.STRIPE_SECRET_KEY.startsWith('sk_test_') ? 'mode test — aucun débit réel' : 'format inattendu')
+        ? (env.STRIPE_SECRET_KEY.startsWith('sk_live_') ? 'mode live' : env.STRIPE_SECRET_KEY.startsWith('sk_test_') ? 'mode test, aucun débit réel' : 'format inattendu')
         : 'absente : aucun paiement ne peut être encaissé',
     },
     {
@@ -59,12 +63,12 @@ export async function GET() {
       detail: env.STRIPE_TAX_ENABLED === '1' || env.STRIPE_TAX_ENABLED === 'true' ? 'activée' : 'désactivée (taxe gérée manuellement)',
     },
     {
-      key: 'DNA_GATEWAY_URL', label: 'Registraire — adresse', group: 'domaines', required: true,
+      key: 'DNA_GATEWAY_URL', label: 'Registraire : adresse', group: 'domaines', required: true,
       present: Boolean(env.DNA_GATEWAY_URL),
       detail: env.DNA_GATEWAY_URL ? env.DNA_GATEWAY_URL.replace(/^https?:\/\//, '') : 'absente : recherche et enregistrement impossibles',
     },
     {
-      key: 'DNA_GATEWAY_TOKEN', label: 'Registraire — clé', group: 'domaines', required: true,
+      key: 'DNA_GATEWAY_TOKEN', label: 'Registraire : clé', group: 'domaines', required: true,
       present: Boolean(env.DNA_GATEWAY_TOKEN),
       detail: env.DNA_GATEWAY_TOKEN ? `présente ${mask(env.DNA_GATEWAY_TOKEN)}` : 'absente',
     },
@@ -86,7 +90,7 @@ export async function GET() {
         : 'désactivés : le cron constate seulement (« would_charge »)',
     },
     {
-      key: 'RESEND_API_KEY', label: 'Service e-mail — clé', group: 'e-mail', required: true,
+      key: 'RESEND_API_KEY', label: 'Service e-mail, clé', group: 'e-mail', required: true,
       present: Boolean(env.RESEND_API_KEY),
       detail: env.RESEND_API_KEY ? `présente ${mask(env.RESEND_API_KEY)}` : 'absente : aucun e-mail ne part (confirmation, facture, alertes)',
     },
@@ -143,7 +147,7 @@ export async function GET() {
       detail: env.AI_KEYS_SECRET ? 'présent' : 'absent : les clés IA ne peuvent pas être enregistrées',
     },
     {
-      key: 'SUPABASE_SERVICE_ROLE_KEY', label: 'Base — clé serveur', group: 'application', required: true,
+      key: 'SUPABASE_SERVICE_ROLE_KEY', label: 'Base, clé serveur', group: 'application', required: true,
       present: Boolean(env.SUPABASE_SERVICE_ROLE_KEY),
       detail: env.SUPABASE_SERVICE_ROLE_KEY ? 'présente' : 'absente : écritures serveur impossibles',
     },

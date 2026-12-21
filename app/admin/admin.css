@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Assavendo — administration console
+   Assavendo, administration console
    Professional light workspace: readable type scale, clear hierarchy,
    responsive sidebar/drawer navigation and accessible dialogs.
    ========================================================================== */
@@ -43,7 +43,7 @@
 
 
 /* --------------------------------------------------------------------------
-   Thème sombre — mêmes jetons, autre palette. Les composants ne changent pas :
+   Thème sombre, mêmes jetons, autre palette. Les composants ne changent pas :
    c'est le jeu de variables qui bascule, donc aucun écran ne peut être oublié.
    -------------------------------------------------------------------------- */
 .adm[data-theme='dark'] {
@@ -82,7 +82,7 @@
 .adm h1, .adm h2, .adm h3, .adm h4, .adm p { margin: 0; }
 /* :where() keeps these resets at zero additional specificity so component
    classes (.adm-message-item, .adm-recent-row, .adm-nav-btn, .adm-link-btn,
-   …) can set their own padding, border and colour and actually win — with a
+   …) can set their own padding, border and colour and actually win, with a
    plain `.adm button` selector the reset outranked every class-only rule and
    silently killed them (message rows flush against the card, no dividers,
    link buttons not brand-coloured, …). */
@@ -287,7 +287,7 @@
 /* Explicit minmax(0, 1fr) column: without it the implicit `auto` track grows to
    the max min-content of the items (tables are 720–860px wide inside
    .adm-table-wrap, a plain block whose intrinsic size still comes from its
-   contents) and the whole page overflows the viewport on mobile — content is
+   contents) and the whole page overflows the viewport on mobile, content is
    cut on the right and the storefront's dark body background shows through. */
 .adm-stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
 .adm-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }

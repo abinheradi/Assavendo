@@ -215,7 +215,7 @@ export function SupplierModal({
             </div>
             <div className="field">
               <label htmlFor="sm-regions">{fr ? 'Régions de livraison (ISO)' : 'Shipping regions (ISO)'}</label>
-              <input id="sm-regions" className="input" placeholder={fr ? 'TZ, KE, UG — ou ALL' : 'TZ, KE, UG — or ALL'} value={form.shipping_regions} onChange={(e) => set({ shipping_regions: e.target.value })} />
+              <input id="sm-regions" className="input" placeholder={fr ? 'TZ, KE, UG, ou ALL' : 'TZ, KE, UG, or ALL'} value={form.shipping_regions} onChange={(e) => set({ shipping_regions: e.target.value })} />
               <span className="hint">{fr ? 'Écrivez ALL pour « tous les pays ».' : 'Type ALL for “all countries”.'}</span>
               <span className="hint">{fr ? 'Codes pays séparés par des virgules.' : 'Comma-separated country codes.'}</span>
             </div>
@@ -244,7 +244,7 @@ export function SupplierModal({
             <input id="sm-api" className="input" placeholder="https://developers.cjdropshipping.com/api2.0" value={form.api_base_url} onChange={(e) => set({ api_base_url: e.target.value })} />
           </div>
           <div className="field">
-            <label htmlFor="sm-feed">{fr ? 'URL du flux produit (CSV/XML) — facultatif' : 'Product feed URL (CSV/XML) — optional'}</label>
+            <label htmlFor="sm-feed">{fr ? 'URL du flux produit (CSV/XML), facultatif' : 'Product feed URL (CSV/XML), optional'}</label>
             <input id="sm-feed" className="input" placeholder="https://supplier.example/catalog.csv" value={form.feed_url} onChange={(e) => set({ feed_url: e.target.value })} />
             <span className="hint">{fr
               ? 'Un flux est un fichier CSV/XML que le fournisseur publie avec ses références, prix et stocks : il permet de mettre le catalogue à jour en un clic (« Synchroniser »). Sans flux, la case reste vide et les produits s’importent un par un depuis leur lien, via le bouton « Importer un produit ». CJ Dropshipping fonctionne ainsi (API, sans flux).'
@@ -252,11 +252,11 @@ export function SupplierModal({
           </div>
           <div className="adm-form-grid">
             <div className="field">
-              <label htmlFor="sm-key">{fr ? 'Variable d’environnement — clé API' : 'Environment variable — API key'}</label>
+              <label htmlFor="sm-key">{fr ? 'Variable d’environnement, clé API' : 'Environment variable, API key'}</label>
               <input id="sm-key" className="input" placeholder="CJ_API_KEY" value={form.api_key_ref} onChange={(e) => set({ api_key_ref: e.target.value.toUpperCase() })} />
             </div>
             <div className="field">
-              <label htmlFor="sm-secret">{fr ? 'Variable d’environnement — secret' : 'Environment variable — secret'}</label>
+              <label htmlFor="sm-secret">{fr ? 'Variable d’environnement, secret' : 'Environment variable, secret'}</label>
               <input id="sm-secret" className="input" placeholder="CJ_API_SECRET" value={form.api_secret_ref} onChange={(e) => set({ api_secret_ref: e.target.value.toUpperCase() })} />
               <span className="hint">{fr ? 'Majuscules, chiffres et underscores uniquement.' : 'Uppercase letters, digits and underscores only.'}</span>
             </div>

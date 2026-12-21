@@ -336,7 +336,7 @@ export async function testProvider(supabase: SupabaseClient, providerId: string)
   if (runtime.protocol === 'manus_agent') {
     const result = await testManusConnection(runtime);
     if (result.ok) {
-      const detail = result.credits === null ? 'Manus key accepted.' : `Manus key accepted — ${result.credits} credits available.`;
+      const detail = result.credits === null ? 'Manus key accepted.' : `Manus key accepted, ${result.credits} credits available.`;
       await recordProviderSuccess(supabase, data as never, { latencyMs: result.latencyMs, credits: result.credits, detail, key: runtime.key, countRequest: false });
       return { ok: true, latencyMs: result.latencyMs, credits: result.credits, detail };
     }

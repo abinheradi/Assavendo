@@ -121,7 +121,7 @@ export async function registerOrderDomain(
   const { data: existing } = await supabase
     .from('domain_registrations')
     .select('id, state, dna_status, dna_domain_id, expires_at')
-    .ilike('domain_name', domainName)
+    .eq('domain_name', domainName)
     .maybeSingle();
   if (existing?.state === 'registered') {
     return {
@@ -155,7 +155,11 @@ export async function registerOrderDomain(
   const period = Number.isInteger(requested) && requested >= 1 && requested <= 10 ? requested : defaults.period;
   const servers = defaults.nameservers.length >= 2 ? defaults.nameservers : nameServers();
 
-  await supabase.from('domain_registrations').upsert(
+  /* La ligne de suivi est écrite *avant* l'appel au registraire : elle porte l'état, le titulaire
+     et les serveurs de noms. Son échec était ignoré, sans contrainte d'unicité, PostgreSQL
+     refusait l'ordre et rien n'était stocké : le domaine disparaissait du suivi client, des
+     relances de renouvellement et de la reprise opérateur. On refuse maintenant de continuer. */
+  const { error: trackError } = await supabase.from('domain_registrations').upsert(
     {
       order_id: orderId,
       order_item_id: orderItemId,
@@ -171,6 +175,27 @@ export async function registerOrderDomain(
     },
     { onConflict: 'domain_name' },
   );
+  if (trackError) {
+    await alertAdmin({
+      subject: `Suivi de domaine impossible, ${domainName}`,
+      summary: `La ligne de suivi de ${domainName} n'a pas pu être enregistrée : l'enregistrement n'a pas été tenté.`,
+      fields: [
+        ['Commande', order.order_number],
+        ['Domaine', domainName],
+        ['Erreur base', trackError.message],
+      ],
+      action: 'Vérifier la table domain_registrations, puis Admin › Commandes › « Enregistrer ».',
+      kind: 'domain_registration',
+      severity: 'error',
+      orderId,
+    });
+    return {
+      ok: false,
+      domainName,
+      code: 'tracking_failed',
+      message: `Tracking row could not be written: ${trackError.message}`,
+    };
+  }
 
   const outcome = await registerDomain({ domainName, period, nameServers: servers, contacts: built.contacts });
   const now = new Date().toISOString();
@@ -185,11 +210,11 @@ export async function registerOrderDomain(
         correlation_id: outcome.correlationId ?? null,
         updated_at: now,
       })
-      .ilike('domain_name', domainName);
+      .eq('domain_name', domainName);
     /* L'exploitant doit l'apprendre dans la seconde, avec le message réel du registraire —
        le client, lui, ne verra qu'un incident technique. */
     await alertAdmin({
-      subject: `Domaine non enregistré — ${domainName}`,
+      subject: `Domaine non enregistré, ${domainName}`,
       summary: `L'enregistrement de ${domainName} a échoué. La commande est payée : il faut débloquer le domaine.`,
       fields: [
         ['Commande', order.order_number],
@@ -231,7 +256,7 @@ export async function registerOrderDomain(
       checked_at: now,
       updated_at: now,
     })
-    .ilike('domain_name', domainName);
+    .eq('domain_name', domainName);
 
   if (outcome.domainId) {
     await supabase.from('order_items').update({ supplier_order_ref: outcome.domainId }).eq('id', orderItemId);
@@ -331,7 +356,7 @@ export async function refreshDomainStatus(supabase: SupabaseClient, orderId: str
       checked_at: now,
       updated_at: now,
     })
-    .ilike('domain_name', domainName);
+    .eq('domain_name', domainName);
 
   return { ok: true as const, domainName, info };
 }

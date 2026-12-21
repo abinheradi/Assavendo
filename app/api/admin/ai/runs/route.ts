@@ -48,7 +48,7 @@ export async function POST(request: NextRequest) {
     if (supplierId) {
       const { data: supplier } = await c.supabase.from('suppliers').select('id,status').eq('id', supplierId).maybeSingle();
       if (!supplier) return badRequest('Supplier not found.');
-      if ((supplier as { status: string }).status === 'paused') return badRequest('This supplier is paused — activate it or choose another one.');
+      if ((supplier as { status: string }).status === 'paused') return badRequest('This supplier is paused, activate it or choose another one.');
     }
     const categoryId = typeof b.categoryId === 'string' && b.categoryId ? b.categoryId : null;
     if (categoryId && !UUID_RE.test(categoryId)) return badRequest('Invalid category.');

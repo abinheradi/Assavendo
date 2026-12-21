@@ -11,8 +11,8 @@ export const SITE_DESCRIPTION = {
 
 /** Short titles: search results cut around 60 characters, brand included. */
 export const HOME_TITLE = {
-  fr: 'Assavendo — Boutique numérique et articles expédiés',
-  en: 'Assavendo — Digital goods and shipped items',
+  fr: 'Assavendo, Boutique numérique et articles expédiés',
+  en: 'Assavendo, Digital goods and shipped items',
 } as const;
 
 /**
@@ -41,7 +41,7 @@ export function pageMetadata({
   const other = locale === 'fr' ? 'en' : 'fr';
   const images = image
     ? [{ url: image, alt: title }]
-    : [{ url: `${SITE_URL}/og`, width: 1200, height: 630, alt: `${SITE_NAME} — ${title}` }];
+    : [{ url: `${SITE_URL}/og`, width: 1200, height: 630, alt: `${SITE_NAME}, ${title}` }];
   /* "Assavendo — …" must not become "Assavendo — … · Assavendo": no template on branded titles. */
   const resolvedTitle = absoluteTitle || title.includes(SITE_NAME) ? { absolute: title } : title;
   return {

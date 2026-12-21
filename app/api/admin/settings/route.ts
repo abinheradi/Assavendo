@@ -2,6 +2,7 @@ import { revalidateTag } from 'next/cache';
 import { NextRequest, NextResponse } from 'next/server';
 import { revalidateStorefront } from '../../../../lib/revalidate-store';
 import { getAdminContext } from '../../../../lib/admin';
+import { createAdminClient } from '../../../../lib/supabase/admin';
 import { getFxRate } from '../../../../lib/rates';
 import { convertMinor } from '../../../../lib/commerce/pricing';
 
@@ -44,6 +45,9 @@ const NUMERIC_KEYS: Record<string, { min: number; max: number; integer?: boolean
   reservation_ttl_minutes: { min: 5, max: 120, integer: true, label: 'Stock reservation duration' },
   domain_default_period: { min: 1, max: 10, integer: true, label: 'Default registration period' },
   domain_renewal_horizon_days: { min: 3, max: 60, integer: true, label: 'Renewal window' },
+  /* TVA applicable aux renouvellements de domaine (les commandes passent par Stripe Tax).
+     0 par défaut : tant que l'exploitant ne renseigne pas son taux, rien ne change. */
+  store_vat_rate: { min: 0, max: 30, label: 'VAT rate on renewals (%)' },
 };
 
 const BOOLEAN_KEYS = new Set(['dropshipping_enabled', 'coupons_stack_with_tiers', 'domain_lock_after_register', 'domain_privacy_after_register']);
@@ -224,7 +228,10 @@ export async function POST(request: NextRequest) {
       value: conv(c.value) ?? 0,
     }));
 
-    const { data: result, error: rpcError } = await supabase.rpc('admin_convert_accounting_currency', {
+    /* Rôle serveur : la conversion réécrit tous les prix, toutes les zones et tous les coupons.
+       Exécutable par `authenticated`, elle était joignable en direct par n'importe quel compte
+       connecté, sans passer par le contrôle administrateur + second facteur de cette route. */
+    const { data: result, error: rpcError } = await createAdminClient().rpc('admin_convert_accounting_currency', {
       p_currency: next,
       p_products: productUpdates,
       p_zones: zoneUpdates,

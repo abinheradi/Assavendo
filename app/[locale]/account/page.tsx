@@ -6,6 +6,8 @@ import { createBrowserClient } from '@supabase/ssr';
 import { CreditCard, Download, FileText, Globe2, LogOut, Package, ShoppingBag, UserRound } from 'lucide-react';
 import { useStore } from '../../../components/shop/store-provider';
 import { formatMinor, formatDate } from '../../../lib/format';
+import { fulfillmentStatusLabel, paymentStatusLabel } from '../../../lib/orders/labels';
+import type { Locale } from '../../../lib/i18n';
 import DomainsPanel from './domains-panel';
 
 interface AccountOrder {
@@ -284,14 +286,10 @@ export default function AccountPage() {
         cardHint: 'Add, replace or remove your card, and download your receipts. Your card details never pass through this site.',
       };
 
-  const stateLabel = (value: string) => {
-    const map: Record<string, string> = {
-      paid: labels.paid, pending: labels.pending, refunded: labels.refunded, failed: labels.failed,
-      fulfilled: labels.fulfilled, processing: labels.processing, shipped: labels.shipped,
-      delivered: labels.delivered, cancelled: labels.cancelled,
-    };
-    return map[value] ?? value;
-  };
+  /* Les libellés viennent de lib/orders/labels.ts — la même source que la confirmation et le
+     suivi. Une table locale finissait par diverger, et son repli affichait le statut anglais
+     brut au client. */
+  const stateLabel = (value: string) => paymentStatusLabel(value, locale as Locale);
 
   const total = formatMinor;
 
@@ -389,7 +387,7 @@ export default function AccountPage() {
                   <tr>
                     <td colSpan={5} style={{ background: 'var(--bg-subtle)' }}>
                       <div style={{ padding: '10px 4px' }}>
-                        <p style={{ margin: '0 0 8px', fontWeight: 600, fontSize: '0.9rem' }}>{labels.detail} — {o.order_number}</p>
+                        <p style={{ margin: '0 0 8px', fontWeight: 600, fontSize: '0.9rem' }}>{labels.detail} : {o.order_number}</p>
                         {o.items && o.items.length > 0 ? (
                           <table className="data-table" style={{ background: 'transparent' }}>
                             <thead>
@@ -411,9 +409,13 @@ export default function AccountPage() {
                         ) : (
                           <p className="muted" style={{ margin: 0, fontSize: '0.85rem' }}>{labels.empty}</p>
                         )}
-                        <p className="muted" style={{ margin: '10px 0 0', fontSize: '0.82rem' }}>
-                          {labels.status} : <span className={`badge ${o.fulfillment_status === 'fulfilled' || o.fulfillment_status === 'delivered' ? 'badge-success' : 'badge-warning'}`}>{stateLabel(o.fulfillment_status)}</span>
-                        </p>
+                        {/* Préparation et expédition n'ont aucun sens sur une commande sans
+                            article physique : on n'affiche la ligne que si un colis existe. */}
+                        {(o.items ?? []).some((item) => item.type === 'physical_dropship') && (
+                          <p className="muted" style={{ margin: '10px 0 0', fontSize: '0.82rem' }}>
+                            {labels.status} : <span className={`badge ${o.fulfillment_status === 'fulfilled' || o.fulfillment_status === 'delivered' ? 'badge-success' : 'badge-warning'}`}>{fulfillmentStatusLabel(o.fulfillment_status, locale as Locale)}</span>
+                          </p>
+                        )}
                         {o.items?.some((item) => item.domain) ? (
                           <p style={{ margin: '10px 0 0', fontSize: '0.82rem' }}>
                             {labels.managed}{' '}

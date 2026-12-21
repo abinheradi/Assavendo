@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { parse } from 'node-html-parser';
 import { normalizeUrl, safeFetch, ToolError } from '../../../../lib/services/http';
 import type { CheckItem, SchemaReport } from '../../../../lib/services/types';
+import { limitRequest } from '../../../../lib/rate-limit';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 30;
@@ -25,6 +26,12 @@ function collectTypes(node: unknown, out: Set<string>): void {
 }
 
 export async function GET(request: NextRequest) {
+  /* Outil gratuit côté visiteur, mais chaque appel sort sur Internet depuis nos serveurs :
+     on plafonne par adresse pour qu'il ne devienne pas un relais. */
+  const limited = await limitRequest(request, 'schema-check', { max: 20, windowMs: 10 * 60 * 1000 },
+    { fr: 'Trop d’analyses demandées. Réessayez dans quelques minutes.', en: 'Too many checks requested. Try again in a few minutes.' });
+  if (limited) return limited;
+
   const locale = request.nextUrl.searchParams.get('locale') === 'en' ? 'en' : 'fr';
   const fr = locale === 'fr';
   const normalized = normalizeUrl(request.nextUrl.searchParams.get('url') ?? '');

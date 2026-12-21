@@ -19,6 +19,7 @@ import { isUuid } from '../../../lib/commerce/store';
 import { LEGAL_VERSION } from '../../../lib/legal/meta';
 import { logCheckoutEvent } from '../../../lib/commerce/checkout-log';
 import { ensureBillingAccount } from '../../../lib/commerce/billing';
+import { limitRequest } from '../../../lib/rate-limit';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -75,6 +76,11 @@ export async function POST(request: NextRequest) {
 }
 
 async function handleCheckout(request: NextRequest) {
+  /* Créer une session Stripe à chaque clic coûte des appels API : on borne par adresse. */
+  const limited = await limitRequest(request, 'checkout', { max: 20, windowMs: 10 * 60 * 1000 },
+    { fr: 'Trop de tentatives de paiement. Patientez un instant puis réessayez.', en: 'Too many payment attempts. Wait a moment and try again.' });
+  if (limited) return limited;
+
   const { token, fresh } = tokenFromRequest(request);
   const fail = (body: Record<string, unknown>, status: number) =>
     attachCartCookie(NextResponse.json(body, { status }), token, fresh);
@@ -203,11 +209,24 @@ async function handleCheckout(request: NextRequest) {
     };
     const built = buildDnaContacts(candidate);
     if (!built.ok) {
+      /* Le champ fautif est nommé en clair : `built.problem` est un jeton interne (`postalCode`,
+         `phone`) et le client lisait « invalides (postalCode) » au milieu d'une phrase française. */
+      const FIELD_NAMES: Record<string, { fr: string; en: string }> = {
+        name: { fr: 'nom complet', en: 'full name' },
+        email: { fr: 'adresse e-mail', en: 'e-mail address' },
+        address: { fr: 'adresse postale', en: 'postal address' },
+        city: { fr: 'ville', en: 'city' },
+        state: { fr: 'région', en: 'state or region' },
+        postalCode: { fr: 'code postal', en: 'postal code' },
+        country: { fr: 'pays', en: 'country' },
+        phone: { fr: 'téléphone', en: 'phone' },
+      };
+      const named = built.problem ? FIELD_NAMES[built.problem] : undefined;
       return fail(
         {
           error: locale === 'fr'
-            ? `Coordonnées du titulaire incomplètes ou invalides (${built.problem}). Le registre exige un nom complet, une adresse postale, une ville, un code postal, un pays et un téléphone.`
-            : `Domain holder details are incomplete or invalid (${built.problem}). The registry requires a full name, postal address, city, postal code, country and phone.`,
+            ? `Coordonnées du titulaire incomplètes ou invalides${named ? ` : ${named.fr}` : ''}. Le registre exige un nom complet, une adresse postale, une ville, un code postal, un pays et un téléphone.`
+            : `Domain holder details are incomplete or invalid${named ? `: ${named.en}` : ''}. The registry requires a full name, postal address, city, postal code, country and phone.`,
           code: 'registrant_invalid',
           field: built.problem,
         },
@@ -261,8 +280,8 @@ async function handleCheckout(request: NextRequest) {
         return fail(
           {
             error: locale === 'fr'
-              ? `${name} est un nom premium : le registre le facture bien au-delà du prix de l’extension. Il ne peut pas être payé à ce tarif — écrivez-nous pour un devis.`
-              : `${name} is a premium name: the registry charges far more than the extension price. It cannot be sold at this price — contact us for a quote.`,
+              ? `${name} est un nom premium : le registre le facture bien au-delà du prix de l’extension. Il ne peut pas être payé à ce tarif, écrivez-nous pour un devis.`
+              : `${name} is a premium name: the registry charges far more than the extension price. It cannot be sold at this price, contact us for a quote.`,
             code: 'domain_premium',
             domain: name,
           },
@@ -371,7 +390,7 @@ async function handleCheckout(request: NextRequest) {
           currency: displayCurrency.toLowerCase(),
           unit_amount: Math.max(1, converted),
           product_data: {
-            name: `${line.title}${line.customerInput ? ` — ${line.customerInput}` : ''}${qtyLabel}`.slice(0, 250),
+            name: `${line.title}${line.customerInput ? `, ${line.customerInput}` : ''}${qtyLabel}`.slice(0, 250),
             metadata: { line_key: line.key, product_id: line.productId, type: line.type },
           },
         },

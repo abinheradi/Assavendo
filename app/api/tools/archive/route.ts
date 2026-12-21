@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { normalizeUrl } from '../../../../lib/services/http';
 import type { ArchiveReport, ArchiveSnapshot, CheckItem } from '../../../../lib/services/types';
+import { limitRequest } from '../../../../lib/rate-limit';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 30;
@@ -54,6 +55,12 @@ function toSnapshot(row: CdxRow | undefined): ArchiveSnapshot | null {
 }
 
 export async function GET(request: NextRequest) {
+  /* Outil gratuit côté visiteur, mais chaque appel sort sur Internet depuis nos serveurs :
+     on plafonne par adresse pour qu'il ne devienne pas un relais. */
+  const limited = await limitRequest(request, 'archive.org', { max: 20, windowMs: 10 * 60 * 1000 },
+    { fr: 'Trop d’analyses demandées. Réessayez dans quelques minutes.', en: 'Too many checks requested. Try again in a few minutes.' });
+  if (limited) return limited;
+
   const locale = request.nextUrl.searchParams.get('locale') === 'en' ? 'en' : 'fr';
   const fr = locale === 'fr';
   const normalized = normalizeUrl(request.nextUrl.searchParams.get('url') ?? request.nextUrl.searchParams.get('domain') ?? '');

@@ -65,7 +65,9 @@ export async function loadDomainDefaults(supabase: SupabaseClient): Promise<Doma
     nameservers: nameservers.length >= 2 ? nameservers : FALLBACK_NAMESERVERS,
     period: int('domain_default_period', 1, 1, 10),
     lockAfterRegister: bool('domain_lock_after_register', true),
-    privacyAfterRegister: bool('domain_privacy_after_register', false),
+    /* Doit rester aligné sur le défaut de l'admin (app/admin/types.ts) : deux défauts différents
+       donnaient une case cochée à l'écran pour un comportement contraire côté serveur. */
+    privacyAfterRegister: bool('domain_privacy_after_register', true),
     renewalHorizonDays: int('domain_renewal_horizon_days', 14, 3, 60),
   };
 }

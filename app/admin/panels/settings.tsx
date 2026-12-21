@@ -125,6 +125,10 @@ export function SettingsPanel({
         return String(value).trim().length > 400 ? s.errMax400 : null;
       case 'store_vat_number':
         return String(value).trim().length > 40 ? s.errMax40 : null;
+      case 'store_vat_rate': {
+        const n = Number(value);
+        return !Number.isFinite(n) || n < 0 || n > 30 ? s.errVatRate : null;
+      }
       case 'store_contact_email': {
         const v = String(value).trim();
         if (!v) return null;
@@ -211,6 +215,13 @@ export function SettingsPanel({
                 </div>
               </div>
 
+              <div className={rowClass('store_vat_rate')}>
+                <div className="adm-setting-info"><b>{s.vatRateLabel} {dirtyBadge('store_vat_rate')}</b><span>{s.vatRateHelp}</span></div>
+                <div className="adm-setting-control wide">
+                  <input className="input" aria-label={s.vatRateLabel} type="number" min="0" max="30" step="0.1" value={settings.store_vat_rate} onChange={(e) => onChange({ store_vat_rate: e.target.value })} />
+                </div>
+              </div>
+
               <div className={rowClass('store_contact_email')}>
                 <div className="adm-setting-info"><b>{s.contactEmailLabel} {dirtyBadge('store_contact_email')}</b><span>{s.contactEmailHelp}</span></div>
                 <div className="adm-setting-control wide">
@@ -224,7 +235,7 @@ export function SettingsPanel({
                 <div className="adm-setting-control">
                   <select className="select" aria-label={s.countryLabel} value={COUNTRY_CODES.includes(settings.store_country) ? settings.store_country : ''} onChange={(e) => onChange({ store_country: e.target.value })}>
                     {!COUNTRY_CODES.includes(settings.store_country) && <option value={settings.store_country}>{settings.store_country || '—'}</option>}
-                    {COUNTRY_CODES.map((code) => <option key={code} value={code}>{code} — {countryName(code, lang)}</option>)}
+                    {COUNTRY_CODES.map((code) => <option key={code} value={code}>{code}, {countryName(code, lang)}</option>)}
                   </select>
                 </div>
               </div>
@@ -378,7 +389,7 @@ export function SettingsPanel({
                 <div className="adm-setting-control">
                   <select className="select" aria-label={s.destCountryLabel} value={COUNTRY_CODES.includes(settings.quote_country_hint) ? settings.quote_country_hint : ''} onChange={(e) => onChange({ quote_country_hint: e.target.value })}>
                     {!COUNTRY_CODES.includes(settings.quote_country_hint) && <option value={settings.quote_country_hint}>{settings.quote_country_hint || '—'}</option>}
-                    {COUNTRY_CODES.map((code) => <option key={code} value={code}>{code} — {countryName(code, lang)}</option>)}
+                    {COUNTRY_CODES.map((code) => <option key={code} value={code}>{code}, {countryName(code, lang)}</option>)}
                   </select>
                 </div>
               </div>

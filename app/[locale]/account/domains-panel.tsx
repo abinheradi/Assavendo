@@ -87,15 +87,15 @@ const LABELS = {
     useIntro: 'Le domaine ne contient rien par lui-même : il pointe vers un hébergeur. Vous choisissez où, quand vous voulez, sans nous demander.',
     useStep1: '1. Chez votre hébergeur (ou votre créateur de site), cherchez « ajouter un domaine existant ». Il vous donne deux ou trois adresses de serveurs de noms.',
     useStep2: '2. Collez-les ci-dessus dans « Serveurs de noms », puis enregistrez. C’est tout : votre site et vos e-mails sont chez lui, le domaine reste à vous.',
-    useStep3: '3. Si votre hébergeur ne donne que des enregistrements (A, CNAME, MX) et pas de serveurs de noms, créez un compte DNS gratuit chez un fournisseur (Cloudflare par exemple), recopiez-y ces enregistrements, puis mettez ici les serveurs de noms qu’il vous indique.',
+    useStep3: '3. Si votre hébergeur ne donne que des enregistrements (A : CNAME : MX) et pas de serveurs de noms, créez un compte DNS gratuit chez un fournisseur (Cloudflare par exemple), recopiez-y ces enregistrements, puis mettez ici les serveurs de noms qu’il vous indique.',
     useWait: 'La bascule se propage en quelques minutes à 48 h. Le domaine reste joignable et votre adresse e-mail ne change pas.',
     useKeep: 'Sans changement de serveurs de noms, le domaine affiche une page d’attente : il est enregistré, mais il ne mène encore nulle part.',
     recordsTitle: 'Ce que votre hébergeur peut vous demander',
-    recordA: 'A — l’adresse de votre site (un numéro du type 76.76.21.21)',
-    recordCname: 'CNAME — un sous-domaine (www) qui suit l’adresse principale',
-    recordMx: 'MX — la boîte e-mail professionnelle (Google Workspace, Microsoft 365…)',
-    recordTxt: 'TXT — la preuve de propriété et les protections anti-usurpation',
-    recordsNote: 'Nous n’hébergeons pas la zone DNS : ces enregistrements se créent chez celui qui détient vos serveurs de noms — c’est précisément pour cela que l’étape 1 compte.',
+    recordA: 'A : l’adresse de votre site (un numéro du type 76.76.21.21)',
+    recordCname: 'CNAME : un sous-domaine (www) qui suit l’adresse principale',
+    recordMx: 'MX : la boîte e-mail professionnelle (Google Workspace, Microsoft 365…)',
+    recordTxt: 'TXT : la preuve de propriété et les protections anti-usurpation',
+    recordsNote: 'Nous n’hébergeons pas la zone DNS : ces enregistrements se créent chez celui qui détient vos serveurs de noms, c’est précisément pour cela que l’étape 1 compte.',
     copyServers: 'Copier les serveurs de noms',
   },
   en: {
@@ -145,15 +145,15 @@ const LABELS = {
     useIntro: 'A domain holds nothing by itself: it points to a host. You choose where, whenever you want, without asking us.',
     useStep1: '1. At your host (or website builder), look for “add an existing domain”. It gives you two or three name server addresses.',
     useStep2: '2. Paste them above under “Name servers”, then save. That is all: your site and email live there, the domain stays yours.',
-    useStep3: '3. If your host only gives records (A, CNAME, MX) and no name servers, open a free DNS account (Cloudflare, for instance), copy those records there, then enter the name servers it gives you here.',
+    useStep3: '3. If your host only gives records (A : CNAME : MX) and no name servers, open a free DNS account (Cloudflare, for instance), copy those records there, then enter the name servers it gives you here.',
     useWait: 'The switch propagates in minutes to 48 hours. The domain stays reachable and your email address does not change.',
     useKeep: 'Without changing name servers, the domain shows a holding page: it is registered, but it leads nowhere yet.',
     recordsTitle: 'What your host may ask for',
-    recordA: 'A — your site address (a number such as 76.76.21.21)',
-    recordCname: 'CNAME — a subdomain (www) following the main address',
-    recordMx: 'MX — the professional mailbox (Google Workspace, Microsoft 365…)',
-    recordTxt: 'TXT — proof of ownership and anti-spoofing protection',
-    recordsNote: 'We do not host the DNS zone: those records are created with whoever holds your name servers — which is exactly why step 1 matters.',
+    recordA: 'A : your site address (a number such as 76.76.21.21)',
+    recordCname: 'CNAME : a subdomain (www) following the main address',
+    recordMx: 'MX : the professional mailbox (Google Workspace, Microsoft 365…)',
+    recordTxt: 'TXT : proof of ownership and anti-spoofing protection',
+    recordsNote: 'We do not host the DNS zone: those records are created with whoever holds your name servers, which is exactly why step 1 matters.',
     copyServers: 'Copy name servers',
   },
 } as const;
@@ -174,7 +174,7 @@ export default function DomainsPanel({ locale }: { locale: 'fr' | 'en' }) {
 
   const load = useCallback(async () => {
     try {
-      const res = await fetch('/api/account/domains', { cache: 'no-store' });
+      const res = await fetch(`/api/account/domains?locale=${locale}`, { cache: 'no-store' });
       if (!res.ok) {
         setDomains([]);
         return;
@@ -187,7 +187,7 @@ export default function DomainsPanel({ locale }: { locale: 'fr' | 'en' }) {
     } catch {
       setDomains([]);
     }
-  }, []);
+  }, [locale]);
 
   useEffect(() => {
     void load();
@@ -197,7 +197,7 @@ export default function DomainsPanel({ locale }: { locale: 'fr' | 'en' }) {
     const res = await fetch('/api/account/domains', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ domain, ...payload }),
+      body: JSON.stringify({ domain, locale, ...payload }),
     });
     const body = await res.json().catch(() => ({}));
     return { ok: res.ok, body } as { ok: boolean; body: Record<string, unknown> };
@@ -372,7 +372,7 @@ export default function DomainsPanel({ locale }: { locale: 'fr' | 'en' }) {
               {billing?.card
                 ? `${(billing.card.brand || '').toUpperCase()} ${t.cardEnds} ${billing.card.last4 ?? '••••'}${billing.card.expMonth ? ` · ${t.cardExpires} ${String(billing.card.expMonth).padStart(2, '0')}/${String(billing.card.expYear ?? '').slice(-2)}` : ''}`
                 : t.cardNone}
-              {billing?.card && !billing.consentAt ? ` — ${t.cardNeedsConsent}` : ''}
+              {billing?.card && !billing.consentAt ? `, ${t.cardNeedsConsent}` : ''}
             </span>
           </div>
           <button className="btn btn-outline btn-sm" disabled={portalBusy} onClick={() => void openPortal()}>

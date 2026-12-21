@@ -99,7 +99,7 @@ export function ProductGallery({
               role="listitem"
               className={`gallery-thumb${i === index ? ' is-active' : ''}`}
               aria-current={i === index ? 'true' : undefined}
-              aria-label={`${title} — ${i + 1}`}
+              aria-label={`${title}, ${i + 1}`}
               onClick={() => setIndex(i)}
             >
               {isVideo(src) ? (
@@ -109,7 +109,7 @@ export function ProductGallery({
                 </>
               ) : (
                 /* eslint-disable-next-line @next/next/no-img-element */
-                <img src={src} alt={`${title} — ${i + 1}`} width={160} height={160} loading="lazy" decoding="async" />
+                <img src={src} alt={`${title}, ${i + 1}`} width={160} height={160} loading="lazy" decoding="async" />
               )}
             </button>
           ))}

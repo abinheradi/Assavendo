@@ -93,7 +93,7 @@ export function buildDnaContacts(input: RegistrantInput): ContactResult {
   if (city.length < 2) return { ok: false, contacts: [], problem: 'city' };
 
   /* DNA refuse un `state` vide et conseille de répéter la ville quand le pays n'a pas
-     d'États fédérés — cas de la Tanzanie et de la France. */
+     d'États fédérés, cas de la Tanzanie et de la France. */
   const state = line(input.state || '', 80) || city;
   if (state.length < 2) return { ok: false, contacts: [], problem: 'state' };
 

@@ -236,11 +236,11 @@ export function CategoriesPanel({
             <input id="cat-order" className="input" type="number" step="1" value={draft.sort_order} onChange={(e) => set({ sort_order: e.target.value })} />
           </div>
           <div className="field">
-            <label htmlFor="cat-en">{fr ? 'Nom — Anglais' : 'Name — English'}</label>
+            <label htmlFor="cat-en">{fr ? 'Nom, Anglais' : 'Name, English'}</label>
             <input id="cat-en" className="input" required maxLength={120} value={draft.name_en} onChange={(e) => set({ name_en: e.target.value })} />
           </div>
           <div className="field">
-            <label htmlFor="cat-fr">Nom — Français</label>
+            <label htmlFor="cat-fr">Nom, Français</label>
             <input id="cat-fr" className="input" required maxLength={120} value={draft.name_fr} onChange={(e) => set({ name_fr: e.target.value })} />
           </div>
         </div>

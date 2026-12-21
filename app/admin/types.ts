@@ -270,6 +270,7 @@ export interface SettingsState {
   store_company_number: string;
   store_registered_address: string;
   store_vat_number: string;
+  store_vat_rate: string;
   store_contact_email: string;
   domain_nameservers: string;
   domain_default_period: string;
@@ -299,6 +300,7 @@ export const DEFAULT_SETTINGS: SettingsState = {
   store_company_number: '',
   store_registered_address: '',
   store_vat_number: '',
+  store_vat_rate: '0',
   store_contact_email: '',
   domain_nameservers: 'tr.apiname.com,eu.apiname.com',
   domain_default_period: '1',
@@ -351,6 +353,7 @@ export function parseSettings(rows: SettingRow[] | undefined | null): SettingsSt
     store_company_number: asText(read('store_company_number', '')),
     store_registered_address: asText(read('store_registered_address', '')),
     store_vat_number: asText(read('store_vat_number', '')),
+    store_vat_rate: asText(read('store_vat_rate', 0), '0'),
     store_contact_email: asText(read('store_contact_email', '')),
     domain_nameservers: asText(read('domain_nameservers', 'tr.apiname.com,eu.apiname.com'), 'tr.apiname.com,eu.apiname.com'),
     domain_default_period: asText(read('domain_default_period', 1), '1'),
@@ -388,6 +391,7 @@ export function canonicalSettings(state: SettingsState): Record<string, any> {
     store_company_number: state.store_company_number.trim(),
     store_registered_address: state.store_registered_address.trim(),
     store_vat_number: state.store_vat_number.trim(),
+    store_vat_rate: num(state.store_vat_rate),
     store_contact_email: state.store_contact_email.trim().toLowerCase(),
     domain_nameservers: state.domain_nameservers.trim().toLowerCase(),
     domain_default_period: Math.trunc(num(state.domain_default_period)),

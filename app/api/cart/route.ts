@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getCartWithPricing, isUuid, cartMutation, type CartWithPricing } from '../../../lib/commerce/store';
 import { attachCartCookie, tokenFromRequest } from '../../../lib/commerce/cookies';
+import { limitRequest } from '../../../lib/rate-limit';
 
 export const dynamic = 'force-dynamic';
 
@@ -66,6 +67,12 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  /* Chaque écriture relit le catalogue et recalcule les prix : une limite large arrête les
+     boucles automatiques sans gêner un acheteur qui remplit son panier. */
+  const limited = await limitRequest(request, 'cart', { max: 60, windowMs: 60 * 1000 },
+    { fr: 'Trop d’actions sur le panier. Patientez une minute.', en: 'Too many cart actions. Wait a minute.' });
+  if (limited) return limited;
+
   const locale = request.nextUrl.searchParams.get('locale') === 'fr' ? 'fr' : 'en';
   const { token, fresh } = tokenFromRequest(request);
   const fail = (body: Record<string, unknown>, status: number) =>

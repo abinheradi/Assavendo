@@ -5,6 +5,7 @@ import { createPublicClient } from '../../../lib/supabase/admin';
 import { quoteShipments, type ShipmentOptions } from '../../../lib/shipping/options';
 import { expressRateMinor, normalizeStepGrams, shippedWeightGrams } from '../../../lib/shipping/rates';
 import { expressZonesForCountry } from '../../../lib/shipping/express';
+import { limitRequest } from '../../../lib/rate-limit';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,6 +15,10 @@ export const dynamic = 'force-dynamic';
  * The quote freezes prices, FX rate, tiers, coupon, shipping and total for quote_ttl_minutes.
  */
 export async function POST(request: NextRequest) {
+  /* Un devis recalcule des prix et peut appeler le taux de change : on plafonne par adresse. */
+  const limited = await limitRequest(request, 'quote', { max: 30, windowMs: 5 * 60 * 1000 },
+    { fr: 'Trop de demandes de prix. Patientez un instant.', en: 'Too many price requests. Please wait a moment.' });
+  if (limited) return limited;
   const { token, fresh } = tokenFromRequest(request);
   let body: Record<string, unknown> = {};
   try {

@@ -83,7 +83,7 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     env_names: enc('GEMINI_API_KEY', 'GOOGLE_API_KEY'),
     key_hint: 'AIza…',
     docs: 'aistudio.google.com/apikey',
-    note: 'OpenAI-compatible endpoint; Google moves model ids often — use the model list button to see what your key can call.',
+    note: 'OpenAI-compatible endpoint; Google moves model ids often, use the model list button to see what your key can call.',
   },
   {
     id: 'mistral',
@@ -109,7 +109,7 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     env_names: enc('TOGETHER_API_KEY'),
     key_hint: '…',
     docs: 'api.together.xyz/settings/api-keys',
-    note: 'Prepaid account ($5–$15 minimum); free endpoints rotate — pick from the live model list.',
+    note: 'Prepaid account ($5–$15 minimum); free endpoints rotate, pick from the live model list.',
   },
   {
     id: 'cerebras',

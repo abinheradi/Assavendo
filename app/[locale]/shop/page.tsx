@@ -42,7 +42,7 @@ export default async function ShopPage({ params }: { params: Promise<{ locale: s
   }
 
   /* Build the visible tree: a category shows when it — or any of its
-     descendants — holds published products, and then it exposes all of its
+     descendants, holds published products, and then it exposes all of its
      active subcategories, even those without direct products yet. */
   const byId = new Map(allCategories.map((c) => [c.id, c]));
   const childrenOf = new Map<string, StoreCategory[]>();

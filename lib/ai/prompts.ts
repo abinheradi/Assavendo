@@ -56,11 +56,11 @@ function supplierBlock(s: SupplierProfile): string {
   if (s.warehouse_country) parts.push(`ships from: ${s.warehouse_country}`);
   if (s.currency) parts.push(`billing currency: ${s.currency}`);
   if (s.default_moq && s.default_moq > 1) parts.push(`minimum order: ${s.default_moq}`);
-  return parts.join(' — ');
+  return parts.join(', ');
 }
 
 function categoryBlock(categories: CategoryOption[]): string {
-  if (!categories.length) return '(no categories configured — use null)';
+  if (!categories.length) return '(no categories configured, use null)';
   return categories.map((c) => `- ${c.slug} (${c.name_en} / ${c.name_fr})`).join('\n');
 }
 
@@ -99,7 +99,7 @@ export function buildResearchMessages(input: ResearchPromptInput): ChatMessage[]
   ].join('\n');
 
   const lines: string[] = [];
-  lines.push(`Merchant brief: ${input.brief || '(none — base the selection on the supplier profile)'}`);
+  lines.push(`Merchant brief: ${input.brief || '(none, base the selection on the supplier profile)'}`);
   lines.push(`Requested product type: ${productTypeLabel(input.productType)}`);
   lines.push(`Number of candidates requested: ${input.count}`);
   if (input.supplier) {
@@ -111,7 +111,7 @@ export function buildResearchMessages(input: ResearchPromptInput): ChatMessage[]
   } else {
     lines.push('No supplier is configured; propose generic product candidates that fit the brief.');
   }
-  lines.push('Available categories (slug — English / French):');
+  lines.push('Available categories (slug, English / French):');
   lines.push(categoryBlock(input.categories));
   lines.push(`Answer in ${fr ? 'French' : 'English'} fields.`);
   return [
@@ -205,7 +205,7 @@ export function buildManusResearchPrompt(input: ResearchPromptInput): string {
   lines.push('You are researching products for Assavendo, an international e-commerce store (digital products, web services, dropshipped physical goods).');
   lines.push(`Store country: ${input.storeCountry}. Accounting currency: ${input.currency}. Storefront languages: French and English.`);
   lines.push('');
-  lines.push(`Merchant brief: ${input.brief || '(none — base the selection on the supplier profile)'}`);
+  lines.push(`Merchant brief: ${input.brief || '(none, base the selection on the supplier profile)'}`);
   lines.push(`Requested product type: ${productTypeLabel(input.productType)}`);
   lines.push(`Find exactly ${input.count} realistic product candidates (or fewer if the catalogue is small).`);
   if (input.supplier) {
@@ -218,7 +218,7 @@ export function buildManusResearchPrompt(input: ResearchPromptInput): string {
     lines.push(input.otherSuppliers.map(supplierBlock).join('\n'));
   }
   lines.push('');
-  lines.push('Available categories (slug — English / French):');
+  lines.push('Available categories (slug, English / French):');
   lines.push(categoryBlock(input.categories));
   lines.push('');
   lines.push('Instructions:');
@@ -282,7 +282,7 @@ export function buildDraftMessages(
   }));
   const user = [
     `Write the drafts in English and French (the storefront is bilingual); the merchant's working language is ${fr ? 'French' : 'English'}.`,
-    'Available categories (slug — English / French):',
+    'Available categories (slug, English / French):',
     categoryBlock(ctx.categories),
     `Candidates (JSON): ${JSON.stringify(payload)}`,
   ].join('\n\n');
@@ -328,7 +328,7 @@ export function buildAuditMessages(
   const system = [
     'You are the quality reviewer for Assavendo, a bilingual (French/English) e-commerce store.',
     'You receive research candidates and the product drafts prepared from them. Check every draft for:',
-    '- factual claims, certifications, warranties, measurements or brand names that are NOT supported by the candidate (hallucinations) — remove them;',
+    '- factual claims, certifications, warranties, measurements or brand names that are NOT supported by the candidate (hallucinations), remove them;',
     '- a missing or wrong translation between the English and French fields;',
     '- HTML or markdown markup, keyword stuffing, ALL CAPS titles, empty or duplicated copy;',
     '- tags or a category that do not match the product;',
@@ -368,7 +368,7 @@ export function buildAuditMessages(
     },
   }));
   const user = [
-    'Available categories (slug — English / French):',
+    'Available categories (slug, English / French):',
     categoryBlock(ctx.categories),
     `Items to review (JSON): ${JSON.stringify(payload)}`,
   ].join('\n\n');

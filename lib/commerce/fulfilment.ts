@@ -63,7 +63,7 @@ export async function fulfilPaidOrder(
   } catch (error) {
     console.error('Domain auto-registration failed', orderId, error instanceof Error ? error.message : 'unknown');
     await alertAdmin({
-      subject: `Livraison incomplète — ${order.order_number}`,
+      subject: `Livraison incomplète, ${order.order_number}`,
       summary: 'Une partie de la livraison automatique a échoué (domaine, carte ou facture).',
       fields: [['Commande', order.order_number], ['Erreur', error instanceof Error ? error.message : 'unknown']],
       action: 'Vérifier la commande dans Admin › Commandes.',
@@ -106,7 +106,7 @@ export async function fulfilPaidOrder(
         customerId: stripeCustomerId,
         amountMinor: amount,
         currency,
-        description: `Commande ${order.order_number} — nom de domaine`,
+        description: `Commande ${order.order_number}, nom de domaine`,
         metadata: { kind: 'domain_purchase', order_id: orderId, order_number: order.order_number },
       });
       if (invoice) {
