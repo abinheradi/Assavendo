@@ -33,34 +33,52 @@ export default async function HomePage({ params }: { params: Promise<{ locale: s
   const products = catalog.map((p) => publicProduct(p, locale));
   const featured = products.slice(0, 8);
 
+  /* Les cinq familles, avec leur affiche. C'est la première chose qu'on voit après le titre :
+     un client doit comprendre ce que nous vendons sans faire défiler une page de texte. */
   const families = [
+    {
+      id: 'domaines',
+      href: `/${locale}/domaines`,
+      image: '/families/domaines.jpg',
+      kicker: locale === 'fr' ? 'En ligne' : 'Online',
+      title: locale === 'fr' ? 'Noms de domaine' : 'Domain names',
+      text: locale === 'fr'
+        ? 'Un nom à vous, enregistré à votre nom, géré depuis votre compte : DNS, verrou, transfert, renouvellement.'
+        : 'A name of your own, registered in your name, managed from your account: DNS, lock, transfer, renewal.',
+    },
     {
       id: 'digital',
       href: `/${locale}/shop?family=digital`,
-      icon: <Download size={21} />,
+      image: '/families/numerique.jpg',
+      kicker: locale === 'fr' ? 'Téléchargement immédiat' : 'Instant download',
       title: t('homeDigitalTitle'),
       text: t('homeDigitalText'),
     },
     {
       id: 'services',
       href: `/${locale}/shop?family=services`,
-      icon: <Wrench size={21} />,
+      image: '/families/services.jpg',
+      kicker: locale === 'fr' ? 'Réalisé pour vous' : 'Made for you',
       title: t('homeServicesTitle'),
       text: t('homeServicesText'),
     },
     {
-      id: 'physical',
-      href: `/${locale}/shop?family=physical`,
-      icon: <Truck size={21} />,
-      title: t('homePhysicalTitle'),
-      text: t('homePhysicalText'),
-    },
-    {
       id: 'diagnostics',
       href: `/${locale}/services`,
-      icon: <Activity size={21} />,
+      image: '/families/diagnostic.jpg',
+      kicker: locale === 'fr' ? 'Diagnostic gratuit' : 'Free check',
       title: t('navDiagnostics'),
-      text: locale === 'fr' ? 'Disponibilité, HTTPS, vitesse, référencement, e-mails. Trois tests gratuits qui montrent ce qui bloque, puis la correction chiffrée.' : 'Availability, HTTPS, speed, SEO, e-mail. Three free checks that show what blocks you, then the fix with its price.',
+      text: locale === 'fr'
+        ? 'Disponibilité, HTTPS, vitesse, référencement, e-mails. Trois tests gratuits qui montrent ce qui bloque, puis la correction chiffrée.'
+        : 'Availability, HTTPS, speed, SEO, e-mail. Three free checks that show what blocks you, then the fix with its price.',
+    },
+    {
+      id: 'physical',
+      href: `/${locale}/shop?family=physical`,
+      image: '/families/objets.jpg',
+      kicker: locale === 'fr' ? 'Livré chez vous' : 'Shipped to you',
+      title: t('homePhysicalTitle'),
+      text: t('homePhysicalText'),
     },
   ];
 
@@ -85,21 +103,36 @@ export default async function HomePage({ params }: { params: Promise<{ locale: s
         </div>
       </section>
 
-      <section className="section" id="families" style={{ paddingTop: 0 }}>
+      <section className="section family-showcase" id="families">
         <div className="container">
           <div className="section-head">
             <div>
-              <p className="eyebrow">{locale === 'fr' ? 'LES TROIS FAMILLES' : 'THE THREE FAMILIES'}</p>
+              <p className="eyebrow">{locale === 'fr' ? 'CE QUE NOUS PROPOSONS' : 'WHAT WE OFFER'}</p>
               <h2 className="display">{t('homeFamiliesTitle')}</h2>
             </div>
+            <Link href={`/${locale}/shop`} className="section-link">
+              {t('homeExplore')} <ArrowRight size={15} />
+            </Link>
           </div>
-          <div className="family-grid">
+          <div className="family-posters">
             {families.map((f) => (
-              <Link key={f.id} href={f.href} className="family-card">
-                <span className="family-icon">{f.icon}</span>
-                <h3>{f.title}</h3>
-                <p>{f.text}</p>
-                <span className="family-link">{t('homeExplore')} <ArrowRight size={15} /></span>
+              <Link key={f.id} href={f.href} className="family-poster">
+                <img
+                  src={f.image}
+                  alt=""
+                  width={900}
+                  height={1200}
+                  loading={f.id === 'domaines' ? 'eager' : 'lazy'}
+                  decoding="async"
+                />
+                <span className="family-poster-body">
+                  <span className="family-poster-kicker">{f.kicker}</span>
+                  <span className="family-poster-title">{f.title}</span>
+                  <span className="family-poster-text">{f.text}</span>
+                  <span className="family-poster-cta">
+                    {t('homeExplore')} <ArrowRight size={14} />
+                  </span>
+                </span>
               </Link>
             ))}
           </div>

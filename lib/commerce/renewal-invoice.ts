@@ -17,43 +17,36 @@ export interface RenewalInvoice {
   number: string | null;
 }
 
-export async function createRenewalInvoice(
+/**
+ * Facture « déjà payée » : le document d'un encaissement qui a eu lieu par un autre chemin
+ * (achat via Checkout, ou débit hors session). Stripe fournit le PDF et la page hébergée.
+ */
+export async function createPaidInvoice(
   stripe: Stripe,
   input: {
     customerId: string;
     amountMinor: number;
     currency: string;
-    domain: string;
-    termEnd: string;
-    paymentIntentId: string;
-    locale: 'fr' | 'en';
+    description: string;
+    metadata?: Record<string, string>;
   },
 ): Promise<RenewalInvoice | null> {
   if (input.amountMinor <= 0) return null;
-  const description = input.locale === 'fr'
-    ? `Renouvellement du domaine ${input.domain} — échéance ${input.termEnd}`
-    : `Renewal of ${input.domain} — term ending ${input.termEnd}`;
-
   try {
     await stripe.invoiceItems.create({
       customer: input.customerId,
       amount: input.amountMinor,
       currency: input.currency.toLowerCase(),
-      description,
-      metadata: { kind: 'domain_renewal', domain: input.domain },
+      description: input.description,
+      metadata: input.metadata ?? {},
     });
 
     const draft = await stripe.invoices.create({
       customer: input.customerId,
       auto_advance: false,
       collection_method: 'charge_automatically',
-      description,
-      metadata: {
-        kind: 'domain_renewal',
-        domain: input.domain,
-        term_end: input.termEnd,
-        payment_intent: input.paymentIntentId,
-      },
+      description: input.description,
+      metadata: input.metadata ?? {},
     });
 
     const finalized = await stripe.invoices.finalizeInvoice(draft.id, { auto_advance: false });
@@ -68,7 +61,36 @@ export async function createRenewalInvoice(
       number: paid.number ?? null,
     };
   } catch (error) {
-    console.error('Renewal invoice failed', input.domain, error instanceof Error ? error.message : 'unknown');
+    console.error('Invoice creation failed', input.description, error instanceof Error ? error.message : 'unknown');
     return null;
   }
+}
+
+export async function createRenewalInvoice(
+  stripe: Stripe,
+  input: {
+    customerId: string;
+    amountMinor: number;
+    currency: string;
+    domain: string;
+    termEnd: string;
+    paymentIntentId: string;
+    locale: 'fr' | 'en';
+  },
+): Promise<RenewalInvoice | null> {
+  const description = input.locale === 'fr'
+    ? `Renouvellement du domaine ${input.domain} — échéance ${input.termEnd}`
+    : `Renewal of ${input.domain} — term ending ${input.termEnd}`;
+  return createPaidInvoice(stripe, {
+    customerId: input.customerId,
+    amountMinor: input.amountMinor,
+    currency: input.currency,
+    description,
+    metadata: {
+      kind: 'domain_renewal',
+      domain: input.domain,
+      term_end: input.termEnd,
+      payment_intent: input.paymentIntentId,
+    },
+  });
 }

@@ -2,8 +2,9 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import {
-  BadgeCheck, Coins, Lock, Receipt, RotateCcw, Save, ShieldCheck, SlidersHorizontal, Store, Truck,
+  BadgeCheck, Coins, Globe2, Lock, Receipt, RotateCcw, Save, ShieldCheck, SlidersHorizontal, Store, Truck,
 } from 'lucide-react';
+import { DomainsSettingsPanel } from './domains-settings';
 import { DISPLAY_CURRENCIES, SHOP_COUNTRIES } from '../../../lib/commerce/options';
 import type { AdminLang } from '../i18n';
 import { SETTINGS_TEXT } from './settings-i18n';
@@ -33,12 +34,14 @@ const SECTIONS = [
   ['pricing', 'Pricing & quotes', SlidersHorizontal],
   ['checkout', 'Checkout & tax', Receipt],
   ['fulfilment', 'Fulfilment', Truck],
+  ['domains', 'Domain names', Globe2],
   ['readiness', 'Readiness & guarantees', ShieldCheck],
 ] as const;
 
 type SectionId = (typeof SECTIONS)[number][0];
 
 const SECTION_LABEL_KEYS: Record<SectionId, [string, string]> = {
+  domains: ['domainsLabel', 'domainsLede'],
   identity: ['identityLabel', 'identityLede'],
   currency: ['currencyLabel', 'currencyLede'],
   pricing: ['pricingLabel', 'pricingLede'],
@@ -432,6 +435,8 @@ export function SettingsPanel({
           </section>
 
           {/* ------------------------------ Readiness ------------------------------ */}
+          <DomainsSettingsPanel lang={lang} />
+
           <section id="set-readiness" className="adm-card" aria-labelledby="h-readiness">
             <div className="adm-card-head">
               <div><h2 id="h-readiness">{s.readinessLabel}</h2><p>{s.readinessLede}</p></div>

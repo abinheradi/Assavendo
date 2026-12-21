@@ -18,6 +18,8 @@ const EN = {
   checkoutLede: 'Checkout readiness, destination default and tax handling.',
   fulfilmentLabel: 'Fulfilment',
   fulfilmentLede: 'Dropshipping readiness and stock behaviour.',
+  domainsLabel: 'Domain names',
+  domainsLede: 'Extension grid, payment readiness and renewal.',
   readinessLabel: 'Readiness & guarantees',
   readinessLede: 'What the console can and cannot switch on by itself.',
 
@@ -130,6 +132,8 @@ const FR: Record<TranslationKeys, string> = {
   fulfilmentLabel: 'Expédition',
   fulfilmentLede: 'Préparation du dropshipping et comportement des stocks.',
   readinessLabel: 'Prêt & garanties',
+  domainsLabel: 'Noms de domaine',
+  domainsLede: 'Grille des extensions, encaissement et renouvellement.',
   readinessLede: 'Ce que la console peut et ne peut pas activer elle-même.',
 
   legalNameLabel: 'Nom légal',

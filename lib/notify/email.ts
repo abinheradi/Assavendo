@@ -299,3 +299,56 @@ export async function sendDownloadEmail(input: DownloadEmailInput): Promise<Emai
     return { sent: false, reason: 'failed', detail: error instanceof Error ? error.message : 'unknown' };
   }
 }
+
+export interface InvoiceEmailInput {
+  to: string;
+  orderNumber: string;
+  invoiceNumber: string | null;
+  invoiceUrl: string | null;
+  locale: 'fr' | 'en';
+  domainNames: string[];
+}
+
+/**
+ * La facture, envoyée après un achat de domaine.
+ *
+ * Le client a payé : il doit recevoir le document sans le demander. Le lien pointe vers le PDF
+ * Stripe — nous n'imprimons pas de facture nous-mêmes, ce serait une deuxième vérité comptable.
+ */
+export async function sendInvoiceEmail(input: InvoiceEmailInput): Promise<EmailResult> {
+  if (!emailConfigured()) return { sent: false, reason: 'not_configured' };
+  const fr = input.locale === 'fr';
+  const subject = fr
+    ? `Votre facture — commande ${input.orderNumber}`
+    : `Your invoice — order ${input.orderNumber}`;
+
+  const domainLine = input.domainNames.length
+    ? `<p style="margin:0 0 14px;color:#555">${fr ? 'Domaine' : 'Domain'} : <strong>${input.domainNames.map(escapeHtml).join(', ')}</strong></p>`
+    : '';
+
+  const html = `<!doctype html><html lang="${fr ? 'fr' : 'en'}"><body style="margin:0;padding:24px;background:#f7f5f1;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#1d1b18;line-height:1.55">
+  <div style="max-width:560px;margin:0 auto;background:#fff;border-radius:10px;padding:28px">
+    <p style="margin:0 0 6px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#8a857c">Assavendo</p>
+    <h1 style="margin:0 0 12px;font-size:21px">${fr ? 'Votre facture est prête' : 'Your invoice is ready'}</h1>
+    <p style="margin:0 0 12px;color:#555">${fr ? 'Commande' : 'Order'} <strong>${escapeHtml(input.orderNumber)}</strong>${input.invoiceNumber ? ` · ${fr ? 'facture' : 'invoice'} ${escapeHtml(input.invoiceNumber)}` : ''}</p>
+    ${domainLine}
+    ${input.invoiceUrl
+      ? `<p style="margin:0 0 22px"><a href="${escapeHtml(input.invoiceUrl)}" style="display:inline-block;background:#1d1b18;color:#fff;text-decoration:none;padding:11px 16px;border-radius:6px;font-size:14px;font-weight:600">${fr ? 'Télécharger ma facture (PDF)' : 'Download my invoice (PDF)'}</a></p>`
+      : `<p style="margin:0 0 22px;color:#555">${fr ? 'La facture sera disponible depuis votre commande.' : 'The invoice will be available from your order.'}</p>`}
+    <p style="margin:0;font-size:13px;color:#555">${fr
+      ? 'Conservez ce document : il tient lieu de justificatif d’achat. Le renouvellement de votre domaine sera facturé séparément, à chaque échéance.'
+      : 'Keep this document: it is your proof of purchase. Your domain renewal will be invoiced separately, at each term.'}</p>
+    <p style="margin:18px 0 0;font-size:12px;color:#8a857c;border-top:1px solid #eee;padding-top:12px">Assavendo — ce message concerne votre commande ; il n’est pas une newsletter.</p>
+  </div>
+</body></html>`;
+
+  const text = [
+    subject,
+    `${fr ? 'Commande' : 'Order'} ${input.orderNumber}`,
+    input.invoiceUrl ? `${fr ? 'Facture' : 'Invoice'} : ${input.invoiceUrl}` : '',
+    '',
+    'Assavendo',
+  ].filter(Boolean).join('\n');
+
+  return sendEmail({ to: input.to, subject, html, text });
+}

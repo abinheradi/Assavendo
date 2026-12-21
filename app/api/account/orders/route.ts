@@ -51,9 +51,40 @@ export async function GET() {
           .order('created_at', { ascending: false })
       : { data: [] };
 
+    /* Le détail d'une commande, côté client : ce qui a été acheté, combien, et où en est la
+       livraison. Aucune donnée d'administration (coûts, fournisseurs, notes internes). */
+    const ordered = Array.from(merged.values()).sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
+    /* Lecture serveur : les commandes ont déjà été filtrées sur le client connecté, et la RLS
+       des lignes de commande ne laisse pas toujours passer la lecture directe. */
+    const adminSb = createAdminClient();
+    const { data: items } = orderIds.length
+      ? await adminSb
+          .from('order_items')
+          .select('order_id,title_snapshot,quantity,line_total_minor,currency,product_type,customer_input')
+          .in('order_id', orderIds)
+      : { data: [] as Array<Record<string, unknown>> };
+
+    const itemsByOrder = new Map<string, Array<{ title: string; quantity: number; totalMinor: number; currency: string; type: string | null; domain: string | null }>>();
+    for (const item of items ?? []) {
+      const key = String(item.order_id);
+      const list = itemsByOrder.get(key) ?? [];
+      list.push({
+        title: String(item.title_snapshot ?? ''),
+        quantity: Number(item.quantity ?? 1),
+        totalMinor: Number(item.line_total_minor ?? 0),
+        currency: String(item.currency ?? 'USD'),
+        type: item.product_type ? String(item.product_type) : null,
+        domain: item.customer_input ? String(item.customer_input) : null,
+      });
+      itemsByOrder.set(key, list);
+    }
+
     return NextResponse.json({
       email: user.email,
-      orders: Array.from(merged.values()).sort((a, b) => (a.created_at < b.created_at ? 1 : -1)),
+      orders: ordered.map((order) => ({
+        ...order,
+        items: itemsByOrder.get(order.id) ?? [],
+      })),
       downloads: grants ?? [],
     });
   } catch (error) {

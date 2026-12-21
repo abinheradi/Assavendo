@@ -53,6 +53,14 @@ export async function GET(request: NextRequest) {
             : null,
           stripeEventType: 'reconciled_from_success_page',
         });
+        /* Même suite que le webhook : enregistrement du domaine, carte du renouvellement,
+           facture. Sans ça, un paiement constaté ici restait payé « sans domaine ». */
+        try {
+          const { fulfilPaidOrder } = await import('../../../../lib/commerce/fulfilment');
+          await fulfilPaidOrder(order.id, { stripe, session });
+        } catch (fulfilError) {
+          console.error('Paid order fulfilment failed', order.id, fulfilError instanceof Error ? fulfilError.message : 'unknown');
+        }
         const { data: refreshed } = await sb.from('orders').select('*').eq('id', order.id).maybeSingle();
         if (refreshed) order = refreshed;
       } catch (reconcileError) {
