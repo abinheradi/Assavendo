@@ -131,9 +131,37 @@ export async function GET(request: NextRequest) {
     excluded: metadata.catalogue_excluded ?? null,
   };
 
+  /* Domaines vendus, les plus proches de l'échéance d'abord : la grille dit combien on gagne,
+     cette liste dit ce qu'il ne faut pas laisser expirer. */
+  const { data: soldRows } = await c.supabase
+    .from('domain_registrations')
+    .select('domain_name,state,dna_status,expires_at,management,created_at,orders(order_number,customer_email)')
+    .in('state', ['registered', 'pending'])
+    .order('expires_at', { ascending: true, nullsFirst: false })
+    .limit(40);
+  const now = Date.now();
+  const renewals = ((soldRows ?? []) as unknown as Array<{
+    domain_name: string;
+    state: string;
+    dna_status: string | null;
+    expires_at: string | null;
+    management: Record<string, unknown> | null;
+    orders: { order_number: string | null; customer_email: string | null } | null;
+  }>).map((row) => ({
+    domain: row.domain_name,
+    state: row.state,
+    status: row.dna_status,
+    expiresAt: row.expires_at,
+    days: row.expires_at ? Math.ceil((new Date(row.expires_at).getTime() - now) / 86_400_000) : null,
+    renewalMode: typeof row.management?.renewalMode === 'string' ? row.management.renewalMode : null,
+    orderNumber: row.orders?.order_number ?? null,
+    customer: row.orders?.customer_email ?? null,
+  }));
+
   return NextResponse.json({
     currency,
     marginPercent: margin,
+    renewals,
     priceGroup: catalogue.priceGroup ?? null,
     catalogue: catalogueInfo,
     /* Les extensions mises en avant d'abord : c'est la sélection que la recherche vérifie. */

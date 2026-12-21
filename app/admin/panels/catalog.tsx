@@ -62,6 +62,17 @@ export function CatalogPanel({
   const [priceMargin, setPriceMargin] = useState<number | null>(null);
   const [priceBusy, setPriceBusy] = useState(false);
   /* Dernière synchronisation du catalogue : ce que la grille annonce, ce qui est écrit en base. */
+  /* Domaines vendus : ce qui approche de l'échéance, lu en base (aucun appel payant). */
+  const [renewals, setRenewals] = useState<Array<{
+    domain: string;
+    state: string;
+    status: string | null;
+    expiresAt: string | null;
+    days: number | null;
+    renewalMode: string | null;
+    orderNumber: string | null;
+    customer: string | null;
+  }>>([]);
   const [syncInfo, setSyncInfo] = useState<{
     ok?: boolean;
     detail?: string | null;
@@ -102,6 +113,7 @@ export function CatalogPanel({
     try {
       const res = await api('/api/admin/domains/prices', 'GET');
       setPriceRows(Array.isArray(res.rows) ? res.rows : []);
+      setRenewals(Array.isArray(res.renewals) ? res.renewals : []);
       if (res.lastSync && typeof res.lastSync === 'object') setSyncInfo(res.lastSync as typeof syncInfo);
       setPriceMargin(Number(res.marginPercent ?? 0));
     } catch (e) {
@@ -120,6 +132,7 @@ export function CatalogPanel({
       const res = await api('/api/admin/domains/prices?sync=1', 'GET');
       setSyncInfo((res.forced ?? null) as typeof syncInfo);
       setPriceRows(Array.isArray(res.rows) ? res.rows : []);
+      setRenewals(Array.isArray(res.renewals) ? res.renewals : []);
       if (res.forced?.ok === false) {
         toast('error', res.forced.detail || (fr ? 'Synchronisation incomplète.' : 'Sync incomplete.'));
       } else {
@@ -419,6 +432,65 @@ export function CatalogPanel({
               </div>
             </div>
           )}
+          <div className="adm-card-section" style={{ paddingTop: 14, borderTop: '1px solid var(--adm-line)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'baseline', flexWrap: 'wrap' }}>
+              <h3 style={{ fontSize: 15 }}>{fr ? 'Domaines vendus — prochaines échéances' : 'Sold domains — next expiries'}</h3>
+              <span style={{ fontSize: 12.5, color: 'var(--adm-ink-3)' }}>
+                {fr
+                  ? 'Le renouvellement automatique se règle par le client dans son compte.'
+                  : 'Customers control automatic renewal from their account.'}
+              </span>
+            </div>
+            {renewals.length === 0 ? (
+              <p style={{ color: 'var(--adm-ink-3)', fontSize: 13, marginTop: 8 }}>
+                {fr ? 'Aucun domaine vendu pour le moment.' : 'No domain sold yet.'}
+              </p>
+            ) : (
+              <div className="adm-table-wrap" style={{ boxShadow: 'none', marginTop: 10 }}>
+                <table className="adm-table adm-table-compact" style={{ minWidth: 640 }}>
+                  <thead>
+                    <tr>
+                      <th>{fr ? 'Domaine' : 'Domain'}</th>
+                      <th>{fr ? 'Client' : 'Customer'}</th>
+                      <th className="cell-num">{fr ? 'Échéance' : 'Expiry'}</th>
+                      <th className="cell-num">{fr ? 'Reste' : 'Left'}</th>
+                      <th className="cell-num">{fr ? 'Renouvellement' : 'Renewal'}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {renewals.map((row) => {
+                      const urgent = row.days !== null && row.days <= 30;
+                      return (
+                        <tr key={row.domain}>
+                          <td>
+                            <span className="cell-main">{row.domain}</span>
+                            <span className="cell-sub">{row.state === 'registered' ? (row.status ?? '—') : (fr ? 'en attente' : 'pending')}</span>
+                          </td>
+                          <td>
+                            <span className="cell-main">{row.customer ?? '—'}</span>
+                            <span className="cell-sub">{row.orderNumber ?? ''}</span>
+                          </td>
+                          <td className="cell-num">{row.expiresAt ? new Date(row.expiresAt).toLocaleDateString(fr ? 'fr-FR' : 'en-GB') : '—'}</td>
+                          <td className="cell-num">
+                            {row.days === null ? '—' : (
+                              <span style={{ color: urgent ? 'var(--adm-danger, #b3261e)' : undefined, fontWeight: urgent ? 600 : 400 }}>
+                                {row.days < 0 ? (fr ? `expiré (${-row.days} j)` : `expired (${-row.days} d)`) : `${row.days} j`}
+                              </span>
+                            )}
+                          </td>
+                          <td className="cell-num">
+                            {row.renewalMode === 'AutoRenew' ? (fr ? 'automatique' : 'automatic')
+                              : row.renewalMode === 'AutoExpire' ? (fr ? 'expire' : 'expires')
+                                : '—'}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
         </div>
       )}
       {loading && <p style={{ color: 'var(--adm-ink-3)', fontSize: 13 }}>{fr ? 'Chargement du catalogue…' : 'Loading catalogue…'}</p>}
