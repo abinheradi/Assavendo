@@ -80,6 +80,7 @@ function buildRows(variants: VariantRow[], catalogue: TldPrice[], margin: number
       proposedMinor: cost?.registerPrice != null ? salePriceMinor(cost.registerPrice, margin) : null,
       proposedRenewMinor: cost?.renewPrice != null ? salePriceMinor(cost.renewPrice, margin) : null,
       needsDocuments: cost?.isRequireDocument === true,
+      featured: (variant.attributes as Record<string, unknown> | null)?.featured === true,
       unchanged:
         cost?.registerPrice != null
         && current === (cost.registerPrice != null ? salePriceMinor(cost.registerPrice, margin) : null)
@@ -124,7 +125,9 @@ export async function GET(request: NextRequest) {
     currency,
     marginPercent: margin,
     priceGroup: catalogue.priceGroup ?? null,
-    rows: buildRows(loaded.variants, catalogue.items, margin),
+    /* Les extensions mises en avant d'abord : c'est la sélection que la recherche vérifie. */
+    rows: buildRows(loaded.variants, catalogue.items, margin)
+      .sort((a, b) => Number(b.featured) - Number(a.featured) || (a.proposedMinor ?? 0) - (b.proposedMinor ?? 0)),
     forced,
     lastSync: lastSyncResult(),
   });

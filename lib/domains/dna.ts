@@ -82,6 +82,8 @@ export interface TldPrice {
   renewPrice: number | null;
   currency: string;
   isRequireDocument: boolean;
+  /** Durées vendables : `[1,2,3]`. Une extension sans 1 an ne peut pas être vendue ici. */
+  registrationPeriods: number[];
   /* Extension dont le registre impose un mandataire : son coût s'ajoute au prix affiché. */
   isTrusteeRequired: boolean;
   trusteePrice: number | null;

@@ -19,6 +19,7 @@ type DnaPriceRow = {
   proposedMinor: number | null;
   proposedRenewMinor: number | null;
   needsDocuments: boolean;
+  featured: boolean;
   unchanged: boolean;
 };
 
@@ -93,6 +94,17 @@ export function CatalogPanel({
       setPriceBusy(false);
     }
   }, [api, fr]);
+
+  /* Coche une extension dans la sélection vérifiée par la recherche. DNA plafonne un lot à
+     30 noms : au-delà, le serveur refuse et le message le dit. */
+  const toggleFeatured = useCallback(async (row: DnaPriceRow) => {
+    try {
+      await api('/api/admin/domains/featured', 'POST', { variantId: row.variantId, featured: row.featured !== true });
+      setPriceRows((rows) => (rows ?? []).map((entry) => (entry.variantId === row.variantId ? { ...entry, featured: row.featured !== true } : entry)));
+    } catch (e) {
+      toast('error', e instanceof Error ? e.message : (fr ? 'Impossible de modifier la sélection.' : 'Could not change the selection.'));
+    }
+  }, [api, fr, toast]);
 
   const applyPrices = useCallback(async () => {
     setPriceBusy(true);
@@ -298,6 +310,7 @@ export function CatalogPanel({
                       <th className="cell-num">{fr ? 'Coût revendeur' : 'Reseller cost'}</th>
                       <th className="cell-num">{fr ? 'Prix actuel' : 'Current price'}</th>
                       <th className="cell-num">{fr ? 'Prix proposé' : 'Proposed price'}</th>
+                      <th className="cell-num" title={fr ? 'Extensions vérifiées en une recherche (30 au plus)' : 'Extensions checked in one search (30 max)'}>{fr ? 'Recherche' : 'Search'}</th>
                       <th className="cell-num">{fr ? 'Renouvellement' : 'Renewal'}</th>
                     </tr>
                   </thead>
@@ -314,6 +327,16 @@ export function CatalogPanel({
                           <strong>{row.proposedMinor == null ? (fr ? 'extension inconnue' : 'unknown extension') : formatMoney(Number(row.proposedMinor), currency)}</strong>
                         </td>
                         <td className="cell-num">{row.proposedRenewMinor == null ? '—' : formatMoney(Number(row.proposedRenewMinor), currency)}</td>
+                        <td className="cell-num">
+                          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+                            <input
+                              type="checkbox"
+                              checked={row.featured === true}
+                              onChange={() => void toggleFeatured(row)}
+                              aria-label={fr ? `Vérifier .${String(row.tld).replace(/^\./, '')} dans la recherche` : `Check .${String(row.tld).replace(/^\./, '')} in search`}
+                            />
+                          </label>
+                        </td>
                       </tr>
                     ))}
                   </tbody>
