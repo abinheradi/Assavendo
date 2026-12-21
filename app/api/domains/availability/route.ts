@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { bulkCheckDomains, dnaGatewayConfigured } from '../../../../lib/domains/dna';
+import { bulkCheckDetailed, checkDomainDetailed, dnaGatewayConfigured, type DomainBulkResult } from '../../../../lib/domains/dna';
 import { featuredTiers, loadDomainOffer, syncDomainPrices, type DomainTier } from '../../../../lib/domains/catalog';
 import { limitRequest } from '../../../../lib/rate-limit';
 
@@ -96,10 +96,45 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const checks = await bulkCheckDomains(names);
+  const bulk = await bulkCheckDetailed(names);
+  let checks: DomainBulkResult[] | null = bulk.results;
+
+  /* La vérification groupée peut tomber (passerelle endormie, quota, IP refusée) alors que la
+     vérification d'un seul nom passe. On sauve la ligne que le client a explicitement demandée
+     — c'est celle qu'il veut acheter — puis on rend les autres « à vérifier » sans rien inventer.
+     Sans cette reprise, un incident groupé fermait la vente : plus aucun bouton d'achat. */
+  const priority = hintedTld
+    ? `${label}.${hintedTld}`
+    : (tiers[0] ? `${label}${tiers[0].tld}` : null);
+  const allUnknown = checks !== null && checks.every((entry) => entry.status === 'unknown');
+  let singleFailure: { error: string | null; status: number | null } | null = null;
+
+  if ((!checks || allUnknown) && priority) {
+    const single = await checkDomainDetailed(priority);
+    if (single.check && single.check.status !== 'unknown') {
+      const found = single.check;
+      checks = [{
+        domainName: found.domain,
+        tld: found.domain.includes('.') ? found.domain.slice(found.domain.indexOf('.')) : '',
+        status: found.status,
+        premium: found.premium,
+        needsDocuments: found.needsDocuments,
+      }];
+    } else if (!checks) {
+      singleFailure = { error: single.error, status: single.status };
+    }
+  }
+
   if (!checks) {
     return NextResponse.json(
-      { configured: true, label, currency: offer.currency, error: 'registry_unreachable', rows: unknownRows() },
+      {
+        configured: true,
+        label,
+        currency: offer.currency,
+        error: 'registry_unreachable',
+        registry: { bulk: { error: bulk.error, status: bulk.status, message: bulk.message }, single: singleFailure },
+        rows: unknownRows(),
+      },
       { status: 200, headers: { 'Cache-Control': 'no-store' } },
     );
   }
@@ -125,7 +160,19 @@ export async function POST(request: NextRequest) {
     return (a.priceMinor ?? Number.MAX_SAFE_INTEGER) - (b.priceMinor ?? Number.MAX_SAFE_INTEGER);
   });
 
-  const payload = { configured: true, label, currency: offer.currency, rows };
-  cache.set(key, { at: Date.now(), payload });
+  /* `partial` : la vérification groupée a échoué, seules les lignes retrouvées sont fiables.
+     L'écran le dit et propose de revérifier, plutôt que d'afficher des « à vérifier » muets. */
+  const partial = bulk.results === null || allUnknown;
+  const payload = {
+    configured: true,
+    label,
+    currency: offer.currency,
+    rows,
+    partial,
+    ...(partial ? { registry: { bulk: { error: bulk.error, status: bulk.status, message: bulk.message }, single: singleFailure } } : {}),
+  };
+  /* Un résultat partiel n'est pas mis en cache : l'incident dure peut-être quelques secondes, et
+     garder « à vérifier » dix minutes fermerait la vente bien plus longtemps que la panne. */
+  if (!partial) cache.set(key, { at: Date.now(), payload });
   return NextResponse.json(payload, { headers: { 'Cache-Control': 'no-store' } });
 }

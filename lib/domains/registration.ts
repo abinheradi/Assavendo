@@ -86,6 +86,8 @@ export interface RegisterOutcome {
   needsAttention?: boolean;
   /** true quand le domaine était déjà enregistré : aucun second débit. */
   already?: boolean;
+  /** true quand la commande venait du mode test Stripe : rien n'a été enregistré chez le registraire. */
+  testMode?: boolean;
 }
 
 /**
@@ -117,6 +119,40 @@ export async function registerOrderDomain(
   const domainName = domainOf(item.customer_input);
   if (!DOMAIN_RE.test(domainName)) {
     return { ok: false, domainName, code: 'no_domain', message: 'This line carries no domain name.' };
+  }
+
+  /* Commande payée avec la clé de test Stripe : aucun argent n'a été encaissé, donc aucun domaine
+     réel ne doit être créé — un enregistrement consomme le solde revendeur. La ligne est marquée
+     `test` : elle ne passe ni en renouvellement, ni dans le décompte des domaines enregistrés,
+     et l'admin la voit pour ce qu'elle est. */
+  if ((process.env.STRIPE_SECRET_KEY ?? '').trim().startsWith('sk_test_')) {
+    await supabase.from('domain_registrations').upsert(
+      {
+        order_id: orderId,
+        order_item_id: orderItemId,
+        domain_name: domainName,
+        tld: `.${domainName.split('.').pop() || ''}`,
+        period: Number(params.period ?? 1) || 1,
+        state: 'test',
+        nameservers: nameServers(),
+        error_code: 'stripe_test_mode',
+        error_message: 'Commande payée en mode test Stripe : aucun enregistrement réel.',
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'domain_name' },
+    );
+    await supabase.from('order_events').insert({
+      order_id: orderId,
+      type: 'domain_registration_skipped',
+      message: `${domainName} : commande en mode test Stripe, aucun enregistrement réel effectué.`,
+      metadata: { domain: domainName, reason: 'stripe_test_mode' },
+    });
+    return {
+      ok: true,
+      testMode: true,
+      domainName,
+      message: 'Test-mode payment: no real registration was made.',
+    };
   }
 
   const { data: existing } = await supabase

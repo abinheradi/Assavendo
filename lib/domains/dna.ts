@@ -33,11 +33,27 @@ export function dnaGatewayConfigured(): boolean {
 }
 
 /** Renvoie null quand la passerelle n'est pas configurée : aucun appel n'est tenté. */
+/** Ce que la passerelle a répondu, y compris quand elle a refusé : sans le motif, un écran
+    « à vérifier » ne dit pas si le service dort, si l'IP est refusée ou si le quota est épuisé. */
+export interface CheckOutcome {
+  check: DomainCheck | null;
+  status: number | null;
+  error: string | null;
+  message: string | null;
+}
+
 export async function checkDomainAvailability(domain: string): Promise<DomainCheck | null> {
+  const outcome = await checkDomainDetailed(domain);
+  return outcome.check;
+}
+
+export async function checkDomainDetailed(domain: string): Promise<CheckOutcome> {
   const config = gateway();
-  if (!config) return null;
+  if (!config) return { check: null, status: null, error: 'gateway_unconfigured', message: null };
   const value = domain.trim().toLowerCase();
-  if (!isDomainName(value)) return { domain: value, status: 'invalid', premium: false, needsDocuments: false };
+  if (!isDomainName(value)) {
+    return { check: { domain: value, status: 'invalid', premium: false, needsDocuments: false }, status: null, error: null, message: null };
+  }
 
   try {
     const response = await fetch(`${config.url}/v1/domains/search`, {
@@ -55,7 +71,12 @@ export async function checkDomainAvailability(domain: string): Promise<DomainChe
       /* 401 = adresse IP de la passerelle refusée par DNA, 504 = DNA muet : dans les deux cas
          on ne prétend rien sur le domaine, l'admin doit voir le problème. */
       console.error('Domain check failed', response.status, payload.error ?? 'unknown');
-      return { domain: value, status: 'unknown', premium: false, needsDocuments: false };
+      return {
+        check: { domain: value, status: 'unknown', premium: false, needsDocuments: false },
+        status: response.status,
+        error: String(payload.error ?? 'dna_error'),
+        message: [payload.code, payload.reason, payload.message].filter(Boolean).join(' ') || null,
+      };
     }
     const raw = String(payload.status || 'NONE').toUpperCase();
     const status: DomainStatus =
@@ -65,14 +86,24 @@ export async function checkDomainAvailability(domain: string): Promise<DomainChe
             : raw === 'INVALIDDOMAINNAME' ? 'invalid'
               : 'unknown';
     return {
-      domain: value,
-      status,
-      premium: payload.isPremium === true,
-      needsDocuments: payload.isDocumentRequired === true,
+      check: {
+        domain: value,
+        status,
+        premium: payload.isPremium === true,
+        needsDocuments: payload.isDocumentRequired === true,
+      },
+      status: response.status,
+      error: null,
+      message: null,
     };
   } catch (error) {
     console.error('Domain check unreachable', error instanceof Error ? error.message : 'unknown');
-    return { domain: value, status: 'unknown', premium: false, needsDocuments: false };
+    return {
+      check: { domain: value, status: 'unknown', premium: false, needsDocuments: false },
+      status: null,
+      error: 'gateway_unreachable',
+      message: error instanceof Error ? error.message : 'unknown',
+    };
   }
 }
 
@@ -276,15 +307,25 @@ const STATUS_MAP: Record<string, DomainBulkResult['status']> = {
   INVALIDDOMAINNAME: 'invalid',
 };
 
+export interface BulkCheckOutcome {
+  /** `null` quand la vérification n'a pas abouti : jamais de résultat inventé. */
+  results: DomainBulkResult[] | null;
+  status: number | null;
+  error: string | null;
+  message: string | null;
+  /** Vrai quand rien n'est branché : ce n'est pas une panne, c'est un choix de configuration. */
+  unconfigured?: boolean;
+}
+
 /**
  * Jusqu'à 30 noms en un seul appel (10 points de quota, 2 appels/s).
  * Les entrées absentes de la réponse sont renvoyées `unknown`, jamais `available`.
  */
-export async function bulkCheckDomains(names: string[]): Promise<DomainBulkResult[] | null> {
+export async function bulkCheckDetailed(names: string[]): Promise<BulkCheckOutcome> {
   const config = gateway();
-  if (!config) return null;
+  if (!config) return { results: null, status: null, error: 'gateway_unconfigured', message: null, unconfigured: true };
   const wanted = names.map((name) => name.trim().toLowerCase()).filter(isDomainName).slice(0, 30);
-  if (!wanted.length) return [];
+  if (!wanted.length) return { results: [], status: null, error: null, message: null };
   try {
     const response = await fetch(`${config.url}/v1/domains/bulk-search`, {
       method: 'POST',
@@ -294,12 +335,23 @@ export async function bulkCheckDomains(names: string[]): Promise<DomainBulkResul
       signal: AbortSignal.timeout(50_000),
     });
     if (!response.ok) {
-      console.error('Bulk search failed', response.status);
-      return null;
+      const failure = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+      console.error('Bulk search failed', response.status, failure.error ?? 'unknown');
+      return {
+        results: null,
+        status: response.status,
+        /* 401 = IP de la passerelle refusée par DNA ; 503 = passerelle sans clé ; 504 = DNA muet. */
+        error: String(failure.error ?? 'dna_error'),
+        message: [failure.code, failure.reason, failure.message].filter(Boolean).join(' ') || null,
+      };
     }
     const payload = (await response.json()) as { results?: Array<Record<string, unknown>> };
     const results = Array.isArray(payload.results) ? payload.results : [];
-    return wanted.map((domainName) => {
+    return {
+      status: response.status,
+      error: null,
+      message: null,
+      results: wanted.map((domainName) => {
       const row = results.find((entry) => String(entry.domainName) === domainName) ?? null;
       const raw = String(row?.status ?? 'NONE').toUpperCase();
       return {
@@ -309,11 +361,23 @@ export async function bulkCheckDomains(names: string[]): Promise<DomainBulkResul
         premium: row?.isPremium === true,
         needsDocuments: row?.isDocumentRequired === true,
       };
-    });
+      }),
+    };
   } catch (error) {
     console.error('Bulk search unreachable', error instanceof Error ? error.message : 'unknown');
-    return null;
+    return {
+      results: null,
+      status: null,
+      error: 'gateway_unreachable',
+      message: error instanceof Error ? error.message : 'unknown',
+    };
   }
+}
+
+/** Compatibilité : les appelants qui n'ont besoin que du résultat. */
+export async function bulkCheckDomains(names: string[]): Promise<DomainBulkResult[] | null> {
+  const outcome = await bulkCheckDetailed(names);
+  return outcome.results;
 }
 
 export interface GatewayOutcome {

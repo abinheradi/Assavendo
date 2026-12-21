@@ -64,6 +64,8 @@ export async function GET() {
       const name = String(r.domain_name);
       return {
         domain: name,
+        /* `state` = état de l'enregistrement chez le registraire (pending/failed/registered).
+           La délégation n'a de sens qu'une fois `registered`. */
         state: String(r.state ?? ''),
         nameservers: Array.isArray(r.nameservers) ? (r.nameservers as string[]) : [],
         hasZone: zoneByDomain.has(name),
@@ -122,7 +124,7 @@ export async function POST(request: NextRequest) {
     const domain = String(body.domain ?? '').trim().toLowerCase();
     const { data: registration } = await sb
       .from('domain_registrations')
-      .select('domain_name')
+      .select('domain_name,state')
       .eq('domain_name', domain)
       .maybeSingle();
     if (!registration) return NextResponse.json({ error: 'Domaine inconnu.' }, { status: 404 });
@@ -154,10 +156,37 @@ export async function POST(request: NextRequest) {
     if (!zone) return NextResponse.json({ error: 'Aucune zone pour ce domaine.' }, { status: 404 });
     if (zone.nameservers.length < 2) return NextResponse.json({ error: 'La zone ne fournit pas deux serveurs de noms.' }, { status: 400 });
 
+    /* On délègue un domaine qui existe chez le registraire. Tant que l'enregistrement n'est pas
+       abouti (paiement en cours, solde revendeur, échec), le registraire refuse — et l'exploitant
+       doit lire pourquoi ici, pas deviner derrière « refusé ». */
+    const { data: registration } = await sb.from('domain_registrations')
+      .select('state,nameservers')
+      .eq('domain_name', domain)
+      .maybeSingle();
+    const state = String((registration as Record<string, unknown> | null)?.state ?? 'missing');
+    if (state !== 'registered') {
+      return NextResponse.json({
+        error: state === 'pending'
+          ? `${domain} n’est pas encore enregistré chez le registraire (dossier en cours). Les serveurs de noms seront acceptés dès l’enregistrement terminé.`
+          : state === 'failed'
+            ? `${domain} n’a pas pu être enregistré chez le registraire : le dossier est en échec. Corrigez l’enregistrement (solde revendeur, coordonnées) puis déléguez.`
+            : state === 'test'
+              ? `${domain} vient d’une commande payée en mode test Stripe : aucun domaine n’existe chez le registraire, la délégation ne peut donc pas aboutir.`
+              : `${domain} n’a aucune inscription connue : la vente doit être finalisée avant la délégation.`,
+        code: 'not_registered',
+        state,
+      }, { status: 409 });
+    }
+
     const result = await updateNameServers(domain, zone.nameservers);
     if (!result.ok) {
-      await reportDnsFailure(domain, 'admin-delegate', 'registrar_refused', result.error ?? 'unknown');
-      return NextResponse.json({ error: 'Le registraire a refusé le changement de serveurs de noms.' }, { status: 502 });
+      await reportDnsFailure(domain, 'admin-delegate', result.error ?? 'registrar_refused', result.message ?? `HTTP ${result.status}`);
+      return NextResponse.json({
+        error: `Le registraire a refusé le changement de serveurs de noms (${result.error ?? 'refus'}${result.status ? ` · HTTP ${result.status}` : ''}).`,
+        code: 'registrar_refused',
+        detail: result.message ?? null,
+        status: result.status,
+      }, { status: 502 });
     }
     await sb.from('domain_dns_zones').update({
       status: 'active',

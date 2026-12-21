@@ -39,6 +39,16 @@ export function DomainsSettingsPanel({ lang, settings, dirtyKeys, onChange }: {
   const [error, setError] = useState('');
   const [grid, setGrid] = useState<{ currency: string; rows: Array<{ tld: string; available: boolean; costRegisterMinor: number | null; currentMinor: number | null; proposedMinor: number | null; needsDocuments: boolean; featured: boolean }>; renewals: Array<{ domain: string; status: string | null; expiresAt: string | null; days: number | null; renewalMode: string | null; customer: string | null }> } | null>(null);
   const [gridError, setGridError] = useState('');
+  const [diag, setDiag] = useState<null | {
+    gateway: { configured: boolean; urlPresent: boolean; tokenPresent: boolean };
+    probe: string;
+    elapsedMs: number;
+    catalogue: { ok: boolean; status: number | null; error: string | null; accountSuspended: boolean; total: number | null; received: number };
+    single: { status: string | null; httpStatus: number | null; error: string | null; message: string | null };
+    bulk: { ok: boolean; status: string | null; httpStatus: number | null; error: string | null; message: string | null };
+    verdict: string;
+  }>(null);
+  const [diagBusy, setDiagBusy] = useState(false);
   const [syncInfo, setSyncInfo] = useState<{ ok?: boolean; detail?: string | null; activeVariants?: number | null; catalogueTotal?: number | null; catalogueReturned?: number; excludedNoPrice?: number; excludedNoYear?: number; excludedUnsupported?: number } | null>(null);
 
   const check = useCallback(async () => {
@@ -85,6 +95,18 @@ export function DomainsSettingsPanel({ lang, settings, dirtyKeys, onChange }: {
     }
   };
 
+  const diagnose = async () => {
+    setDiagBusy(true);
+    setError('');
+    try {
+      setDiag(await api('/api/admin/domains/diagnostics', 'GET'));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : (fr ? 'Diagnostic impossible.' : 'Diagnostic failed.'));
+    } finally {
+      setDiagBusy(false);
+    }
+  };
+
   const row = (ok: boolean, label: string, detail: string) => (
     <div key={label} className="adm-check-row">
       <span aria-hidden="true" style={{ color: ok ? 'var(--adm-ok)' : 'var(--adm-danger)', fontWeight: 700 }}>
@@ -110,6 +132,9 @@ export function DomainsSettingsPanel({ lang, settings, dirtyKeys, onChange }: {
           <Btn size="sm" variant="secondary" loading={syncing} onClick={() => void sync()}>
             <RefreshCw size={15} /> {fr ? 'Synchroniser les extensions' : 'Sync extensions'}
           </Btn>
+          <Btn size="sm" variant="secondary" loading={diagBusy} onClick={() => void diagnose()}>
+            {fr ? 'Diagnostic du registraire' : 'Registrar diagnostic'}
+          </Btn>
           <Btn size="sm" variant="secondary" loading={busy} onClick={() => void check()}>
             {fr ? 'Revérifier Stripe' : 'Recheck Stripe'}
           </Btn>
@@ -134,6 +159,35 @@ export function DomainsSettingsPanel({ lang, settings, dirtyKeys, onChange }: {
                 : ` Excluded: ${noPrice} no price, ${noYear} no one-year term, ${unsupported} unsupported.`;
             })()}
             {syncInfo.detail ? `, ${syncInfo.detail}` : ''}
+          </Alert>
+        </div>
+      )}
+
+      {diag && (
+        <div className="adm-card-section" style={{ display: 'grid', gap: 6, fontSize: 13 }}>
+          <h3 style={{ fontSize: 13, margin: '0 0 4px' }}>{fr ? 'Diagnostic du registraire' : 'Registrar diagnostic'}</h3>
+          {row(diag.gateway.urlPresent, fr ? 'Passerelle configurée' : 'Gateway configured',
+            diag.gateway.urlPresent && diag.gateway.tokenPresent
+              ? (fr ? 'adresse et jeton présents' : 'address and token present')
+              : (fr ? 'DNA_GATEWAY_URL ou DNA_GATEWAY_TOKEN manquant' : 'DNA_GATEWAY_URL or DNA_GATEWAY_TOKEN missing'))}
+          {row(diag.catalogue.ok, fr ? 'Catalogue (prix)' : 'Catalogue (prices)',
+            diag.catalogue.ok
+              ? (fr ? `${diag.catalogue.received} extension(s) reçues sur ${diag.catalogue.total ?? '—'}` : `${diag.catalogue.received} extension(s) received of ${diag.catalogue.total ?? '—'}`)
+              : (fr ? `HTTP ${diag.catalogue.status ?? '—'} · ${diag.catalogue.error ?? 'sans motif'}${diag.catalogue.accountSuspended ? ' · compte suspendu' : ''}` : `HTTP ${diag.catalogue.status ?? '—'} · ${diag.catalogue.error ?? 'no reason'}${diag.catalogue.accountSuspended ? ' · account suspended' : ''}`))}
+          {row(diag.bulk.ok, fr ? 'Vérification groupée (recherche du site)' : 'Bulk check (site search)',
+            diag.bulk.ok
+              ? (fr ? `répond : ${diag.bulk.status ?? 'sans statut'} pour ${diag.probe}` : `answers: ${diag.bulk.status ?? 'no status'} for ${diag.probe}`)
+              : (fr ? `HTTP ${diag.bulk.httpStatus ?? '—'} · ${diag.bulk.error ?? 'sans motif'}${diag.bulk.message ? ` · ${diag.bulk.message}` : ''}` : `HTTP ${diag.bulk.httpStatus ?? '—'} · ${diag.bulk.error ?? 'no reason'}${diag.bulk.message ? ` · ${diag.bulk.message}` : ''}`))}
+          {row(diag.single.status !== null && diag.single.status !== 'unknown', fr ? 'Vérification d’un seul nom (bouton « Vérifier »)' : 'Single-name check (“Check” button)',
+            diag.single.status && diag.single.status !== 'unknown'
+              ? (fr ? `répond : ${diag.single.status}` : `answers: ${diag.single.status}`)
+              : (fr ? `HTTP ${diag.single.httpStatus ?? '—'} · ${diag.single.error ?? 'sans motif'}${diag.single.message ? ` · ${diag.single.message}` : ''}` : `HTTP ${diag.single.httpStatus ?? '—'} · ${diag.single.error ?? 'no reason'}${diag.single.message ? ` · ${diag.single.message}` : ''}`))}
+          <Alert kind={diag.verdict === 'ok' ? 'success' : 'error'}>
+            {diag.verdict === 'ok'
+              ? (fr ? `Le registraire répond (${diag.elapsedMs} ms) : la recherche et l’achat fonctionnent.` : `The registrar answers (${diag.elapsedMs} ms): search and checkout work.`)
+              : (fr
+                  ? 'Aucun des deux chemins de vérification ne répond : la recherche affiche « À vérifier » et l’achat est fermé. Copiez la ligne en échec ci-dessus et transmettez-la au fournisseur.'
+                  : 'Neither verification path answers: the search shows “To check” and checkout is closed. Copy the failing line above and send it to the provider.')}
           </Alert>
         </div>
       )}

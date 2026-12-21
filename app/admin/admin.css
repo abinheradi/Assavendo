@@ -753,3 +753,71 @@
   .adm-setting-control .input, .adm-setting-control.wide .input, .adm-setting-control.wide .textarea { width: 100%; }
   .adm-setting-info { max-width: none; }
 }
+
+/* -------------------------------------------------------------------------- */
+/* Gestion DNS : domaines vendus en blocs (téléphone d'abord)                  */
+/* -------------------------------------------------------------------------- */
+
+.adm-dns-domains {
+  display: grid;
+  gap: 0;
+  margin-top: 8px;
+  border: 1px solid var(--adm-line);
+  border-radius: var(--adm-radius);
+  background: var(--adm-panel);
+  overflow: hidden;
+}
+
+.adm-dns-domain {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--adm-line-soft);
+}
+
+.adm-dns-domain:last-child { border-bottom: 0; }
+
+.adm-dns-domain-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+.adm-dns-domain-name > b {
+  font-size: 13.5px;
+  overflow-wrap: anywhere;
+}
+
+.adm-dns-domain-badges {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.adm-dns-domain-ns {
+  flex-basis: 100%;
+  font-size: 12px;
+  color: var(--adm-ink-3);
+  overflow-wrap: anywhere;
+}
+
+.adm-dns-domain-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.adm-dns-domain-hint {
+  flex-basis: 100%;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--adm-ink-3);
+  max-width: 42ch;
+}

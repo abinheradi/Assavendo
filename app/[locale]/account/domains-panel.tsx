@@ -17,7 +17,8 @@ import DnsPanel from './dns-panel';
 interface AccountDomain {
   name: string;
   tld: string;
-  state: 'pending' | 'registered' | 'failed';
+  /* `test` = commande payée en mode test Stripe : aucun domaine réel n'a été créé. */
+  state: 'pending' | 'registered' | 'failed' | 'test';
   status: string | null;
   statusReason: string | null;
   expiresAt: string | null;
@@ -47,6 +48,7 @@ const LABELS = {
     active: 'Actif',
     pending: 'En cours d’activation',
     failed: 'Enregistrement à reprendre',
+    testOrder: 'Commande de test, aucun domaine créé',
     expires: 'Expire le',
     days: (n: number) => (n === 1 ? 'expire demain' : `expire dans ${n} jours`),
     expired: 'expiré',
@@ -105,6 +107,7 @@ const LABELS = {
     active: 'Active',
     pending: 'Being activated',
     failed: 'Registration to retry',
+    testOrder: 'Test order, no domain created',
     expires: 'Expires on',
     days: (n: number) => (n === 1 ? 'expires tomorrow' : `expires in ${n} days`),
     expired: 'expired',
@@ -425,8 +428,8 @@ export default function DomainsPanel({ locale }: { locale: 'fr' | 'en' }) {
                       )}
                     </div>
                   </div>
-                  <span className={`badge ${active ? 'badge-success' : d.state === 'failed' ? 'badge-danger' : 'badge-warning'}`}>
-                    {active ? t.active : d.state === 'failed' ? t.failed : t.pending}
+                  <span className={`badge ${active ? 'badge-success' : d.state === 'failed' ? 'badge-danger' : d.state === 'test' ? 'badge-info' : 'badge-warning'}`}>
+                    {active ? t.active : d.state === 'failed' ? t.failed : d.state === 'test' ? t.testOrder : t.pending}
                   </span>
                 </header>
 

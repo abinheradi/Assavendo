@@ -24,6 +24,10 @@ interface Answer {
   rows?: Row[];
   error?: string;
   code?: string;
+  /** Vérification groupée tombée : seules les lignes retrouvées sont fiables. */
+  partial?: boolean;
+  /** Motif technique de l'indisponibilité, pour l'exploitant — jamais montré tel quel au client. */
+  registry?: { bulk?: { error: string | null; status: number | null }; single?: { error: string | null; status: number | null } | null };
 }
 
 /**
@@ -55,6 +59,8 @@ export function DomainSearch({
      « tarifs indisponibles » est retentée une fois automatiquement. */
   const retried = useRef(false);
   const [added, setAdded] = useState<string | null>(null);
+  /* Vérification d'une seule extension, quand la vérification groupée est indisponible. */
+  const [checking, setChecking] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const search = useCallback(
@@ -140,6 +146,47 @@ export function DomainSearch({
       }
     },
     [fr, productId, store],
+  );
+
+  /* Un nom à la fois : le revendeur accepte cette vérification même quand le lot est refusé.
+     C'est ce qui rend l'achat possible pendant un incident du service groupé. */
+  const verifyRow = useCallback(
+    async (row: Row) => {
+      setChecking(row.domain);
+      setError('');
+      try {
+        const response = await fetch('/api/domains/check', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ domain: row.domain }),
+        });
+        const data = (await response.json().catch(() => ({}))) as { status?: string; premium?: boolean; needsDocuments?: boolean };
+        if (!response.ok || !data.status || data.status === 'unknown') {
+          setError(fr
+            ? `${row.domain} n’a pas pu être vérifié pour l’instant. Réessayez dans un instant.`
+            : `${row.domain} could not be checked right now. Try again in a moment.`);
+          return;
+        }
+        setAnswer((prev) => prev
+          ? {
+              ...prev,
+              rows: (prev.rows ?? []).map((entry) => entry.domain === row.domain
+                ? {
+                    ...entry,
+                    status: data.status as Row['status'],
+                    premium: data.premium === true,
+                    needsDocuments: entry.needsDocuments || data.needsDocuments === true,
+                  }
+                : entry),
+            }
+          : prev);
+      } catch {
+        setError(fr ? 'La vérification n’a pas abouti. Vérifiez votre connexion et réessayez.' : 'The check did not complete. Check your connection and try again.');
+      } finally {
+        setChecking(null);
+      }
+    },
+    [fr],
   );
 
   const currency = answer?.currency || store.baseCurrency;
@@ -248,6 +295,18 @@ export function DomainSearch({
                             {fr ? 'Acheter' : 'Buy'}
                           </button>
                         )
+                      ) : row.status === 'unknown' ? (
+                        <button
+                          className="btn btn-secondary btn-sm"
+                          type="button"
+                          disabled={checking === row.domain}
+                          onClick={() => void verifyRow(row)}
+                        >
+                          {checking === row.domain ? <Loader2 size={14} className="spin" aria-hidden="true" /> : null}
+                          {checking === row.domain
+                            ? (fr ? 'Vérification…' : 'Checking…')
+                            : (fr ? 'Vérifier' : 'Check')}
+                        </button>
                       ) : (
                         <span className="cell-sub">
                           {available
@@ -274,6 +333,38 @@ export function DomainSearch({
             <Link href={`/${locale}/checkout`}>
               {fr ? 'Commander' : 'Checkout'} <ArrowRight size={13} aria-hidden="true" />
             </Link>
+          </div>
+        </div>
+      )}
+
+      {answer?.error === 'registry_unreachable' && (
+        <div className="alert alert-warning" role="status" style={{ marginTop: 16 }}>
+          <TriangleAlert size={16} aria-hidden="true" />
+          <div>
+            {fr
+              ? 'La vérification en direct du registre est momentanément indisponible : nous préférons ne rien affirmer plutôt que de vous vendre un nom déjà pris. Vous pouvez revérifier une extension une par une avec le bouton « Vérifier », ou relancer la recherche dans un instant.'
+              : 'The live registry check is momentarily unavailable: we would rather claim nothing than sell you a name that is already taken. You can check a single extension with the “Check” button, or run the search again in a moment.'}
+            <button
+              className="btn btn-secondary btn-sm"
+              type="button"
+              style={{ marginLeft: 10 }}
+              disabled={busy}
+              onClick={() => { retried.current = false; void search(term); }}
+            >
+              {busy ? <Loader2 size={14} className="spin" aria-hidden="true" /> : null}
+              {fr ? 'Relancer la recherche' : 'Search again'}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {answer && rows.length > 0 && answer.error !== 'registry_unreachable' && answer.partial && (
+        <div className="alert alert-info" role="status" style={{ marginTop: 16 }}>
+          <TriangleAlert size={16} aria-hidden="true" />
+          <div>
+            {fr
+              ? 'Vérification partielle : le registre n’a répondu que pour une partie des extensions. Les autres sont marquées « À vérifier » — le bouton « Vérifier » les contrôle une par une.'
+              : 'Partial check: the registry answered for only some extensions. The others are marked “To check” — the “Check” button verifies them one by one.'}
           </div>
         </div>
       )}

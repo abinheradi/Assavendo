@@ -56,6 +56,12 @@ const M = {
     fr: 'Demande enregistrée : elle sera appliquée par notre équipe sous peu.',
     en: 'Request saved: our team will apply it shortly.',
   },
+  /* Le registraire refuse de changer les serveurs de noms d'un domaine qui n'existe pas encore :
+     mieux vaut le dire une fois que laisser le client cliquer sur un bouton sans effet. */
+  notYetRegistered: {
+    fr: 'Votre domaine est en cours d’enregistrement : la gestion DNS s’ouvrira d’elle-même dès qu’il sera créé, sous un jour ouvré.',
+    en: 'Your domain is still being registered: DNS management opens by itself as soon as it exists, within one business day.',
+  },
 } as const;
 
 const say = (key: keyof typeof M, locale: Loc) => M[key][locale];
@@ -149,6 +155,9 @@ export async function GET(request: NextRequest) {
     /* Le client ne sait pas quel fournisseur nous utilisons ; il lit « automatique » ou
        « appliqué par notre équipe ». C'est ce qui change ce qu'il doit attendre. */
     automatic: Boolean(config.client),
+    /* `registered` : la gestion ne s'ouvre qu'une fois le domaine créé chez le registraire.
+       L'écran s'en sert pour expliquer l'attente au lieu d'afficher un bouton sans effet. */
+    registered: owned.state === 'registered',
     records: (rows ?? []).map((r) => {
       const row = r as Record<string, unknown>;
       return {
@@ -199,6 +208,9 @@ export async function POST(request: NextRequest) {
 
   /* ---- activer la gestion : zone + serveurs de noms ---------------------------- */
   if (action === 'activate') {
+    if (owned.state !== 'registered') {
+      return NextResponse.json({ automatic: false, activation: 'waiting', message: say('notYetRegistered', locale) });
+    }
     if (!config.client) {
       /* Sans fournisseur : on ne fait pas semblant. La demande est consignée et l'exploitant
          pose les serveurs de noms à la main — c'est l'état d'aujourd'hui, mais visible. */

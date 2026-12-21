@@ -274,3 +274,37 @@ seul volet, `?dry=1` pour un passage sans débit, `?live=1` pour forcer un débi
 
 **Prérequis e-mail** : `RESEND_API_KEY` + `EMAIL_FROM`. Sans eux, aucun message ne part — les
 lignes `domain_notices` restent `failed`/`skipped` et le cron le dit, il ne prétend rien.
+
+## Quand le registre ne répond pas
+
+La recherche du site vérifie jusqu'à 30 extensions en un seul appel (`bulk-search`). Ce chemin peut
+tomber seul : instance de passerelle endormie, quota, IP refusée par le registraire. Avant, l'écran
+affichait alors « À vérifier » partout et **plus aucun bouton d'achat** : la boutique semblait
+fermée sans explication.
+
+Aujourd'hui, dans l'ordre :
+
+1. **lot refusé ou vide → vérification d'un seul nom** (`/v1/domains/search`) sur l'extension que le
+   client a tapée. C'est celle qu'il veut acheter : elle redevient achetable immédiatement.
+2. **chaque ligne « À vérifier » porte un bouton « Vérifier »** qui vérifie ce nom seul, sans
+   attendre une nouvelle recherche.
+3. l'écran dit clairement que la vérification est partielle et propose de relancer la recherche ;
+   un résultat partiel n'est **pas** mis en cache dix minutes, pour ne pas prolonger la panne.
+4. **Admin › Réglages › Noms de domaine › « Diagnostic du registraire »** interroge les trois
+   chemins — catalogue, nom seul, lot — et affiche le statut HTTP et le code exact de chacun. C'est
+   la ligne à transmettre au fournisseur.
+
+Règle constante : un refus ne devient jamais `available`. Le pire résultat possible est « à
+vérifier », jamais une vente d'un nom déjà pris.
+
+## Commandes payées en mode test Stripe
+
+Une commande payée avec la clé `sk_test_…` n'encaisse aucun argent : elle ne doit donc **pas**
+consommer le solde revendeur en créant un domaine réel. La ligne de suivi est écrite en
+`state = 'test'` (`domain_registrations_state_check` accepte `test`), avec le motif
+`stripe_test_mode`.
+
+Conséquences : la ligne n'entre ni dans les renouvellements, ni dans le décompte des domaines
+enregistrés, ni dans la délégation DNS — l'admin la voit comme un test, le client aussi. Pour un
+domaine réel, la clé Stripe doit être `sk_live_…` (Admin › Réglages › Noms de domaine affiche le
+mode en cours).

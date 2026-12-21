@@ -65,6 +65,10 @@ const LABELS = {
   noDomains: { fr: 'Aucun domaine enregistré pour l’instant.', en: 'No registered domain yet.' },
   zoneReady: { fr: 'Zone prête. Déléguez les serveurs de noms pour l’activer.', en: 'Zone ready. Delegate the name servers to activate it.' },
   delegated: { fr: 'Serveurs de noms posés chez le registraire.', en: 'Name servers set at the registrar.' },
+  delegateBlocked: {
+    fr: 'Délégation possible quand l’enregistrement est terminé : le registraire refuse les serveurs de noms d’un domaine qui n’existe pas encore.',
+    en: 'Delegation is possible once registration is complete: the registrar refuses name servers for a domain that does not exist yet.',
+  },
 } as const;
 
 type Key = keyof typeof LABELS;
@@ -205,52 +209,62 @@ export function DnsSettingsPanel({ lang }: { lang: AdminLang }) {
           {state.domains.length === 0 ? (
             <p style={{ color: 'var(--adm-ink-3)' }}>{t('noDomains')}</p>
           ) : (
-            <div className="adm-table-wrap">
-              <table className="adm-table">
-                <thead>
-                  <tr>
-                    <th>{fr ? 'Domaine' : 'Domain'}</th>
-                    <th>{fr ? 'État' : 'State'}</th>
-                    <th>{fr ? 'Serveurs de noms' : 'Name servers'}</th>
-                    <th />
-                  </tr>
-                </thead>
-                <tbody>
-                  {state.domains.map((domain) => (
-                    <tr key={domain.domain}>
-                      <td>{domain.domain}</td>
-                      <td>
+            /* Une ligne par domaine, en blocs : sur téléphone un tableau à quatre colonnes
+               oblige à défiler horizontalement et cachait le nom du domaine. */
+            <div className="adm-dns-domains">
+              {state.domains.map((domain) => {
+                const registered = domain.state === 'registered';
+                return (
+                  <div key={domain.domain} className="adm-dns-domain">
+                    <div className="adm-dns-domain-name">
+                      <b>{domain.domain}</b>
+                      <span className="adm-dns-domain-badges">
+                        <span className={`badge ${registered ? 'badge-success' : domain.state === 'failed' ? 'badge-danger' : domain.state === 'test' ? 'badge-info' : 'badge-warning'}`}>
+                          {registered
+                            ? (fr ? 'enregistré' : 'registered')
+                            : domain.state === 'failed'
+                              ? (fr ? 'enregistrement en échec' : 'registration failed')
+                              : domain.state === 'test'
+                                ? (fr ? 'commande de test' : 'test order')
+                                : (fr ? 'enregistrement en cours' : 'registration pending')}
+                        </span>
                         <span className={`badge ${domain.hasZone ? 'badge-success' : 'badge-warning'}`}>
                           {domain.hasZone ? (fr ? 'zone DNS' : 'DNS zone') : (fr ? 'sans zone' : 'no zone')}
                         </span>
-                      </td>
-                      <td style={{ maxWidth: 260, overflowWrap: 'anywhere', fontSize: '0.8rem' }}>
+                      </span>
+                      <span className="adm-dns-domain-ns">
                         {(domain.nameservers.length ? domain.nameservers : ['—']).join(', ')}
-                      </td>
-                      <td style={{ whiteSpace: 'nowrap' }}>
-                        {!domain.hasZone && (
-                          <Btn
-                            variant="secondary"
-                            onClick={() => void zoneAction('create-zone', domain.domain)}
-                            disabled={!state.ready || busy === `create-zone:${domain.domain}`}
-                          >
-                            {t('createZone')}
-                          </Btn>
-                        )}
-                        {domain.hasZone && (
-                          <Btn
-                            variant="ghost"
-                            onClick={() => void zoneAction('delegate', domain.domain)}
-                            disabled={busy === `delegate:${domain.domain}`}
-                          >
-                            {t('delegate')}
-                          </Btn>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+                      </span>
+                    </div>
+                    <div className="adm-dns-domain-actions">
+                      {!domain.hasZone && (
+                        <Btn
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => void zoneAction('create-zone', domain.domain)}
+                          disabled={!state.ready || busy === `create-zone:${domain.domain}`}
+                        >
+                          {t('createZone')}
+                        </Btn>
+                      )}
+                      {domain.hasZone && (
+                        <Btn
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => void zoneAction('delegate', domain.domain)}
+                          disabled={!registered || busy === `delegate:${domain.domain}`}
+                          title={registered ? undefined : t('delegateBlocked')}
+                        >
+                          {t('delegate')}
+                        </Btn>
+                      )}
+                      {domain.hasZone && !registered && (
+                        <span className="adm-dns-domain-hint">{t('delegateBlocked')}</span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           )}
 
