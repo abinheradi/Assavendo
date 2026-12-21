@@ -59,7 +59,9 @@ export async function POST(request: NextRequest) {
 
   return NextResponse.json({
     domainName: outcome.domainName,
-    state: 'registered',
+    /* `testMode` : la commande venait du mode test Stripe, rien n'est parti chez le registraire.
+       L'écran le dit au lieu d'annoncer un enregistrement qui n'a pas eu lieu. */
+    ...(outcome.testMode ? { testMode: true, state: 'test' as const } : { state: 'registered' as const }),
     already: Boolean(outcome.already),
     dnaStatus: outcome.statusName ?? null,
     domainId: outcome.domainId ?? null,

@@ -352,3 +352,65 @@ export async function sendInvoiceEmail(input: InvoiceEmailInput): Promise<EmailR
 
   return sendEmail({ to: input.to, subject, html, text });
 }
+
+interface DomainActiveEmailInput {
+  to: string;
+  domain: string;
+  orderNumber: string | null;
+  locale: 'fr' | 'en';
+  expiresAt: string | null;
+  /** Espace client où le domaine se gère (DNS, verrou, transfert). */
+  manageUrl: string;
+}
+
+/**
+ * « Votre domaine est en ligne. »
+ *
+ * Le client vient de payer un nom : ce message lui dit que c'est fait, jusqu'à quand il est
+ * valable, et où il gère lui-même ses enregistrements DNS. Il arrive au même moment que
+ * l'enregistrement chez le registraire — pas une promesse, une constatation.
+ */
+export async function sendDomainActiveEmail(input: DomainActiveEmailInput): Promise<EmailResult> {
+  const fr = input.locale !== 'en';
+  const expiry = input.expiresAt
+    ? new Date(input.expiresAt).toLocaleDateString(fr ? 'fr-FR' : 'en-GB', { day: '2-digit', month: 'long', year: 'numeric' })
+    : null;
+
+  const subject = fr
+    ? `${input.domain} est enregistré à votre nom`
+    : `${input.domain} is registered in your name`;
+
+  const lines = fr
+    ? [
+        `Bonjour,`,
+        `Votre domaine ${input.domain} vient d'être enregistré à votre nom chez le registraire.`,
+        expiry ? `Il est valable jusqu'au ${expiry} ; nous vous prévenons avant l'échéance pour le renouvellement.` : `Nous vous prévenons avant l'échéance pour le renouvellement.`,
+        `Vous gérez vous-même vos enregistrements DNS (site, sous-domaine, e-mail, vérification) depuis votre compte, sans nous écrire.`,
+        `Gérer mon domaine : ${input.manageUrl}`,
+        `Un e-mail du registraire peut vous demander de confirmer vos coordonnées : c'est la seule démarche obligatoire, sous 15 jours.`,
+      ]
+    : [
+        `Hello,`,
+        `Your domain ${input.domain} has just been registered in your name at the registry.`,
+        expiry ? `It is valid until ${expiry}; we will warn you before it expires.` : `We will warn you before it expires.`,
+        `You manage your own DNS records (website, subdomain, e-mail, verification) from your account, without contacting us.`,
+        `Manage my domain: ${input.manageUrl}`,
+        `The registrar may e-mail you to confirm your details: that is the only mandatory step, within 15 days.`,
+      ];
+
+  const para = (text: string) => `<p style="margin:0 0 12px;color:#33302b;font-size:15px;line-height:1.55">${escapeHtml(text)}</p>`;
+  const html = `<div style="font-family:Inter,Helvetica,Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px">
+    <h1 style="margin:0 0 16px;font-size:20px;color:#1f1d19">${escapeHtml(subject)}</h1>
+    ${lines.slice(0, 4).map(para).join('')}
+    <p style="margin:20px 0"><a href="${escapeHtml(input.manageUrl)}" style="display:inline-block;background:#c8552c;color:#fff;padding:12px 22px;border-radius:999px;text-decoration:none;font-weight:600">${fr ? 'Gérer mon domaine' : 'Manage my domain'}</a></p>
+    ${para(lines[5])}
+    ${input.orderNumber ? `<p style="margin:0;color:#8a8175;font-size:12.5px">${fr ? 'Commande' : 'Order'} ${escapeHtml(input.orderNumber)}</p>` : ''}
+  </div>`;
+
+  return sendEmail({
+    to: input.to,
+    subject,
+    html,
+    text: lines.join('\n\n'),
+  });
+}

@@ -70,6 +70,7 @@ export function OrderDetailModal({
   const [domainBusy, setDomainBusy] = useState<string | null>(null);
   const [domainError, setDomainError] = useState('');
   const [domainNotice, setDomainNotice] = useState('');
+  const [domainNoticeKind, setDomainNoticeKind] = useState<'success' | 'info'>('success');
   const [status, setStatus] = useState(order.status);
   const [fulfillmentStatus, setFulfillmentStatus] = useState(order.fulfillment_status);
   const [paymentStatus, setPaymentStatus] = useState(order.payment_status);
@@ -117,6 +118,18 @@ export function OrderDetailModal({
       setDomainNotice('');
       try {
         const res = await api('/api/admin/domains/registration', 'POST', { orderId: order.id, orderItemId: itemId });
+        /* Commande de test : rien n'est parti chez le registraire. Annoncer « enregistré » serait
+           un mensonge — l'écran le dit et n'annonce aucune référence. */
+        if (res?.testMode) {
+          setDomainNoticeKind('info');
+          setDomainNotice(fr
+            ? `${domain} : commande payée en mode test Stripe — aucun enregistrement réel, aucun débit du solde revendeur.`
+            : `${domain}: paid with the Stripe test key — no real registration, no reseller balance used.`);
+          toast('info', fr ? 'Commande de test : rien n’a été envoyé.' : 'Test order: nothing was sent.');
+          await load();
+          return;
+        }
+        setDomainNoticeKind('success');
         const suffix = String(res.domainId || '').slice(0, 8);
         setDomainNotice(
           fr
@@ -290,6 +303,9 @@ export function OrderDetailModal({
      (supplier carrier) or has to be booked by hand (express, third-party). */
   const orderMeta = (detail?.order.metadata ?? {}) as Record<string, unknown>;
   const domainLines = (detail?.items ?? []).filter((it) => typeof it.customer_input === 'string' && it.customer_input);
+  /* Commande de service ou de domaine : ni livraison, ni fournisseur, ni adresse d'expédition.
+     Un bloc « Livraison 0,00 » sur un domaine laissait croire à une expédition en attente. */
+  const hasPhysical = (detail?.items ?? []).some((it) => String(it.product_type ?? '') === 'physical');
   const shipCarrier = typeof orderMeta.shipping_carrier === 'string' ? orderMeta.shipping_carrier : '';
   const shipMethod = orderMeta.shipping_method === 'supplier' ? 'supplier' : orderMeta.shipping_method === 'express' ? 'express' : '';
   const addressBlock = shippingAddress
@@ -357,21 +373,23 @@ export function OrderDetailModal({
       {loading && !detail && <p style={{ color: 'var(--adm-ink-3)', fontSize: 13 }}>{fr ? 'Chargement de la commande…' : 'Loading order…'}</p>}
       {detail && (
         <>
-          <div className="adm-stats" style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', marginBottom: 16 }}>
+          <div className="adm-stats" style={{ gridTemplateColumns: `repeat(${hasPhysical ? 3 : 2}, minmax(0, 1fr))`, marginBottom: 16 }}>
             <div className="adm-stat" style={{ boxShadow: 'none' }}>
               <div className="adm-stat-top">{fr ? 'Total de la commande' : 'Order total'}</div>
               <strong style={{ fontSize: 23 }}>{money(detail.order.total_minor, currency)}</strong>
               <span>{detail.order.display_total_minor != null && displayCurrency !== currency ? (fr ? `Affiché en ${money(detail.order.display_total_minor, displayCurrency)}` : `Displayed as ${money(detail.order.display_total_minor, displayCurrency)}`) : (fr ? 'Devise comptable' : 'Accounting currency')}</span>
             </div>
-            <div className="adm-stat" style={{ boxShadow: 'none' }}>
-              <div className="adm-stat-top">{fr ? 'Livraison' : 'Shipping'}</div>
-              <strong style={{ fontSize: 23 }}>{money(detail.order.shipping_total_minor, currency)}</strong>
-              <span>
-                {detail.order.shipping_country || (fr ? 'Aucune expédition physique' : 'No physical shipment')}
-                {shipCarrier ? ` · ${shipCarrier}` : ''}
-                {shipMethod ? (fr ? (shipMethod === 'supplier' ? ' · fournisseur' : ' · express (manuel)') : (shipMethod === 'supplier' ? ' · supplier' : ' · express (manual)')) : ''}
-              </span>
-            </div>
+            {hasPhysical && (
+              <div className="adm-stat" style={{ boxShadow: 'none' }}>
+                <div className="adm-stat-top">{fr ? 'Livraison' : 'Shipping'}</div>
+                <strong style={{ fontSize: 23 }}>{money(detail.order.shipping_total_minor, currency)}</strong>
+                <span>
+                  {detail.order.shipping_country || (fr ? 'Aucune expédition physique' : 'No physical shipment')}
+                  {shipCarrier ? ` · ${shipCarrier}` : ''}
+                  {shipMethod ? (fr ? (shipMethod === 'supplier' ? ' · fournisseur' : ' · express (manuel)') : (shipMethod === 'supplier' ? ' · supplier' : ' · express (manual)')) : ''}
+                </span>
+              </div>
+            )}
             <div className="adm-stat" style={{ boxShadow: 'none' }}>
               <div className="adm-stat-top">{fr ? 'Remise' : 'Discount'}</div>
               <strong style={{ fontSize: 23 }}>{money(detail.order.discount_minor, currency)}</strong>
@@ -423,7 +441,7 @@ export function OrderDetailModal({
               </div>
               <div className="adm-card-section">
                 {domainError && <Alert kind="error">{domainError}</Alert>}
-                {domainNotice && <Alert kind="success">{domainNotice}</Alert>}
+                {domainNotice && <Alert kind={domainNoticeKind}>{domainNotice}</Alert>}
                 {domainLines.map((it) => {
                   const value = String(it.customer_input);
                   const tld = `.${value.split('.').pop() ?? ''}`;
@@ -438,6 +456,7 @@ export function OrderDetailModal({
                       {state === 'registered' && <Chip tone="ok">{dnaStatus || (fr ? 'enregistré' : 'registered')}</Chip>}
                       {state === 'failed' && <Chip tone="danger">{fr ? 'échec' : 'failed'}</Chip>}
                       {state === 'pending' && <Chip>{fr ? 'envoi…' : 'sending…'}</Chip>}
+                      {state === 'test' && <Chip tone="info">{fr ? 'commande de test' : 'test order'}</Chip>}
                       {reg?.expires_at ? (
                         <span className="cell-sub">{fr ? 'expire le ' : 'expires '}{fmtDate(reg.expires_at)}</span>
                       ) : null}
@@ -452,6 +471,12 @@ export function OrderDetailModal({
                         <Btn size="sm" variant="secondary" loading={domainBusy === it.id} onClick={() => void refreshDomain(it.id)}>
                           {fr ? 'Rafraîchir' : 'Refresh'}
                         </Btn>
+                      ) : state === 'test' ? (
+                        <span className="cell-sub" style={{ maxWidth: 280 }}>
+                          {fr
+                            ? 'Aucun enregistrement réel : la commande a été payée avec la clé Stripe de test. Rien à faire ici.'
+                            : 'No real registration: the order was paid with the Stripe test key. Nothing to do here.'}
+                        </span>
                       ) : (
                         <Btn
                           size="sm"
@@ -470,8 +495,10 @@ export function OrderDetailModal({
             </div>
           )}
 
-          <div className="adm-section-title"><h3>{fr ? 'Adresse de livraison' : 'Shipping address'}</h3></div>
-          {shippingAddress ? (
+          {hasPhysical && (
+            <div className="adm-section-title"><h3>{fr ? 'Adresse de livraison' : 'Shipping address'}</h3></div>
+          )}
+          {hasPhysical && (shippingAddress ? (
             <div
               style={{
                 display: 'flex',
@@ -523,16 +550,18 @@ export function OrderDetailModal({
                 ? 'Aucune adresse n’a été enregistrée sur cette commande : le client a payé sans adresse de livraison exploitable. Contactez-le avant d’expédier.'
                 : 'No address was stored on this order: the customer paid without a usable shipping address. Contact them before shipping.'}
             </Alert>
-          )}
+          ))}
 
-          <div className="adm-section-title"><h3>{fr ? 'Commande fournisseur' : 'Supplier order'}</h3></div>
-          {quoteLoading && !quote && (
+          {hasPhysical && (
+            <div className="adm-section-title"><h3>{fr ? 'Commande fournisseur' : 'Supplier order'}</h3></div>
+          )}
+          {hasPhysical && quoteLoading && !quote && (
             <p style={{ color: 'var(--adm-ink-3)', fontSize: 13, marginTop: 0 }}>
               {fr ? 'Vérification du solde, des transporteurs et des références CJ…' : 'Checking the balance, carriers and CJ references…'}
             </p>
           )}
-          {quoteError && <Alert kind="error">{quoteError}</Alert>}
-          {quote && (
+          {hasPhysical && quoteError && <Alert kind="error">{quoteError}</Alert>}
+          {hasPhysical && quote && (
             <>
               <div className="adm-kv-list" style={{ marginBottom: 10 }}>
                 <span>
