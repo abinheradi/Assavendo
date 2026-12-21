@@ -247,3 +247,30 @@ tant qu'aucune carte/mandat n'existe.
 **Variables** : `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` (événements `checkout.session.completed`,
 `payment_intent.payment_failed`, `charge.refunded`), `RENEWALS_AUTOPILOT=1` pour activer les débits,
 `CRON_SECRET` pour `/api/cron/renewals`.
+
+## Messages et factures du renouvellement
+
+Trois messages, jamais deux fois pour la même échéance (`domain_notices` porte l'unicité) :
+
+| Moment | Déclencheur | Contenu |
+| --- | --- | --- |
+| J-30 puis J-7 | `sendRenewalReminders()` (cron, 5 h 45) | Domaine, date, montant, carte utilisée. Le client peut arrêter ou changer de carte avant le débit. Envoyé seulement si le domaine est en `AutoRenew`. |
+| Renouvellement réussi | `sendRenewalReceipt()` dans le travail de débit | Nouvelle échéance, montant débité, lien vers la facture. |
+| Carte refusée | `sendRenewalFailed()` | Raison, date d'échéance, nombre de tentatives restantes, bouton « mettre à jour ma carte ». |
+
+**Facture** — après un débit réussi, `createRenewalInvoice()` émet une facture Stripe :
+`invoiceItem` → `invoice` → `finalizeInvoice` → `pay({ paid_out_of_band: true })`. L'argent a déjà
+été encaissé par le `PaymentIntent` ; la facture en est le document, avec PDF et page hébergée
+conservés dans `domain_renewals.invoice_pdf_url` / `invoice_hosted_url`.
+
+Un échec de facture **n'invalide jamais** un renouvellement réussi : la ligne garde son paiement,
+l'admin le voit dans l'historique.
+
+**Où le client retrouve tout** — `Mon compte → Mes domaines` affiche le dernier renouvellement et
+le lien de facture ; le bouton « Gérer ma carte » ouvre le portail Stripe.
+
+**Cron** : `/api/cron/renewals` (`45 5 * * *`), `?job=reminders` ou `?job=renewals` pour jouer un
+seul volet, `?dry=1` pour un passage sans débit, `?live=1` pour forcer un débit réel.
+
+**Prérequis e-mail** : `RESEND_API_KEY` + `EMAIL_FROM`. Sans eux, aucun message ne part — les
+lignes `domain_notices` restent `failed`/`skipped` et le cron le dit, il ne prétend rien.

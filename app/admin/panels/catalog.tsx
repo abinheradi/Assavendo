@@ -73,6 +73,17 @@ export function CatalogPanel({
     orderNumber: string | null;
     customer: string | null;
   }>>([]);
+  const [renewalHistory, setRenewalHistory] = useState<Array<{
+    domain: string;
+    termEnd: string | null;
+    amountMinor: number | null;
+    currency: string | null;
+    status: string;
+    attempt: number;
+    error: string | null;
+    invoiceUrl: string | null;
+    updatedAt: string;
+  }>>([]);
   const [syncInfo, setSyncInfo] = useState<{
     ok?: boolean;
     detail?: string | null;
@@ -133,6 +144,7 @@ export function CatalogPanel({
       setSyncInfo((res.forced ?? null) as typeof syncInfo);
       setPriceRows(Array.isArray(res.rows) ? res.rows : []);
       setRenewals(Array.isArray(res.renewals) ? res.renewals : []);
+      setRenewalHistory(Array.isArray(res.renewalHistory) ? res.renewalHistory : []);
       if (res.forced?.ok === false) {
         toast('error', res.forced.detail || (fr ? 'Synchronisation incomplète.' : 'Sync incomplete.'));
       } else {
@@ -486,6 +498,61 @@ export function CatalogPanel({
                         </tr>
                       );
                     })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+          <div className="adm-card-section" style={{ paddingTop: 14, borderTop: '1px solid var(--adm-line)' }}>
+            <h3 style={{ fontSize: 15 }}>{fr ? 'Historique des renouvellements' : 'Renewal history'}</h3>
+            {renewalHistory.length === 0 ? (
+              <p style={{ color: 'var(--adm-ink-3)', fontSize: 13, marginTop: 8 }}>
+                {fr ? 'Aucun renouvellement traité pour le moment.' : 'No renewal processed yet.'}
+              </p>
+            ) : (
+              <div className="adm-table-wrap" style={{ boxShadow: 'none', marginTop: 10 }}>
+                <table className="adm-table adm-table-compact" style={{ minWidth: 640 }}>
+                  <thead>
+                    <tr>
+                      <th>{fr ? 'Domaine' : 'Domain'}</th>
+                      <th className="cell-num">{fr ? 'Échéance' : 'Term'}</th>
+                      <th className="cell-num">{fr ? 'Montant' : 'Amount'}</th>
+                      <th>{fr ? 'État' : 'Status'}</th>
+                      <th>{fr ? 'Détail' : 'Detail'}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {renewalHistory.map((row, index) => (
+                      <tr key={`${row.domain}-${row.termEnd}-${index}`}>
+                        <td><span className="cell-main">{row.domain}</span></td>
+                        <td className="cell-num">{row.termEnd ?? '—'}</td>
+                        <td className="cell-num">
+                          {row.amountMinor == null ? '—' : formatMoney(row.amountMinor, (row.currency || 'USD').toUpperCase())}
+                        </td>
+                        <td>
+                          <span
+                            className="cell-main"
+                            style={{
+                              color: row.status === 'paid' ? 'var(--adm-success, #1f6b45)'
+                                : row.status === 'failed' ? 'var(--adm-danger, #b3261e)'
+                                  : undefined,
+                            }}
+                          >
+                            {row.status}
+                          </span>
+                          {row.attempt > 1 ? <span className="cell-sub">{fr ? `tentative ${row.attempt}` : `attempt ${row.attempt}`}</span> : null}
+                        </td>
+                        <td>
+                          {row.error ? <span className="cell-sub">{row.error}</span> : null}
+                          {row.invoiceUrl ? (
+                            <a href={row.invoiceUrl} target="_blank" rel="noopener noreferrer" className="cell-sub" style={{ textDecoration: 'underline' }}>
+                              {fr ? 'facture' : 'invoice'}
+                            </a>
+                          ) : null}
+                          {!row.error && !row.invoiceUrl ? '—' : null}
+                        </td>
+                      </tr>
+                    ))}
                   </tbody>
                 </table>
               </div>

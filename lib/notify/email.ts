@@ -19,6 +19,47 @@ export function emailConfigured(): boolean {
   return Boolean(process.env.RESEND_API_KEY && process.env.EMAIL_FROM);
 }
 
+/**
+ * Envoi brut, réutilisable par les messages qui n'ont pas la forme d'une commande (rappels de
+ * renouvellement, reçus de domaine). Ne lève jamais : l'appelant enregistre le résultat.
+ */
+export async function sendEmail(input: {
+  to: string;
+  subject: string;
+  html: string;
+  text: string;
+  replyTo?: string | null;
+}): Promise<EmailResult> {
+  if (!emailConfigured()) return { sent: false, reason: 'not_configured' };
+  try {
+    const res = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        from: process.env.EMAIL_FROM,
+        to: [input.to],
+        subject: input.subject,
+        html: input.html,
+        text: input.text,
+        ...((input.replyTo ?? process.env.EMAIL_REPLY_TO) ? { reply_to: input.replyTo ?? process.env.EMAIL_REPLY_TO } : {}),
+      }),
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!res.ok) {
+      const detail = (await res.text()).slice(0, 300);
+      return { sent: false, reason: 'failed', detail: `${res.status} ${detail}` };
+    }
+    return { sent: true, reason: 'sent' };
+  } catch (error) {
+    return { sent: false, reason: 'failed', detail: error instanceof Error ? error.message : 'unknown' };
+  }
+}
+
+export { escapeHtml };
+
 interface OrderEmailInput {
   to: string;
   orderNumber: string;

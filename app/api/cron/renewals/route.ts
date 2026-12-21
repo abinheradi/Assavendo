@@ -1,6 +1,6 @@
 import { timingSafeEqual } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
-import { runDomainRenewals } from '../../../../lib/domains/renewal';
+import { runDomainRenewals, sendRenewalReminders } from '../../../../lib/domains/renewal';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -30,10 +30,15 @@ export async function GET(request: NextRequest) {
   const live = params.get('live') === '1' ? true : params.get('dry') === '1' ? false : undefined;
   const limit = Number(params.get('limit') ?? '8');
 
-  const result = await runDomainRenewals({
+  const job = params.get('job') ?? 'all';
+
+  /* Les rappels passent en premier : prévenir avant de débiter, jamais l'inverse. */
+  const reminders = job === 'renewals' ? null : await sendRenewalReminders({ limit: 40 });
+  const renewals = job === 'reminders' ? null : await runDomainRenewals({
     limit: Number.isFinite(limit) ? limit : 8,
     horizonDays: 14,
     live,
   });
-  return NextResponse.json(result);
+
+  return NextResponse.json({ reminders, renewals });
 }
