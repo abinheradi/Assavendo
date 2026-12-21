@@ -14,7 +14,7 @@
  * client achète depuis l'écran « Domaines ».
  */
 import { createAdminClient, createPublicClient, isSupabaseConfigured } from '../supabase/admin';
-import { fetchTldCatalogue, type TldPrice } from './dna';
+import { fetchTldCatalogueDetailed, type TldPrice } from './dna';
 import { salePriceMinor } from './pricing';
 
 export const DOMAIN_SLUG = 'nom-de-domaine';
@@ -50,6 +50,11 @@ export interface DomainOffer {
 export interface SyncResult {
   ok: boolean;
   reason?: 'not_configured' | 'product_missing' | 'gateway_unavailable';
+  /** Raison précise de l'échec : code renvoyé par la passerelle, statut HTTP, suspension. */
+  detail?: string;
+  status?: number;
+  priceGroup?: string | null;
+  accountSuspended?: boolean;
   currency?: string;
   updated?: number;
   dropped?: number;
@@ -77,7 +82,10 @@ let inflight: Promise<SyncResult> | null = null;
  * un échec ne modifie rien (on ne supprime pas un prix valide parce que DNA n'a pas répondu).
  */
 export async function syncDomainPrices(force = false): Promise<SyncResult> {
-  if (!force && Date.now() - lastSync.at < SYNC_TTL_MS) return lastSync.result;
+  /* Un succès se garde dix minutes ; un échec une minute seulement, pour ne pas laisser une
+     panne passagère bloquer les prix pendant dix minutes. */
+  const ttl = lastSync.result.ok ? SYNC_TTL_MS : 60_000;
+  if (!force && Date.now() - lastSync.at < ttl) return lastSync.result;
   if (inflight) return inflight;
 
   inflight = (async (): Promise<SyncResult> => {
@@ -104,8 +112,20 @@ export async function syncDomainPrices(force = false): Promise<SyncResult> {
     if (!product) return done({ ok: false, reason: 'product_missing' });
 
     const currency = String(product.base_currency || 'USD').toUpperCase();
-    const catalogue = await fetchTldCatalogue(currency);
-    if (!catalogue) return done({ ok: false, reason: 'gateway_unavailable', currency });
+    const fetched = await fetchTldCatalogueDetailed(currency);
+    if (!fetched.ok || !fetched.items) {
+      return done({
+        ok: false,
+        reason: 'gateway_unavailable',
+        currency,
+        error: undefined,
+        detail: fetched.error ?? 'unknown',
+        status: fetched.status,
+        priceGroup: fetched.priceGroup ?? null,
+        accountSuspended: fetched.accountSuspended === true,
+      } as SyncResult);
+    }
+    const catalogue = fetched.items;
 
     const byTld = new Map<string, TldPrice>();
     for (const entry of catalogue) byTld.set(String(entry.name || '').replace(/^\./, '').toLowerCase(), entry);
@@ -136,13 +156,18 @@ export async function syncDomainPrices(force = false): Promise<SyncResult> {
         }
         continue;
       }
-      const price = salePriceMinor(Number(cost.registerPrice), margin);
+      /* Une extension à mandataire (trustee) coûte le prix d'enregistrement PLUS le mandataire :
+         l'ignorer, c'est vendre à perte sur ces extensions. */
+      const trustee = cost.isTrusteeRequired ? Number(cost.trusteePrice ?? 0) : 0;
+      const costRegister = Number(cost.registerPrice) + (Number.isFinite(trustee) ? trustee : 0);
+      const price = salePriceMinor(costRegister, margin);
       const renewal = cost.renewPrice != null ? salePriceMinor(Number(cost.renewPrice), margin) : null;
       const nextAttributes = {
         ...attributes,
         tld: `.${tld}`,
         renewal_minor: renewal,
-        cost_register_minor: Math.round(Number(cost.registerPrice) * 100),
+        cost_register_minor: Math.round(costRegister * 100),
+        trustee_included: cost.isTrusteeRequired === true,
         cost_renew_minor: cost.renewPrice != null ? Math.round(Number(cost.renewPrice) * 100) : null,
         priced_at: pricedAt,
         priced_currency: currency,
@@ -181,7 +206,7 @@ export async function syncDomainPrices(force = false): Promise<SyncResult> {
         .eq('id', product.id);
     }
 
-    return done({ ok: true, currency, updated, dropped });
+    return done({ ok: true, currency, updated, dropped, priceGroup: fetched.priceGroup ?? null });
   })().catch((error) => {
     console.error('Domain price sync failed', error instanceof Error ? error.message : 'unknown');
     inflight = null;
@@ -190,6 +215,11 @@ export async function syncDomainPrices(force = false): Promise<SyncResult> {
   });
 
   return inflight;
+}
+
+/** Dernier résultat de synchronisation : sert au diagnostic admin, pas au rendu client. */
+export function lastSyncResult(): { at: number; result: SyncResult } {
+  return lastSync;
 }
 
 /** Grille vendable telle qu'elle est en base (donc telle que le tunnel la facture). */

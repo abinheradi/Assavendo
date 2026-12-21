@@ -948,7 +948,7 @@ h2.display { font-size: clamp(1.6rem, 2.8vw, 2.4rem); }
 .domain-state { display: inline-flex; align-items: center; gap: 5px; font-size: 0.82rem; font-weight: 600; }
 .domain-state-ok { color: var(--success, #067647); }
 .domain-state-no { color: var(--danger, #b42318); }
-.domain-state-warn { color: #b54708; }
+.domain-state-warn { color: var(--warning); }
 .domain-points { list-style: none; padding: 0; display: grid; gap: 12px; }
 .domain-points li { display: flex; gap: 10px; align-items: flex-start; color: var(--text); }
 .domain-points svg { flex: none; margin-top: 2px; color: var(--success, #067647); }
@@ -957,12 +957,28 @@ h2.display { font-size: clamp(1.6rem, 2.8vw, 2.4rem); }
   .domain-search-form .btn { width: 100%; }
 }
 
-/* Parcours domaine : étapes numérotées et FAQ dépliante (pages Domaines et Aide). */
+/* Parcours domaine : étapes numérotées et FAQ dépliante (pages Domaines et Aide).
+   Couleurs prises dans les jetons du thème : en mode sombre, un fond blanc en dur rendait
+   le texte illisible. */
 .domain-steps { list-style: none; padding: 0; margin: 0; display: grid; gap: 14px; counter-reset: step; }
-.domain-steps li { display: grid; gap: 4px; padding: 14px 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface, #fff); }
-.domain-steps strong { font-size: 0.95rem; }
-.domain-steps span { font-size: 0.88rem; color: var(--muted); line-height: 1.5; }
+.domain-steps li {
+  display: grid;
+  gap: 4px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-sm);
+}
+.domain-steps strong { font-size: 0.95rem; color: var(--text); }
+.domain-steps span { font-size: 0.88rem; color: var(--text-muted); line-height: 1.5; }
 .domain-faq { display: grid; gap: 10px; }
-.domain-faq details { border: 1px solid var(--border); border-radius: 12px; padding: 12px 16px; background: var(--surface, #fff); }
-.domain-faq summary { cursor: pointer; font-weight: 600; font-size: 0.92rem; }
-.domain-faq details p { margin: 10px 0 0; font-size: 0.88rem; color: var(--muted); line-height: 1.55; }
+.domain-faq details {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  padding: 12px 16px;
+  background: var(--bg-elevated);
+}
+.domain-faq summary { cursor: pointer; font-weight: 600; font-size: 0.92rem; color: var(--text); }
+.domain-faq details p { margin: 10px 0 0; font-size: 0.88rem; color: var(--text-muted); line-height: 1.55; }
+.domain-faq details[open] summary { margin-bottom: 2px; }

@@ -57,7 +57,10 @@ déjà encaissé.
    (`AVAILABLE`, `NOTAVAILABLE`, `UNSUPPORTEDTLD`…), `info.price`, `isPremium`,
    `isDocumentRequired`. 1 point de quota, réponse mise en cache 10 s, 2 appels/s maximum.
    Dans la boutique : `POST /api/domains/check` → passerelle `POST /v1/domains/search`.
-2. **Prix** — **aucun prix n'est saisi à la main**. `lib/domains/catalog.ts`
+2. **Prix** — **aucun prix n'est saisi à la main**. La passerelle lit `GET /api/v1/resellers/me`
+   pour connaître le **groupe de prix du compte** (`resellerGroupName`) et retient la colonne
+   `prices[]` correspondante, pas « Standard » par défaut : un compte remisé ne doit pas être
+   facturé au tarif plein. `lib/domains/catalog.ts`
    (`syncDomainPrices`) lit `GET /api/v1/products/tlds` (gratuit, hors quota, cache 1 h côté
    passerelle), applique `DNA_MARGIN_PERCENT` via `salePriceMinor`, et écrit le résultat sur la
    variante de l'extension. Une extension que DNA ne tarife pas est désactivée : elle ne
@@ -132,5 +135,8 @@ seulement ce qu'il reçoit et quand.
 2. **Renouvellement** : `/domains/renew/check` puis `/domains/renew`, avec relances à J-30.
    Aujourd'hui un domaine acheté n'est pas renouvelé automatiquement.
 3. **Téléversement des pièces** pour les extensions qui en demandent (`/domains/documents`).
-4. **Tests en environnement OTE** (`https://ote.domainresellerapi.com` + clé de test) avant la
+4. **Diagnostic des prix** : `GET /api/admin/domains/prices?sync=1` force une synchronisation
+   et renvoie la raison exacte d'un échec (passerelle endormie, IP refusée, compte suspendu,
+   grille vide). C'est le premier endroit à regarder quand la page Domaines reste sans prix.
+5. **Tests en environnement OTE** (`https://ote.domainresellerapi.com` + clé de test) avant la
    première inscription réelle : le solde n'y est pas débité.

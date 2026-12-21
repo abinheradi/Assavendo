@@ -1,5 +1,4 @@
 import type { Metadata } from 'next';
-import { redirect } from 'next/navigation';
 import { ArrowRight, BadgeCheck, CheckCircle2, Globe2, MailCheck, ShieldCheck, Timer } from 'lucide-react';
 import { formatMinor } from '../../../lib/format';
 import { isLocale } from '../../../lib/i18n';
@@ -7,11 +6,9 @@ import { pageMetadata } from '../../../lib/seo';
 import { DomainSearch } from '../../../components/shop/domain-search';
 import { loadDomainOffer, syncDomainPrices } from '../../../lib/domains/catalog';
 
-/* La grille vient de DomainNameAPI : la page est rendue à la demande pour ne jamais figer un
-   prix au moment du build. */
+/* La grille est rafraîchie depuis le registrar à chaque rendu : la page ne doit jamais figer
+   un prix au moment du build. */
 export const dynamic = 'force-dynamic';
-
-const DOMAIN_SLUG = 'nom-de-domaine';
 
 export async function generateMetadata({ params }: { params: Promise<{ locale: string }> }): Promise<Metadata> {
   const { locale: raw } = await params;
@@ -21,8 +18,8 @@ export async function generateMetadata({ params }: { params: Promise<{ locale: s
     path: `/${locale}/domaines`,
     title: locale === 'fr' ? 'Rechercher un nom de domaine' : 'Search for a domain name',
     description: locale === 'fr'
-      ? 'Vérifiez la disponibilité réelle d’un nom de domaine chez le registre, comparez les extensions vendues et commandez en ligne. Enregistrement sous un jour ouvré.'
-      : 'Check a domain name against the registry, compare the extensions we sell and order online. Registered within one business day.',
+      ? 'Cherchez votre nom de domaine, comparez les extensions disponibles et commandez en ligne. Votre domaine est enregistré à votre nom sous un jour ouvré.'
+      : 'Search your domain name, compare available extensions and order online. Your domain is registered in your name within one business day.',
   });
 }
 
@@ -31,29 +28,28 @@ export default async function DomainsPage({ params }: { params: Promise<{ locale
   const locale = isLocale(raw) ? raw : 'fr';
   const fr = locale === 'fr';
 
-  /* La grille est réalignée sur DNA en tâche de fond : la page ne doit pas attendre le réveil de
-     l'instance Render gratuite (jusqu'à une minute). La recherche, elle, attend la
-     synchronisation — c'est là que le prix doit être juste. */
+  /* Rafraîchissement en tâche de fond : la page ne doit pas attendre le réveil de la passerelle.
+     La recherche, elle, attend la grille — c'est là que le prix doit être juste. */
   void syncDomainPrices().catch(() => null);
   const offer = await loadDomainOffer();
   const currency = offer.currency;
   const tiers = offer.tiers;
-  const sellable = Boolean(offer.productId) && tiers.length > 0;
+  const priced = tiers.length > 0;
 
   const steps = fr
     ? [
-        { title: '1. Cherchez votre nom', text: 'Tapez le nom seul (par exemple « assavendo »). Nous interrogeons le registre pour toutes les extensions vendues, en une fois.' },
-        { title: '2. Choisissez une extension disponible', text: 'Le prix affiché est le prix de vente à l’année, celui que vous paierez. Une extension déjà prise ou vendue en premium n’est pas proposée à l’achat.' },
-        { title: '3. Payez et désignez le titulaire', text: 'Au paiement, vous indiquez le nom, l’adresse postale, le pays et le téléphone du propriétaire du domaine. Ces informations partent chez le registre : elles doivent être exactes.' },
-        { title: '4. Nous enregistrons sous un jour ouvré', text: 'Le domaine est créé à votre nom. Vous recevez la confirmation de commande, puis les informations de gestion dès que le registre a validé.' },
-        { title: '5. Validez l’e-mail du registre', text: 'Le registre envoie un e-mail à l’adresse du titulaire. Il doit être validé sous 15 jours, sinon le domaine est suspendu.' },
+        { title: '1. Cherchez votre nom', text: 'Tapez le nom seul, par exemple « assavendo ». Nous vérifions en une seule fois toutes les extensions que nous proposons.' },
+        { title: '2. Choisissez votre extension', text: 'Le prix affiché est le prix annuel que vous payez, sans frais d’activation. Un nom déjà pris ou vendu en premium n’est pas proposé à l’achat.' },
+        { title: '3. Passez commande', text: 'Au paiement, vous indiquez qui sera propriétaire du domaine : nom complet, adresse, pays et téléphone. C’est ce dossier qui crée votre domaine.' },
+        { title: '4. Nous enregistrons sous un jour ouvré', text: 'Votre domaine est créé à votre nom, avec les serveurs adaptés à votre projet. Vous recevez la confirmation, puis vos informations de gestion.' },
+        { title: '5. Confirmez votre adresse e-mail', text: 'Un e-mail de confirmation vous est envoyé : cliquez sur le lien sous 15 jours. Passé ce délai, le domaine est suspendu — un clic suffit à le réactiver.' },
       ]
     : [
-        { title: '1. Search for your name', text: 'Type the name alone (for example “assavendo”). We ask the registry about every extension we sell, in one go.' },
-        { title: '2. Pick an available extension', text: 'The price shown is the yearly price you pay. A name already taken, or sold as a premium, is not offered for purchase.' },
-        { title: '3. Pay and name the holder', text: 'At checkout you give the owner’s full name, postal address, country and phone. Those details go to the registry: they must be accurate.' },
-        { title: '4. We register within one business day', text: 'The domain is created in your name. You receive the order confirmation, then the management details once the registry has validated.' },
-        { title: '5. Confirm the registry e-mail', text: 'The registry e-mails the holder. It must be confirmed within 15 days, otherwise the domain is suspended.' },
+        { title: '1. Search for your name', text: 'Type the name alone, for example “assavendo”. We check every extension we offer in one go.' },
+        { title: '2. Pick your extension', text: 'The price shown is the yearly price you pay, with no setup fee. A name already taken, or sold as premium, is not offered for purchase.' },
+        { title: '3. Place your order', text: 'At checkout you say who will own the domain: full name, address, country and phone. That record is what creates your domain.' },
+        { title: '4. We register within one business day', text: 'Your domain is created in your name, with the name servers your project needs. You receive the confirmation, then your management details.' },
+        { title: '5. Confirm your e-mail address', text: 'We e-mail you a confirmation link: click it within 15 days. After that the domain is suspended — one click is enough to restore it.' },
       ];
 
   return (
@@ -63,37 +59,36 @@ export default async function DomainsPage({ params }: { params: Promise<{ locale
         <h1 className="display">{fr ? 'Réservez votre nom de domaine' : 'Reserve your domain name'}</h1>
         <p className="lede">
           {fr
-            ? 'Disponibilité vérifiée en direct chez le registre. Vous cherchez, vous choisissez, vous payez : le domaine est enregistré à votre nom sous un jour ouvré.'
-            : 'Availability checked live with the registry. You search, you choose, you pay: the domain is registered in your name within one business day.'}
+            ? 'Disponibilité vérifiée en direct. Vous cherchez, vous choisissez, vous payez : votre domaine est enregistré à votre nom sous un jour ouvré.'
+            : 'Availability checked live. You search, you choose, you pay: your domain is registered in your name within one business day.'}
         </p>
       </div>
 
       <div className="container" style={{ paddingBottom: 24 }}>
-        {sellable ? (
-          <DomainSearch locale={locale} productId={offer.productId as string} />
-        ) : (
-          <div className="alert alert-info">
+        {!priced && (
+          <div className="alert alert-info" style={{ marginBottom: 16 }}>
             <Globe2 size={16} aria-hidden="true" />
             <div>
               {fr
-                ? 'Les tarifs des extensions sont en cours de chargement depuis le registrar (ils ne sont saisis à la main nulle part). Réessayez dans un instant ou écrivez-nous.'
-                : 'Extension prices are being loaded from the registrar (they are not entered by hand anywhere). Try again shortly or contact us.'}
+                ? 'Les tarifs d’une partie des extensions sont en cours de mise à jour. Vous pouvez déjà vérifier vos noms : les extensions prêtes s’affichent avec leur prix.'
+                : 'Prices for some extensions are being updated. You can already check your names: ready extensions appear with their price.'}
             </div>
           </div>
         )}
+        <DomainSearch locale={locale} productId={offer.productId} />
       </div>
 
-      {sellable && (
+      {priced && (
         <section className="section" style={{ paddingTop: 12 }}>
           <div className="container">
             <div className="section-head">
               <div>
                 <p className="eyebrow">{fr ? 'Tarifs' : 'Pricing'}</p>
-                <h2 className="display">{fr ? 'Les extensions vendues' : 'Extensions we sell'}</h2>
+                <h2 className="display">{fr ? 'Nos extensions' : 'Our extensions'}</h2>
               </div>
               {offer.pricedAt && (
                 <p className="summary-note" style={{ margin: 0 }}>
-                  {fr ? 'Tarifs revendeur du ' : 'Reseller prices of '}
+                  {fr ? 'Tarifs en vigueur au ' : 'Prices effective '}
                   {new Date(`${offer.pricedAt}T00:00:00Z`).toLocaleDateString(fr ? 'fr-FR' : 'en-GB', { day: '2-digit', month: 'long', year: 'numeric' })}
                 </p>
               )}
@@ -127,7 +122,7 @@ export default async function DomainsPage({ params }: { params: Promise<{ locale
           <div className="section-head">
             <div>
               <p className="eyebrow">{fr ? 'Comment ça marche' : 'How it works'}</p>
-              <h2 className="display">{fr ? 'De la recherche à la livraison' : 'From search to delivery'}</h2>
+              <h2 className="display">{fr ? 'De la recherche à la mise en service' : 'From search to go-live'}</h2>
             </div>
           </div>
           <ol className="domain-steps">
@@ -146,19 +141,19 @@ export default async function DomainsPage({ params }: { params: Promise<{ locale
           <div className="section-head">
             <div>
               <p className="eyebrow">{fr ? 'Ce que vous recevez' : 'What you receive'}</p>
-              <h2 className="display">{fr ? 'Votre domaine, à votre nom' : 'Your domain, in your name'}</h2>
+              <h2 className="display">{fr ? 'Votre domaine vous appartient' : 'The domain is yours'}</h2>
             </div>
           </div>
           <ul className="domain-points">
-            <li><BadgeCheck size={16} aria-hidden="true" /> {fr ? 'Vous êtes le titulaire officiel : le nom, l’adresse et l’e-mail saisis au paiement figurent dans le WHOIS.' : 'You are the official holder: the name, address and e-mail given at checkout appear in the WHOIS.'}</li>
-            <li><MailCheck size={16} aria-hidden="true" /> {fr ? 'Un e-mail de validation vous est envoyé par le registre : validez-le sous 15 jours pour éviter la suspension.' : 'The registry e-mails you a validation link: confirm it within 15 days to avoid suspension.'}</li>
-            <li><Globe2 size={16} aria-hidden="true" /> {fr ? 'Les serveurs de noms sont posés dès l’enregistrement. Dites-nous où votre site est hébergé : nous les ajustons, ou nous vous transmettons les identifiants à utiliser.' : 'Name servers are set at registration. Tell us where your site is hosted: we adjust them, or send you the records to use.'}</li>
-            <li><ShieldCheck size={16} aria-hidden="true" /> {fr ? 'Vous restez libre : le code d’autorisation de transfert vous est remis sur demande, il prouve votre propriété pour partir ailleurs.' : 'You stay free: the transfer authorisation code is available on request; it proves ownership if you move elsewhere.'}</li>
-            <li><Timer size={16} aria-hidden="true" /> {fr ? 'Renouvellement annuel : nous vous prévenons avant l’échéance, le domaine n’est jamais coupé sans avertissement.' : 'Annual renewal: we warn you before the expiry date; the domain is never cut off without notice.'}</li>
+            <li><BadgeCheck size={16} aria-hidden="true" /> {fr ? 'Le domaine est enregistré à votre nom, avec vos coordonnées : vous en êtes propriétaire, pas locataire.' : 'The domain is registered in your name, with your details: you own it, you are not renting it.'}</li>
+            <li><MailCheck size={16} aria-hidden="true" /> {fr ? 'Une confirmation vous est demandée sous 15 jours, sur l’adresse e-mail indiquée au paiement. C’est la seule démarche obligatoire.' : 'A confirmation is required within 15 days, at the e-mail address given at checkout. It is the only mandatory step.'}</li>
+            <li><Globe2 size={16} aria-hidden="true" /> {fr ? 'Nous mettons le domaine en service avec les serveurs de noms adaptés à votre projet : dites-nous où votre site est hébergé, nous configurons.' : 'We set the domain live with the name servers your project needs: tell us where your site is hosted and we configure it.'}</li>
+            <li><ShieldCheck size={16} aria-hidden="true" /> {fr ? 'Vous gardez la main : changement de serveurs ou de DNS à tout moment, sur simple demande.' : 'You stay in control: name servers and DNS changes at any time, on request.'}</li>
+            <li><Timer size={16} aria-hidden="true" /> {fr ? 'Renouvellement annuel : nous vous prévenons avant l’échéance, votre domaine n’est jamais coupé sans avertissement.' : 'Yearly renewal: we warn you before the expiry date; your domain is never cut off without notice.'}</li>
           </ul>
           <p style={{ marginTop: 18 }}>
             <a href={`/${locale}/aide/domaines`} className="btn btn-outline">
-              {fr ? 'Guide complet du domaine' : 'Full domain guide'} <ArrowRight size={15} aria-hidden="true" />
+              {fr ? 'Tout savoir sur votre domaine' : 'Everything about your domain'} <ArrowRight size={15} aria-hidden="true" />
             </a>
           </p>
         </div>

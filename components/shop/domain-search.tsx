@@ -34,7 +34,7 @@ interface Answer {
  * leur disponibilité réelle chez le registre et leur prix, puis on met celle qu'on veut au
  * panier — avec le nom complet déjà rempli.
  */
-export function DomainSearch({ locale, productId }: { locale: Locale; productId: string }) {
+export function DomainSearch({ locale, productId }: { locale: Locale; productId: string | null }) {
   const store = useStore();
   const fr = locale === 'fr';
   const [term, setTerm] = useState('');
@@ -42,6 +42,9 @@ export function DomainSearch({ locale, productId }: { locale: Locale; productId:
   const [answer, setAnswer] = useState<Answer | null>(null);
   const [error, setError] = useState('');
   const [adding, setAdding] = useState<string | null>(null);
+  /* La grille de prix peut arriver pendant que le client tape : une recherche refusée pour
+     « tarifs indisponibles » est retentée une fois automatiquement. */
+  const retried = useRef(false);
   const [added, setAdded] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -77,9 +80,15 @@ export function DomainSearch({ locale, productId }: { locale: Locale; productId:
           return;
         }
         if (data.error === 'prices_unavailable') {
+          if (!retried.current) {
+            retried.current = true;
+            setBusy(true);
+            window.setTimeout(() => { void search(raw); }, 4000);
+            return;
+          }
           setError(fr
-            ? 'Les tarifs des extensions sont en cours de chargement depuis le registrar. Réessayez dans un instant.'
-            : 'Extension prices are being loaded from the registrar. Try again in a moment.');
+            ? 'Les tarifs de cette extension sont en cours de mise à jour. Réessayez dans un instant, ou écrivez-nous : nous vous répondons avec le prix exact.'
+            : 'Prices for this extension are being updated. Try again in a moment, or contact us: we will answer with the exact price.');
           return;
         }
         setAnswer(data);
@@ -97,6 +106,10 @@ export function DomainSearch({ locale, productId }: { locale: Locale; productId:
       setAdding(row.variantId);
       setError('');
       try {
+        if (!productId) {
+          setError(fr ? 'La commande n’est pas encore ouverte. Réessayez dans un instant.' : 'Ordering is not open yet. Try again in a moment.');
+          return;
+        }
         /* Une ligne = un domaine : quantité 1, variante = l'extension, valeur = le nom complet. */
         const result = await store.addToCart(productId, 1, row.variantId, row.domain);
         if (!result.ok) {
@@ -120,6 +133,7 @@ export function DomainSearch({ locale, productId }: { locale: Locale; productId:
         className="domain-search-form"
         onSubmit={(event) => {
           event.preventDefault();
+          retried.current = false;
           void search(term);
         }}
         role="search"
@@ -165,7 +179,7 @@ export function DomainSearch({ locale, productId }: { locale: Locale; productId:
 
       {busy && (
         <p className="domain-hint" role="status" aria-live="polite">
-          {fr ? 'Interrogation du registre… (le service peut mettre jusqu’à une minute à se réveiller)' : 'Asking the registry… (the service may take up to a minute to wake up)'}
+          {fr ? 'Vérification en cours…' : 'Checking…'}
         </p>
       )}
 
@@ -188,7 +202,7 @@ export function DomainSearch({ locale, productId }: { locale: Locale; productId:
                   <tr key={row.variantId}>
                     <td>
                       <span className="cell-main">{row.domain}</span>
-                      {row.needsDocuments ? <span className="cell-sub">{fr ? 'pièces justificatives demandées par le registre' : 'registry asks for documents'}</span> : null}
+                      {row.needsDocuments ? <span className="cell-sub">{fr ? 'un justificatif peut être demandé' : 'a document may be required'}</span> : null}
                     </td>
                     <td>
                       {available && <span className="domain-state domain-state-ok">{fr ? 'Disponible' : 'Available'}</span>}
@@ -243,8 +257,8 @@ export function DomainSearch({ locale, productId }: { locale: Locale; productId:
       {answer && rows.length > 0 && answer.configured === false && (
         <p className="domain-hint" style={{ marginTop: 12 }}>
           {fr
-            ? 'Les prix sont affichés, mais la vérification en direct est momentanément indisponible.'
-            : 'Prices are shown, but the live check is momentarily unavailable.'}
+            ? 'Les prix sont affichés, mais la vérification en direct est momentanément indisponible : réessayez dans un instant.'
+            : 'Prices are shown, but the live check is momentarily unavailable: try again in a moment.'}
         </p>
       )}
     </div>
