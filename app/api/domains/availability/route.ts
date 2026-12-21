@@ -65,7 +65,13 @@ export async function POST(request: NextRequest) {
      On les lit en base plutôt que de les coder en dur, pour qu'ajouter un TLD dans l'admin
      suffise à le voir apparaître dans la recherche. La grille de prix, elle, est réalignée sur
      DomainNameAPI avant lecture : un prix affiché ici est un prix facturable. */
-  await syncDomainPrices().catch(() => null);
+  /* On attend la grille, mais pas indéfiniment : la recherche elle-même a besoin du temps
+     restant (la passerelle gratuite peut mettre une minute à se réveiller). Au-delà de 20 s,
+     la synchronisation continue en tâche de fond et la requête répond avec ce qu'elle a. */
+  await Promise.race([
+    syncDomainPrices().catch(() => null),
+    new Promise((resolve) => setTimeout(resolve, 20_000)),
+  ]);
   const sb = createPublicClient();
   const { data: product } = await sb
     .from('products')
