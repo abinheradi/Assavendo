@@ -115,7 +115,7 @@ export function cloudflareProvider(token: string, accountId?: string): DnsProvid
      * Contrôle de connexion depuis l'admin : le jeton est-il valide, et voit-il au moins les zones
      * du compte ? On lit `result_info.total_count` plutôt que la liste, pour ne rien télécharger.
      */
-    async verify(): Promise<DnsResult<{ zones: number }>> {
+    async verify(): Promise<DnsResult<{ zones: number; account: boolean }>> {
       let response: Response;
       try {
         response = await fetch(`${API}/zones?per_page=1`, {
@@ -128,7 +128,22 @@ export function cloudflareProvider(token: string, accountId?: string): DnsProvid
       }
       const body = (await response.json().catch(() => null)) as CfEnvelope<unknown> | null;
       if (!response.ok || !body?.success) return failure(response.status, body);
-      return { ok: true, value: { zones: Number(body.result_info?.total_count ?? 0) } };
+      /* L'identifiant de compte sert uniquement à créer une zone : s'il est faux, le test doit le
+         dire maintenant plutôt qu'au premier domaine vendu. */
+      let account = true;
+      if (accountId) {
+        try {
+          const check = await fetch(`${API}/accounts/${encodeURIComponent(accountId)}`, {
+            headers: { Authorization: `Bearer ${token}` },
+            cache: 'no-store',
+            signal: AbortSignal.timeout(TIMEOUT_MS),
+          });
+          account = check.ok;
+        } catch {
+          account = false;
+        }
+      }
+      return { ok: true, value: { zones: Number(body.result_info?.total_count ?? 0), account } };
     },
 
     findZone,

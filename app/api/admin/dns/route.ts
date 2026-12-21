@@ -3,6 +3,7 @@ import { getAdminContext } from '../../../../lib/admin';
 import { createAdminClient } from '../../../../lib/supabase/admin';
 import { loadDnsConfig, resetDnsConfigCache, reportDnsFailure, readZone } from '../../../../lib/dns';
 import { recordFqdn } from '../../../../lib/dns/provider';
+import { updateNameServers } from '../../../../lib/domains/dna';
 
 export const dynamic = 'force-dynamic';
 
@@ -31,7 +32,7 @@ export async function GET() {
   const config = await loadDnsConfig(true);
   const sb = createAdminClient();
 
-  const [{ data: records }, { data: zones }] = await Promise.all([
+  const [{ data: records }, { data: zones }, { data: registrations }] = await Promise.all([
     sb.from('domain_dns_records')
       .select('id,domain_name,record_type,host,content,ttl,priority,status,error_message,provider,created_at')
       .neq('status', 'deleted')
@@ -41,7 +42,13 @@ export async function GET() {
       .select('domain_name,provider,nameservers,status,activated_at,updated_at')
       .order('updated_at', { ascending: false })
       .limit(100),
+    sb.from('domain_registrations')
+      .select('domain_name,state,nameservers,created_at')
+      .order('created_at', { ascending: false })
+      .limit(100),
   ]);
+
+  const zoneByDomain = new Map((zones ?? []).map((z) => [String((z as Record<string, unknown>).domain_name), z]));
 
   return NextResponse.json({
     provider: config.provider,
@@ -50,6 +57,18 @@ export async function GET() {
     tokenPresent: Boolean((process.env.DNS_PROVIDER_TOKEN ?? '').trim()),
     accountPresent: Boolean((process.env.DNS_ACCOUNT_ID ?? '').trim()),
     zones: zones ?? [],
+    /* Domaines vendus : sans zone, on peut en créer une d'un clic, puis déléguer les serveurs de
+       noms. C'est l'amorçage des domaines déjà enregistrés avant le branchement du fournisseur. */
+    domains: (registrations ?? []).map((row) => {
+      const r = row as Record<string, unknown>;
+      const name = String(r.domain_name);
+      return {
+        domain: name,
+        state: String(r.state ?? ''),
+        nameservers: Array.isArray(r.nameservers) ? (r.nameservers as string[]) : [],
+        hasZone: zoneByDomain.has(name),
+      };
+    }),
     records: (records ?? []).map((row) => {
       const r = row as Record<string, unknown>;
       const domain = String(r.domain_name);
@@ -98,6 +117,60 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ ok: true, provider });
   }
 
+  /* ---- créer la zone d'un domaine déjà enregistré ------------------------------- */
+  if (action === 'create-zone') {
+    const domain = String(body.domain ?? '').trim().toLowerCase();
+    const { data: registration } = await sb
+      .from('domain_registrations')
+      .select('domain_name')
+      .eq('domain_name', domain)
+      .maybeSingle();
+    if (!registration) return NextResponse.json({ error: 'Domaine inconnu.' }, { status: 404 });
+
+    const config = await loadDnsConfig(true);
+    if (!config.client) return NextResponse.json({ error: 'Aucun fournisseur DNS opérationnel.' }, { status: 400 });
+    const zone = await config.client.ensureZone(domain);
+    if (!zone.ok) {
+      await reportDnsFailure(domain, 'admin-create-zone', zone.code, zone.detail);
+      return NextResponse.json({ error: `Le fournisseur a refusé (${zone.code}).` }, { status: 502 });
+    }
+    const nameservers = zone.value.nameservers.map((ns) => ns.toLowerCase());
+    const { error } = await sb.from('domain_dns_zones').upsert({
+      domain_name: domain,
+      provider: config.client.name,
+      provider_zone_id: zone.value.id,
+      nameservers,
+      status: 'pending',
+      updated_at: new Date().toISOString(),
+    }, { onConflict: 'domain_name' });
+    if (error) return NextResponse.json({ error: 'Enregistrement impossible.' }, { status: 500 });
+    return NextResponse.json({ ok: true, domain, nameservers, status: 'pending' });
+  }
+
+  /* ---- déléguer la zone : serveurs de noms posés chez le registraire ------------ */
+  if (action === 'delegate') {
+    const domain = String(body.domain ?? '').trim().toLowerCase();
+    const zone = await readZone(domain);
+    if (!zone) return NextResponse.json({ error: 'Aucune zone pour ce domaine.' }, { status: 404 });
+    if (zone.nameservers.length < 2) return NextResponse.json({ error: 'La zone ne fournit pas deux serveurs de noms.' }, { status: 400 });
+
+    const result = await updateNameServers(domain, zone.nameservers);
+    if (!result.ok) {
+      await reportDnsFailure(domain, 'admin-delegate', 'registrar_refused', result.error ?? 'unknown');
+      return NextResponse.json({ error: 'Le registraire a refusé le changement de serveurs de noms.' }, { status: 502 });
+    }
+    await sb.from('domain_dns_zones').update({
+      status: 'active',
+      activated_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    }).eq('domain_name', domain);
+    await sb.from('domain_registrations').update({
+      nameservers: zone.nameservers,
+      updated_at: new Date().toISOString(),
+    }).eq('domain_name', domain);
+    return NextResponse.json({ ok: true, domain, nameservers: zone.nameservers, status: 'active' });
+  }
+
   /* ---- test de connexion -------------------------------------------------------- */
   if (action === 'test') {
     const config = await loadDnsConfig(true);
@@ -117,7 +190,12 @@ export async function POST(request: NextRequest) {
       await reportDnsFailure('(test)', 'verify', checked.code, checked.detail);
       return NextResponse.json({ ok: false, problem: checked.code, detail: checked.detail }, { status: 200 });
     }
-    return NextResponse.json({ ok: true, zones: checked.value.zones, accountPresent: Boolean((process.env.DNS_ACCOUNT_ID ?? '').trim()) });
+    return NextResponse.json({
+      ok: true,
+      zones: checked.value.zones,
+      account: checked.value.account,
+      accountPresent: Boolean((process.env.DNS_ACCOUNT_ID ?? '').trim()),
+    });
   }
 
   /* ---- marquer une demande comme appliquée (file d'attente) --------------------- */

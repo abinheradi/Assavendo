@@ -36,6 +36,7 @@ interface DnsState {
   tokenPresent: boolean;
   accountPresent: boolean;
   zones: Array<{ domain_name: string; provider: string; nameservers: string[]; status: string; activated_at: string | null }>;
+  domains: Array<{ domain: string; state: string; nameservers: string[]; hasZone: boolean }>;
   records: DnsRecordRow[];
 }
 
@@ -58,6 +59,12 @@ const LABELS = {
   apply: { fr: 'Marquer appliqué', en: 'Mark as applied' },
   reject: { fr: 'Refuser', en: 'Reject' },
   loadFailed: { fr: 'Impossible de charger l’état DNS.', en: 'DNS state could not be loaded.' },
+  domainsTitle: { fr: 'Domaines vendus', en: 'Sold domains' },
+  createZone: { fr: 'Créer la zone', en: 'Create zone' },
+  delegate: { fr: 'Déléguer les serveurs de noms', en: 'Delegate name servers' },
+  noDomains: { fr: 'Aucun domaine enregistré pour l’instant.', en: 'No registered domain yet.' },
+  zoneReady: { fr: 'Zone prête. Déléguez les serveurs de noms pour l’activer.', en: 'Zone ready. Delegate the name servers to activate it.' },
+  delegated: { fr: 'Serveurs de noms posés chez le registraire.', en: 'Name servers set at the registrar.' },
 } as const;
 
 type Key = keyof typeof LABELS;
@@ -105,6 +112,22 @@ export function DnsSettingsPanel({ lang }: { lang: AdminLang }) {
       if (result?.ok) toast('success', fr ? 'Connexion vérifiée.' : 'Connection verified.');
     } catch (e) {
       setTest({ ok: false, detail: e instanceof Error ? e.message : 'Error' });
+    } finally {
+      setBusy('');
+    }
+  }
+
+  async function zoneAction(action: 'create-zone' | 'delegate', domain: string) {
+    setBusy(`${action}:${domain}`);
+    try {
+      const result = await api('/api/admin/dns', 'POST', { action, domain });
+      toast('success', action === 'create-zone' ? t('zoneReady') : t('delegated'));
+      if (result?.nameservers && action === 'create-zone') {
+        /* Rien à faire de plus ici : la liste se recharge et le bouton « Déléguer » apparaît. */
+      }
+      await load();
+    } catch (e) {
+      toast('error', e instanceof Error ? e.message : 'Error');
     } finally {
       setBusy('');
     }
@@ -171,9 +194,64 @@ export function DnsSettingsPanel({ lang }: { lang: AdminLang }) {
           {test && (
             <Alert kind={test.ok ? 'success' : 'error'}>
               {test.ok
-                ? (fr ? `Jeton valide — ${test.zones ?? 0} zone(s) visible(s).` : `Token valid — ${test.zones ?? 0} zone(s) visible.`)
+                ? (fr
+                  ? `Jeton valide — ${test.zones ?? 0} zone(s) visible(s)${(test as { account?: boolean }).account === false ? '. Attention : l’identifiant de compte ne répond pas, la création de zone échouera.' : ', compte accessible.'}`
+                  : `Token valid — ${test.zones ?? 0} zone(s) visible${(test as { account?: boolean }).account === false ? '. Warning: the account ID does not answer, zone creation will fail.' : ', account reachable.'}`)
                 : (test.detail || test.problem || (fr ? 'Échec du test.' : 'Test failed.'))}
             </Alert>
+          )}
+
+          <h3 className="adm-card-subtitle">{t('domainsTitle')}</h3>
+          {state.domains.length === 0 ? (
+            <p style={{ color: 'var(--adm-ink-3)' }}>{t('noDomains')}</p>
+          ) : (
+            <div className="adm-table-wrap">
+              <table className="adm-table">
+                <thead>
+                  <tr>
+                    <th>{fr ? 'Domaine' : 'Domain'}</th>
+                    <th>{fr ? 'État' : 'State'}</th>
+                    <th>{fr ? 'Serveurs de noms' : 'Name servers'}</th>
+                    <th />
+                  </tr>
+                </thead>
+                <tbody>
+                  {state.domains.map((domain) => (
+                    <tr key={domain.domain}>
+                      <td>{domain.domain}</td>
+                      <td>
+                        <span className={`badge ${domain.hasZone ? 'badge-success' : 'badge-warning'}`}>
+                          {domain.hasZone ? (fr ? 'zone DNS' : 'DNS zone') : (fr ? 'sans zone' : 'no zone')}
+                        </span>
+                      </td>
+                      <td style={{ maxWidth: 260, overflowWrap: 'anywhere', fontSize: '0.8rem' }}>
+                        {(domain.nameservers.length ? domain.nameservers : ['—']).join(', ')}
+                      </td>
+                      <td style={{ whiteSpace: 'nowrap' }}>
+                        {!domain.hasZone && (
+                          <Btn
+                            variant="secondary"
+                            onClick={() => void zoneAction('create-zone', domain.domain)}
+                            disabled={!state.ready || busy === `create-zone:${domain.domain}`}
+                          >
+                            {t('createZone')}
+                          </Btn>
+                        )}
+                        {domain.hasZone && (
+                          <Btn
+                            variant="ghost"
+                            onClick={() => void zoneAction('delegate', domain.domain)}
+                            disabled={busy === `delegate:${domain.domain}`}
+                          >
+                            {t('delegate')}
+                          </Btn>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
 
           <h3 className="adm-card-subtitle">{t('zones')}</h3>
