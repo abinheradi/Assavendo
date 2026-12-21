@@ -159,7 +159,8 @@ export async function syncDomainPrices(force = false): Promise<SyncResult> {
     const margin = marginPercent();
     const pricedAt = new Date().toISOString().slice(0, 10);
     const now = new Date().toISOString();
-    const rows: Record<string, unknown>[] = [];
+    const updates: Record<string, unknown>[] = [];
+    const inserts: Record<string, unknown>[] = [];
     let created = 0;
     let updated = 0;
     let dropped = 0;
@@ -179,7 +180,7 @@ export async function syncDomainPrices(force = false): Promise<SyncResult> {
       const periods = Array.isArray(cost.registrationPeriods) ? cost.registrationPeriods.map(Number) : [];
       if (periods.length > 0 && !periods.includes(1)) {
         if (previous && previous.active !== false) {
-          rows.push({ ...previous, active: false, attributes: { ...attributes, tld: `.${tld}` }, updated_at: now });
+          updates.push({ ...previous, active: false, attributes: { ...attributes, tld: `.${tld}` }, updated_at: now });
           dropped += 1;
         }
         continue;
@@ -207,7 +208,7 @@ export async function syncDomainPrices(force = false): Promise<SyncResult> {
       };
 
       if (!previous) {
-        rows.push({
+        inserts.push({
           product_id: product.id,
           name_en: `.${tld}`,
           name_fr: `.${tld}`,
@@ -232,7 +233,7 @@ export async function syncDomainPrices(force = false): Promise<SyncResult> {
         cheapest = cheapest === null || price < cheapest ? price : cheapest;
         continue;
       }
-      rows.push({ ...previous, price_override_minor: price, active: true, attributes: nextAttributes, updated_at: now });
+      updates.push({ ...previous, price_override_minor: price, active: true, attributes: nextAttributes, updated_at: now });
       updated += 1;
       cheapest = cheapest === null || price < cheapest ? price : cheapest;
     }
@@ -243,26 +244,35 @@ export async function syncDomainPrices(force = false): Promise<SyncResult> {
       if (byTld.has(tld)) continue;
       if (variant.active === false) continue;
       const attributes = (variant.attributes && typeof variant.attributes === 'object' ? variant.attributes : {}) as Record<string, unknown>;
-      rows.push({ ...variant, active: false, attributes: { ...attributes, tld: `.${tld}` }, updated_at: now });
+      updates.push({ ...variant, active: false, attributes: { ...attributes, tld: `.${tld}` }, updated_at: now });
       dropped += 1;
     }
 
-    /* Écriture par paquets : une cinquantaine de variantes à la main tiendrait, plusieurs
-       centaines non. */
-    for (let index = 0; index < rows.length; index += UPSERT_CHUNK) {
-      const chunk = rows.slice(index, index + UPSERT_CHUNK);
-      const { error } = await sb.from('product_variants').upsert(chunk, { onConflict: 'id', defaultToNull: false });
-      if (error) {
-        console.error('Domain variant upsert failed', error.message);
-        return done({
-          ok: false,
-          reason: 'product_missing',
-          currency,
-          detail: `write_failed: ${error.message}`,
-          created,
-          updated,
-          dropped,
-        });
+    /* Écriture par paquets, et en deux passes : les lignes existantes (avec `id`) d'un côté,
+       les nouvelles de l'autre. Un lot mixte dépend d'un comportement de PostgREST sur les
+       colonnes absentes — deux lots homogènes, non. */
+    const batches: { rows: Record<string, unknown>[]; existing: boolean }[] = [
+      { rows: updates, existing: true },
+      { rows: inserts, existing: false },
+    ];
+    for (const batch of batches) {
+      for (let index = 0; index < batch.rows.length; index += UPSERT_CHUNK) {
+        const chunk = batch.rows.slice(index, index + UPSERT_CHUNK);
+        const { error } = await sb
+          .from('product_variants')
+          .upsert(chunk, batch.existing ? { onConflict: 'id' } : { ignoreDuplicates: true });
+        if (error) {
+          console.error('Domain variant write failed', error.message);
+          return done({
+            ok: false,
+            reason: 'product_missing',
+            currency,
+            detail: `write_failed: ${error.message}`,
+            created,
+            updated,
+            dropped,
+          });
+        }
       }
     }
 
