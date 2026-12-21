@@ -199,8 +199,20 @@ garde-fous des routes.
   `av_release_expired_reservations`, `av_submit_contact_request`, `av_consume_download`,
   `av_get_download_grant`, `pause_supplier_fulfilment`, `admin_convert_accounting_currency` aussi.
 
-Les routes concernées (suivi de commande, contact, panier, téléchargements) utilisent la clé de
-service. Vérifié en base : `anon_exec = false`, `svc_exec = true` pour les seize.
+Les routes concernées (suivi de commande, contact, panier, téléchargements, conversion comptable)
+utilisent la clé de service.
+
+**Point d'attention, assumé :** la base est commune avec le site en production, qui exécute encore
+le code de `main`. Révoquer ces droits avant le déploiement coupait le suivi de commande, le
+formulaire de contact et les codes promo du site en ligne. Les deux migrations ont donc été
+appliquées, puis **six** fonctions encore utilisées par la version en production ont été
+temporairement réouvertes : `av_lookup_order`, `av_submit_contact_request`, `av_get_coupon`,
+`av_coupon_customer_redemptions`, `av_has_prior_paid_order` (rôle `anon`) et
+`admin_convert_accounting_currency` (rôle `authenticated`). Les onze autres sont fermées pour de
+bon : inventaire, téléchargements, réclamations Stripe, coupons transactionnels.
+
+**Après la fusion de cette branche, relancer les deux migrations `20261227130000` et
+`20261227131000`** : elles sont idempotentes et referment les six restantes.
 
 ### 7.7 Remboursements : montants justes
 

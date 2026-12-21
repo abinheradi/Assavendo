@@ -2,6 +2,7 @@ import { revalidateTag } from 'next/cache';
 import { NextRequest, NextResponse } from 'next/server';
 import { revalidateStorefront } from '../../../../lib/revalidate-store';
 import { getAdminContext } from '../../../../lib/admin';
+import { createAdminClient } from '../../../../lib/supabase/admin';
 import { getFxRate } from '../../../../lib/rates';
 import { convertMinor } from '../../../../lib/commerce/pricing';
 
@@ -227,7 +228,10 @@ export async function POST(request: NextRequest) {
       value: conv(c.value) ?? 0,
     }));
 
-    const { data: result, error: rpcError } = await supabase.rpc('admin_convert_accounting_currency', {
+    /* Rôle serveur : la conversion réécrit tous les prix, toutes les zones et tous les coupons.
+       Exécutable par `authenticated`, elle était joignable en direct par n'importe quel compte
+       connecté, sans passer par le contrôle administrateur + second facteur de cette route. */
+    const { data: result, error: rpcError } = await createAdminClient().rpc('admin_convert_accounting_currency', {
       p_currency: next,
       p_products: productUpdates,
       p_zones: zoneUpdates,
