@@ -14,9 +14,22 @@ export interface DomainDefaults {
   lockAfterRegister: boolean;
   privacyAfterRegister: boolean;
   renewalHorizonDays: number;
+  /** Marge appliquée au tarif revendeur, en pourcentage du coût. */
+  marginPercent: number;
 }
 
 const FALLBACK_NAMESERVERS = ['tr.apiname.com', 'eu.apiname.com'];
+
+/** Priorité : réglage en base → `DNA_MARGIN_PERCENT` → 25 %. */
+export function resolveMargin(storedValue: unknown): number {
+  const stored = Number(storedValue);
+  if (storedValue !== null && storedValue !== undefined && Number.isFinite(stored) && stored >= 0 && stored <= 200) {
+    return stored;
+  }
+  const fromEnv = Number(process.env.DNA_MARGIN_PERCENT);
+  if (Number.isFinite(fromEnv) && fromEnv >= 0 && fromEnv <= 200) return fromEnv;
+  return 25;
+}
 
 export async function loadDomainDefaults(supabase: SupabaseClient): Promise<DomainDefaults> {
   const keys = [
@@ -25,6 +38,7 @@ export async function loadDomainDefaults(supabase: SupabaseClient): Promise<Doma
     'domain_lock_after_register',
     'domain_privacy_after_register',
     'domain_renewal_horizon_days',
+    'domain_margin_percent',
   ];
   let rows: Array<{ key: string; value: unknown }> = [];
   try {
@@ -69,5 +83,10 @@ export async function loadDomainDefaults(supabase: SupabaseClient): Promise<Doma
        donnaient une case cochée à l'écran pour un comportement contraire côté serveur. */
     privacyAfterRegister: bool('domain_privacy_after_register', true),
     renewalHorizonDays: int('domain_renewal_horizon_days', 14, 3, 60),
+    /* 25 % par défaut : sous ce seuil, les frais d'encaissement (2,9 % + 0,30 $) mangent la
+       marge sur les extensions chères — 322 des 724 extensions se vendaient à perte avec le
+       plancher « coût + 1 $ » qui prévalait avant ce réglage. Le réglage en base gagne ; la
+       variable d'environnement ne sert plus que de repli pour une installation neuve. */
+    marginPercent: resolveMargin(read('domain_margin_percent')),
   };
 }

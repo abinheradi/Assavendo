@@ -17,13 +17,14 @@
 import { createAdminClient, createPublicClient, isSupabaseConfigured } from '../supabase/admin';
 import { fetchTldCatalogueDetailed, type TldPrice } from './dna';
 import { salePriceMinor } from './pricing';
+import { loadDomainDefaults } from './settings';
 
 export const DOMAIN_SLUG = 'nom-de-domaine';
 /** DNA plafonne `bulk-search` à 30 noms : on ne met pas plus d'extensions en avant. */
 export const MAX_FEATURED = 30;
 
-/** Marge appliquée au tarif revendeur. 0 par défaut : le prix de vente suit le coût DNA. */
-const DEFAULT_MARGIN = 0;
+/** Repli utilisé seulement si la base est injoignable : même valeur que le réglage par défaut. */
+const DEFAULT_MARGIN = 25;
 /* Une grille de prix ne bouge pas d'une minute à l'autre ; inutile d'interroger DNA à chaque
    recherche. La passerelle garde elle-même la liste une heure. */
 const SYNC_TTL_MS = 10 * 60 * 1000;
@@ -178,7 +179,9 @@ export async function syncDomainPrices(force = false): Promise<SyncResult> {
       maxPosition = Math.max(maxPosition, Number(variant.position) || 0);
     }
 
-    const margin = marginPercent();
+    /* La marge est un réglage de la boutique (Admin › Réglages › Noms de domaine), pas une
+       variable d'environnement : le propriétaire la change sans redéploiement. */
+    const margin = (await loadDomainDefaults(sb).catch(() => null))?.marginPercent ?? marginPercent();
     const pricedAt = new Date().toISOString().slice(0, 10);
     const now = new Date().toISOString();
     const updates: Record<string, unknown>[] = [];

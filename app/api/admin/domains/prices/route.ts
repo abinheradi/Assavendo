@@ -3,8 +3,9 @@ import { revalidateTag } from 'next/cache';
 import { getAdminContext } from '../../../../../lib/admin';
 import { revalidateStorefront } from '../../../../../lib/revalidate-store';
 import { fetchTldCatalogueDetailed, type TldPrice } from '../../../../../lib/domains/dna';
-import { salePriceMinor } from '../../../../../lib/domains/pricing';
+import { netMarginMinor, salePriceMinor } from '../../../../../lib/domains/pricing';
 import { lastSyncResult, syncDomainPrices } from '../../../../../lib/domains/catalog';
+import { loadDomainDefaults } from '../../../../../lib/domains/settings';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -15,7 +16,7 @@ export const maxDuration = 60;
    du panier et celui que DNA facture au client final soient le même nombre. Le réglage local
    n'existe que pour un test ponctuel : 0 par défaut. */
 const DOMAIN_SLUG = 'nom-de-domaine';
-const DEFAULT_MARGIN = 0;
+const DEFAULT_MARGIN = 25;
 
 async function guard() {
   const c = await getAdminContext();
@@ -25,7 +26,11 @@ async function guard() {
   return { c, r: null };
 }
 
-function marginPercent(): number {
+/* Marge lue dans les réglages de la boutique, comme la synchronisation : l'écran administrateur
+   montre exactement le prix qu'elle appliquera au prochain passage. */
+async function marginPercent(supabase: Awaited<ReturnType<typeof getAdminContext>>['supabase']): Promise<number> {
+  const defaults = await loadDomainDefaults(supabase).catch(() => null);
+  if (defaults) return defaults.marginPercent;
   const raw = Number(process.env.DNA_MARGIN_PERCENT);
   return Number.isFinite(raw) && raw >= 0 && raw <= 500 ? raw : DEFAULT_MARGIN;
 }
@@ -78,6 +83,11 @@ function buildRows(variants: VariantRow[], catalogue: TldPrice[], margin: number
       currentMinor: current,
       currentRenewMinor: Number.isFinite(currentRenew) ? currentRenew : null,
       proposedMinor: cost?.registerPrice != null ? salePriceMinor(cost.registerPrice, margin) : null,
+      /* Ce qu'il reste vraiment : prix − coût − frais d'encaissement. C'est le chiffre qui
+         décide de garder ou non une extension au catalogue. */
+      netMinor: cost?.registerPrice != null
+        ? netMarginMinor(salePriceMinor(cost.registerPrice, margin), Math.round(Number(cost.registerPrice) * 100))
+        : null,
       proposedRenewMinor: cost?.renewPrice != null ? salePriceMinor(cost.renewPrice, margin) : null,
       needsDocuments: cost?.isRequireDocument === true,
       featured: (variant.attributes as Record<string, unknown> | null)?.featured === true,
@@ -120,7 +130,7 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  const margin = marginPercent();
+  const margin = await marginPercent(c.supabase);
   /* Ce que DNA annonce, ce qu'on en garde, et ce qu'on écarte — pour que « 368 chez moi, 736
      chez DNA » ait une réponse chiffrée au lieu d'un doute. */
   const metadata = (loaded.product as unknown as { metadata?: Record<string, unknown> }).metadata ?? {};
@@ -213,7 +223,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'gateway_unavailable', detail: catalogue.error ?? 'unknown', status: catalogue.status ?? null }, { status: 503 });
   }
 
-  const margin = marginPercent();
+  const margin = await marginPercent(c.supabase);
   const rows = buildRows(loaded.variants, catalogue.items, margin).filter(
     (row) => row.available && row.proposedMinor !== null && (!wanted || wanted.has(row.variantId)),
   );

@@ -308,3 +308,35 @@ Conséquences : la ligne n'entre ni dans les renouvellements, ni dans le décomp
 enregistrés, ni dans la délégation DNS — l'admin la voit comme un test, le client aussi. Pour un
 domaine réel, la clé Stripe doit être `sk_live_…` (Admin › Réglages › Noms de domaine affiche le
 mode en cours).
+
+## Combien rapporte un domaine
+
+Le prix de vente suit le **tarif revendeur** de DomainNameAPI, auquel s'applique une marge en
+pourcentage (`domain_margin_percent`, réglable dans Admin › Réglages › Noms de domaine, 25 % par
+défaut). Le calcul est dans `lib/domains/pricing.ts` : `salePriceMinor` arrondit au `,90`
+supérieur et ne descend jamais sous `coût + 1 $`.
+
+**Pourquoi un pourcentage et pas « coût + 1 $ »** : les frais d'encaissement Stripe (2,9 % +
+0,30 $) sont proportionnels au prix. Avec une marge fixe de 1 $, la marge devenait négative
+au-delà d'environ 24 $ de prix de vente — **322 des 724 extensions se vendaient à perte**
+(un .io à 45,99 $ perdait 0,63 $ par vente). Le pourcentage, lui, grandit avec le prix.
+
+| Extension | Coût | Prix de vente | Marge nette (après Stripe) |
+| --- | --- | --- | --- |
+| .org | 9,99 $ | 12,90 $ | 2,24 $ |
+| .com | 11,99 $ | 14,90 $ | 2,18 $ |
+| .net | 13,99 $ | 17,90 $ | 3,09 $ |
+| .fr | 14,99 $ | 18,90 $ | 3,06 $ |
+| .co | 19,49 $ | 24,90 $ | 4,39 $ |
+| .africa | 25,90 $ | 32,90 $ | 5,75 $ |
+| .io | 44,99 $ | 56,90 $ | 9,96 $ |
+
+`netMarginMinor()` et `breakEvenPriceMinor()` sont les deux formules de référence : l'admin affiche
+la colonne **Marge nette** (rouge si négative), et un test unitaire vérifie qu'aucune extension de
+la grille ne se vend à perte.
+
+**Limites à connaître** : les frais retenus sont ceux d'une carte internationale standard. Une
+conversion de devise (client qui paie en TZS, compte Stripe en USD) ajoute environ 1 à 2 % ; la TVA
+sur les renouvellements (`store_vat_rate`, 0 par défaut) n'est pas de la marge. Enfin, les coûts
+utilisés sont ceux que DNA renvoie : à confirmer une fois sur une facture réelle du panneau
+revendeur.
