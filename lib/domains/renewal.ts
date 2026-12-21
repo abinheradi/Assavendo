@@ -18,6 +18,8 @@ import Stripe from 'stripe';
 import { createAdminClient } from '../supabase/admin';
 import { renewalBillingForEmail, stripeClient } from '../commerce/billing';
 import { fetchDomainInfo, renewDomain } from './dna';
+import { createRenewalInvoice } from '../commerce/renewal-invoice';
+import { sendRenewalFailed, sendRenewalReceipt, sendRenewalReminder } from './notices';
 
 export interface RenewalAttempt {
   domain: string;
@@ -214,7 +216,7 @@ export async function runDomainRenewals(
         .update({ status: 'charging', attempt: Number(existing.attempt) + 1, updated_at: new Date().toISOString() })
         .eq('id', existing.id);
       summary.attempts.push(await executeRenewal({
-        sb, stripe, live, domain: row.domain_name, registrationId: row.id, termEnd,
+        sb, stripe, live, domain: row.domain_name, registrationId: row.id, termEnd, email,
         amountMinor, currency, customerId: billing.stripeCustomerId, paymentMethodId: billing.paymentMethodId,
         renewalId: existing.id, summary,
       }));
@@ -242,7 +244,7 @@ export async function runDomainRenewals(
     }
 
     summary.attempts.push(await executeRenewal({
-      sb, stripe, live, domain: row.domain_name, registrationId: row.id, termEnd,
+      sb, stripe, live, domain: row.domain_name, registrationId: row.id, termEnd, email,
       amountMinor, currency, customerId: billing.stripeCustomerId, paymentMethodId: billing.paymentMethodId,
       renewalId: inserted.id, summary,
     }));
@@ -259,6 +261,7 @@ async function executeRenewal(input: {
   domain: string;
   registrationId: string;
   termEnd: string;
+  email: string;
   amountMinor: number;
   currency: string;
   customerId: string;
@@ -266,7 +269,8 @@ async function executeRenewal(input: {
   renewalId: string;
   summary: RenewalSummary;
 }): Promise<RenewalAttempt> {
-  const { sb, stripe, live, domain, amountMinor, currency } = input;
+  const { sb, stripe, live, domain, amountMinor, currency, email } = input;
+  const noticeBase = { sb, registrationId: input.registrationId, domain, termEnd: input.termEnd, email, locale: 'fr' as const };
 
   /* 5. Le registre accepterait-il ce renouvellement ? Gratuit, et fait avant tout débit. */
   const check = await renewDomain(domain, { period: 1, check: true });
@@ -322,6 +326,14 @@ async function executeRenewal(input: {
       .eq('id', input.renewalId);
     if (failure.declined) input.summary.declined += 1;
     else input.summary.failed += 1;
+    /* Le client doit l'apprendre maintenant, pas le jour où son site tombe. */
+    await sendRenewalFailed({
+      ...noticeBase,
+      amountMinor,
+      currency,
+      reason: failure.code,
+      attemptsLeft: Math.max(0, 3 - (await currentAttempt(sb, input.renewalId))),
+    }).catch(() => false);
     return { domain, outcome: failure.declined ? 'declined' : 'failed', reason: failure.code, amountMinor, currency };
   }
 
@@ -374,6 +386,135 @@ async function executeRenewal(input: {
     })
     .eq('id', input.registrationId);
 
+  /* Le document, puis le message. Ni l'un ni l'autre ne peut invalider un renouvellement réussi :
+     si Stripe refuse la facture, la ligne garde son paiement et l'admin le voit. */
+  const invoice = await createRenewalInvoice(stripe, {
+    customerId: input.customerId,
+    amountMinor,
+    currency,
+    domain,
+    termEnd: input.termEnd,
+    paymentIntentId: intent.id,
+    locale: 'fr',
+  });
+  if (invoice) {
+    await sb
+      .from('domain_renewals')
+      .update({
+        invoice_id: invoice.invoiceId,
+        invoice_pdf_url: invoice.pdfUrl,
+        invoice_hosted_url: invoice.hostedUrl,
+        receipt_sent_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', input.renewalId);
+  }
+
+  await sendRenewalReceipt({
+    ...noticeBase,
+    amountMinor,
+    currency,
+    newExpiry: expiresAt,
+    invoicePdfUrl: invoice?.pdfUrl ?? null,
+    invoiceHostedUrl: invoice?.hostedUrl ?? null,
+    invoiceNumber: invoice?.number ?? null,
+  }).catch(() => false);
+
   input.summary.paid += 1;
   return { domain, outcome: 'paid', amountMinor, currency, expiresAt };
+}
+
+async function currentAttempt(sb: ReturnType<typeof createAdminClient>, renewalId: string): Promise<number> {
+  const { data } = await sb.from('domain_renewals').select('attempt').eq('id', renewalId).maybeSingle();
+  return Number(data?.attempt ?? 1);
+}
+
+export interface ReminderSummary {
+  checked: number;
+  sent: number;
+  skipped: number;
+  details: Array<{ domain: string; days: number; outcome: 'sent' | 'skipped'; reason?: string }>;
+}
+
+/**
+ * Rappels avant échéance : 30 jours, puis 7 jours.
+ *
+ * Le client doit pouvoir arrêter un renouvellement ou changer de carte avant qu'on débite.
+ * L'envoi n'a lieu qu'une fois par échéance (`domain_notices`), et seulement pour les domaines
+ * réellement en renouvellement automatique : inutile d'annoncer un débit qui n'aura pas lieu.
+ */
+export async function sendRenewalReminders(options: { limit?: number; days?: number } = {}): Promise<ReminderSummary> {
+  const limit = Math.max(1, Math.min(options.limit ?? 40, 200));
+  const horizonDays = Math.max(8, Math.min(options.days ?? 31, 60));
+  const summary: ReminderSummary = { checked: 0, sent: 0, skipped: 0, details: [] };
+
+  let sb;
+  try {
+    sb = createAdminClient();
+  } catch {
+    return summary;
+  }
+
+  const now = Date.now();
+  const { data: rows } = await sb
+    .from('domain_registrations')
+    .select('id,domain_name,tld,expires_at,management,orders(order_number,customer_email,customer_id)')
+    .eq('state', 'registered')
+    .not('expires_at', 'is', null)
+    .gte('expires_at', new Date(now).toISOString())
+    .lte('expires_at', new Date(now + horizonDays * 86_400_000).toISOString())
+    .order('expires_at', { ascending: true })
+    .limit(limit);
+
+  const registrations = (rows ?? []) as unknown as RegistrationRow[];
+  if (!registrations.length) return summary;
+  const prices = await renewalPrices(sb);
+
+  for (const row of registrations) {
+    summary.checked += 1;
+    const domain = row.domain_name.toLowerCase();
+    const expiresAt = row.expires_at as string;
+    const termEnd = dayKey(expiresAt);
+    const daysLeft = Math.max(0, Math.ceil((new Date(expiresAt).getTime() - now) / 86_400_000));
+
+    if (row.management?.renewalMode !== 'AutoRenew') {
+      summary.skipped += 1;
+      summary.details.push({ domain, days: daysLeft, outcome: 'skipped', reason: 'renewal_off' });
+      continue;
+    }
+    const email = row.orders?.customer_email ?? '';
+    if (!email) {
+      summary.skipped += 1;
+      summary.details.push({ domain, days: daysLeft, outcome: 'skipped', reason: 'no_customer_email' });
+      continue;
+    }
+
+    const tld = `.${String(row.tld ?? domain.split('.').slice(1).join('.')).replace(/^\./, '')}`.toLowerCase();
+    const price = prices.get(tld);
+    const billing = await renewalBillingForEmail(email);
+
+    const sent = await sendRenewalReminder({
+      sb,
+      registrationId: row.id,
+      domain: row.domain_name,
+      termEnd,
+      email,
+      locale: 'fr',
+      daysLeft,
+      amountMinor: price?.renewalMinor ?? null,
+      currency: price?.currency ?? null,
+      card: billing.ok ? billing.card : null,
+    }).catch(() => false);
+
+    if (sent) {
+      summary.sent += 1;
+      summary.details.push({ domain, days: daysLeft, outcome: 'sent' });
+    } else {
+      /* Pas d'e-mail configuré, ou rappel déjà parti pour cette échéance. */
+      summary.skipped += 1;
+      summary.details.push({ domain, days: daysLeft, outcome: 'skipped', reason: 'already_sent_or_no_email' });
+    }
+  }
+
+  return summary;
 }

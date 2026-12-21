@@ -29,6 +29,14 @@ interface AccountDomain {
   live: boolean;
   orderNumber: string | null;
   registeredAt: string;
+  lastRenewal: {
+    amountMinor: number | null;
+    currency: string | null;
+    paidAt: string | null;
+    invoiceUrl: string | null;
+    invoiceNumber: string | null;
+    termEnd: string | null;
+  } | null;
 }
 
 const LABELS = {
@@ -72,6 +80,9 @@ const LABELS = {
     cardExpires: 'expire',
     manageCard: 'Gérer ma carte',
     cardNeedsConsent: 'Le renouvellement automatique demande une autorisation enregistrée avec votre carte.',
+    lastRenewal: 'Dernier renouvellement',
+    invoice: 'Facture',
+    paidOn: 'le',
   },
   en: {
     title: 'My domains',
@@ -113,6 +124,9 @@ const LABELS = {
     cardExpires: 'expires',
     manageCard: 'Manage my card',
     cardNeedsConsent: 'Automatic renewal requires an authorisation stored with your card.',
+    lastRenewal: 'Last renewal',
+    invoice: 'Invoice',
+    paidOn: 'on',
   },
 } as const;
 
@@ -367,6 +381,19 @@ export default function DomainsPanel({ locale }: { locale: 'fr' | 'en' }) {
                         </span>
                       )}
                       {!d.live && active && <span style={{ fontSize: '0.76rem' }}>{t.offline}</span>}
+                      {d.lastRenewal?.paidAt && (
+                        <span>
+                          {t.lastRenewal} {t.paidOn} {formatDate(d.lastRenewal.paidAt, locale)}
+                          {d.lastRenewal.invoiceUrl && (
+                            <>
+                              {' · '}
+                              <a href={d.lastRenewal.invoiceUrl} target="_blank" rel="noopener noreferrer" style={{ textDecoration: 'underline' }}>
+                                {t.invoice}
+                              </a>
+                            </>
+                          )}
+                        </span>
+                      )}
                     </div>
                   </div>
                   <span className={`badge ${active ? 'badge-success' : d.state === 'failed' ? 'badge-danger' : 'badge-warning'}`}>

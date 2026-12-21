@@ -158,10 +158,30 @@ export async function GET(request: NextRequest) {
     customer: row.orders?.customer_email ?? null,
   }));
 
+  /* Journal des renouvellements : ce qui a été débité, ce qui a échoué, ce qui reste à traiter.
+     C'est ici qu'on repère un « carte débitée mais registre en échec ». */
+  const { data: historyRows } = await c.supabase
+    .from('domain_renewals')
+    .select('id,domain_name,term_end,amount_minor,currency,status,attempt,error_code,error_message,invoice_hosted_url,invoice_pdf_url,updated_at')
+    .order('updated_at', { ascending: false })
+    .limit(30);
+  const renewalHistory = (historyRows ?? []).map((row) => ({
+    domain: row.domain_name,
+    termEnd: row.term_end,
+    amountMinor: row.amount_minor,
+    currency: row.currency,
+    status: row.status,
+    attempt: row.attempt,
+    error: row.error_message ?? row.error_code ?? null,
+    invoiceUrl: row.invoice_pdf_url || row.invoice_hosted_url || null,
+    updatedAt: row.updated_at,
+  }));
+
   return NextResponse.json({
     currency,
     marginPercent: margin,
     renewals,
+    renewalHistory,
     priceGroup: catalogue.priceGroup ?? null,
     catalogue: catalogueInfo,
     /* Les extensions mises en avant d'abord : c'est la sélection que la recherche vérifie. */

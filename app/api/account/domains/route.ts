@@ -32,6 +32,7 @@ interface StoredManagement {
 }
 
 interface RegistrationRow {
+  id: string;
   domain_name: string;
   tld: string | null;
   state: string;
@@ -46,7 +47,7 @@ interface RegistrationRow {
 }
 
 const REGISTRATION_COLUMNS =
-  'domain_name,tld,state,dna_status,dna_status_reason,expires_at,nameservers,management,created_at,order_id,orders(id,order_number,customer_id,customer_email)';
+  'id,domain_name,tld,state,dna_status,dna_status_reason,expires_at,nameservers,management,created_at,order_id,orders(id,order_number,customer_id,customer_email)';
 
 /** Une réponse du registraire ne doit jamais faire attendre l'écran plus que quelques secondes. */
 async function withBudget<T>(promise: Promise<T>, ms: number): Promise<T | null> {
@@ -163,6 +164,32 @@ export async function GET() {
 
     const privacy = await privacyAvailability(sb);
 
+    /* Dernier renouvellement payé par domaine : le client doit pouvoir retrouver sa facture
+       sans écrire au support. */
+    const renewalHistory = new Map<string, { amountMinor: number | null; currency: string | null; paidAt: string | null; invoiceUrl: string | null; invoiceNumber: string | null; termEnd: string | null }>();
+    if (list.length) {
+      const { data: renewals } = await sb
+        .from('domain_renewals')
+        .select('registration_id,amount_minor,currency,status,term_end,updated_at,invoice_hosted_url,invoice_pdf_url,invoice_id')
+        .in('registration_id', list.map((row) => row.id ?? '').filter(Boolean))
+        .eq('status', 'paid')
+        .order('updated_at', { ascending: false })
+        .limit(200);
+      for (const renewal of renewals ?? []) {
+        const key = String(renewal.registration_id);
+        if (!renewalHistory.has(key)) {
+          renewalHistory.set(key, {
+            amountMinor: renewal.amount_minor ?? null,
+            currency: renewal.currency ?? null,
+            paidAt: renewal.updated_at ?? null,
+            invoiceUrl: renewal.invoice_pdf_url || renewal.invoice_hosted_url || null,
+            invoiceNumber: renewal.invoice_id ?? null,
+            termEnd: renewal.term_end ?? null,
+          });
+        }
+      }
+    }
+
     /* Le cache est réécrit à chaque lecture réussie : il ne sert qu'en cas de passerelle muette. */
     const cacheWrites = active
       .map((row) => ({ row, info: live.get(row.domain_name.toLowerCase()) }))
@@ -204,6 +231,7 @@ export async function GET() {
         live: Boolean(info),
         orderNumber: row.orders?.order_number ?? null,
         registeredAt: row.created_at,
+        lastRenewal: renewalHistory.get(row.id) ?? null,
       };
     });
 
