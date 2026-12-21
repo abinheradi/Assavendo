@@ -122,13 +122,23 @@ export async function fetchTldCatalogueDetailed(currency = 'USD'): Promise<TldCa
       priceGroup?: string;
       accountSuspended?: boolean;
       clientIp?: string;
+      dnaError?: string | null;
+      dnaStatus?: number | null;
+      stage?: string | null;
     };
     if (!response.ok) {
-      console.error('TLD catalogue failed', response.status, payload.error ?? payload.reason ?? 'unknown');
+      /* On remonte la chaîne complète : « 401 InvalidApiKey (resellers/me): Invalid API key »
+         se corrige, « dna_error » ne dit rien. */
+      const detail = [
+        payload.stage ? `(${payload.stage})` : '',
+        payload.dnaError || payload.error || payload.code || payload.reason || '',
+        payload.message || '',
+      ].filter(Boolean).join(' ').trim();
+      console.error('TLD catalogue failed', response.status, detail || 'unknown');
       return {
         ok: false,
         status: response.status,
-        error: payload.error || payload.code || payload.reason || `http_${response.status}`,
+        error: detail || payload.error || payload.code || payload.reason || `http_${response.status}`,
         priceGroup: payload.priceGroup ?? null,
         accountSuspended: payload.accountSuspended === true,
       };

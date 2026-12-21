@@ -26,9 +26,10 @@ import { timingSafeEqual } from 'node:crypto';
 
 const PORT = Number(process.env.PORT || 8787);
 const DNA_BASE = (process.env.DNA_API_BASE || 'https://api.domainresellerapi.com/api/v1').replace(/\/$/, '');
-const DNA_KEY = process.env.DNA_API_KEY || '';
-const DNA_RESELLER = process.env.DNA_RESELLER_ID || '';
-const GATEWAY_TOKEN = process.env.GATEWAY_TOKEN || '';
+const DNA_KEY = String(process.env.DNA_API_KEY || '').trim();
+const DNA_RESELLER = String(process.env.DNA_RESELLER_ID || '').trim();
+const GATEWAY_TOKEN = String(process.env.GATEWAY_TOKEN || '').trim();
+const DNA_CONFIGURED = Boolean(DNA_KEY && DNA_RESELLER);
 const TIMEOUT_MS = Number(process.env.DNA_TIMEOUT_MS || 12_000);
 /* Inscription = appel payant. Fermé par défaut : une variable mal recopiée ne doit pas
    pouvoir enregistrer un domaine par accident. */
@@ -49,7 +50,18 @@ async function priceGroupName(correlationId) {
   const { status, payload } = await dna('/resellers/me', null, correlationId);
   const refused = whitelistError(payload);
   if (refused) return { at: Date.now(), error: refused.error, clientIp: refused.clientIp, name: null };
-  if (status >= 400) return { at: Date.now(), error: 'dna_error', status, name: null };
+  if (status >= 400) {
+    /* On garde ce que DNA a dit : sans le code exact, un 401 reste une devinette. */
+    accountCache = null;
+    return {
+      at: Date.now(),
+      error: 'dna_error',
+      status,
+      dnaError: payload?.error ?? payload?.code ?? null,
+      message: payload?.message ?? payload?.reason ?? null,
+      name: null,
+    };
+  }
   accountCache = {
     at: Date.now(),
     name: typeof payload?.resellerGroupName === 'string' ? payload.resellerGroupName : null,
@@ -155,7 +167,7 @@ const server = createServer(async (req, res) => {
   if (url.pathname === '/health') {
     return json(res, 200, {
       ok: true,
-      dnaConfigured: Boolean(DNA_KEY && DNA_RESELLER),
+      dnaConfigured: DNA_CONFIGURED,
       tokenConfigured: Boolean(GATEWAY_TOKEN),
       base: DNA_BASE,
       register: ALLOW_PAID,
@@ -165,6 +177,28 @@ const server = createServer(async (req, res) => {
   if (!authorized(req)) return json(res, 401, { error: 'unauthorized' });
 
   try {
+    if (url.pathname === '/v1/account' && req.method === 'GET') {
+      const { status, payload } = await dna('/resellers/me', null, correlationId);
+      const refused = whitelistError(payload);
+      if (refused) return json(res, 401, { error: refused.error, clientIp: refused.clientIp, message: refused.message, correlationId });
+      if (status >= 400) {
+        return json(res, status, {
+          error: 'dna_error',
+          dnaError: payload?.error ?? payload?.code ?? null,
+          message: payload?.message ?? payload?.reason ?? null,
+          correlationId,
+        });
+      }
+      return json(res, 200, {
+        name: payload?.name ?? null,
+        companyName: payload?.companyName ?? null,
+        resellerGroupName: payload?.resellerGroupName ?? null,
+        status: payload?.status ?? null,
+        isBalanceSuspended: payload?.isBalanceSuspended === true,
+        correlationId,
+      });
+    }
+
     if (url.pathname === '/v1/balance' && req.method === 'GET') {
       const { status, payload } = await dna('/deposit/accounts/me', null);
       const refused = whitelistError(payload);
@@ -177,17 +211,42 @@ const server = createServer(async (req, res) => {
       const cached = tldCache.get(currency);
       if (cached && Date.now() - cached.at < TLD_TTL_MS) return json(res, 200, cached.payload);
 
+      if (!DNA_CONFIGURED) {
+        return json(res, 503, {
+          error: 'dna_not_configured',
+          message: 'DNA_API_KEY et/ou DNA_RESELLER_ID sont vides sur Render.',
+          correlationId,
+        });
+      }
+
       /* Le groupe de prix du compte décide quelle colonne de `prices` s'applique. */
       const account = await priceGroupName(correlationId);
-      if (account?.error && account.error !== 'dna_error') {
-        return json(res, 401, { error: account.error, clientIp: account.clientIp, correlationId });
+      if (account?.error) {
+        return json(res, account.status ?? 502, {
+          error: account.error,
+          stage: 'resellers/me',
+          dnaStatus: account.status ?? null,
+          dnaError: account.dnaError ?? null,
+          message: account.message ?? null,
+          clientIp: account.clientIp ?? null,
+          correlationId,
+        });
       }
       const groupName = account?.name || 'Standard';
 
       const { status, payload } = await dna(`/products/tlds?maxResultCount=500&currency=${currency}`, null, correlationId);
       const refused = whitelistError(payload);
       if (refused) return json(res, 401, { error: refused.error, clientIp: refused.clientIp, message: refused.message, correlationId });
-      if (status >= 400) return json(res, status, { error: 'dna_error', reason: payload?.reason ?? null, correlationId });
+      if (status >= 400) {
+        return json(res, status, {
+          error: 'dna_error',
+          stage: 'products/tlds',
+          dnaStatus: status,
+          dnaError: payload?.error ?? payload?.code ?? null,
+          message: payload?.message ?? payload?.reason ?? null,
+          correlationId,
+        });
+      }
 
       /* On ne garde que ce qui sert à fixer un prix de vente : coût d'enregistrement et de
          renouvellement pour un an, et les deux drapeaux qui changent le parcours client. */
@@ -227,6 +286,7 @@ const server = createServer(async (req, res) => {
     }
 
     if (url.pathname === '/v1/domains/bulk-search' && req.method === 'POST') {
+      if (!DNA_CONFIGURED) return json(res, 503, { error: 'dna_not_configured', correlationId });
       const body = await readJson(req, 8192);
       const requested = (Array.isArray(body.domainNames) ? body.domainNames : [])
         .map((name) => String(name || '').trim().toLowerCase())
