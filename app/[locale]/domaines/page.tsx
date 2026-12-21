@@ -84,7 +84,9 @@ export default async function DomainsPage({ params }: { params: Promise<{ locale
             <div className="section-head">
               <div>
                 <p className="eyebrow">{fr ? 'Tarifs' : 'Pricing'}</p>
-                <h2 className="display">{fr ? 'Nos extensions' : 'Our extensions'}</h2>
+                <h2 className="display">
+                  {fr ? `Nos extensions (${tiers.length})` : `Our extensions (${tiers.length})`}
+                </h2>
               </div>
               {offer.pricedAt && (
                 <p className="summary-note" style={{ margin: 0 }}>
@@ -93,7 +95,12 @@ export default async function DomainsPage({ params }: { params: Promise<{ locale
                 </p>
               )}
             </div>
-            <div className="adm-table-wrap" style={{ boxShadow: 'none' }}>
+            <p className="summary-note" style={{ margin: '0 0 10px' }}>
+              {fr
+                ? 'Toutes les extensions enregistrables depuis notre compte, à leur prix réel. La recherche vérifie une sélection ; tapez un nom avec son extension pour vérifier celle que vous voulez.'
+                : 'Every extension we can register, at its real price. The search checks a selection; type a name with its extension to check the one you want.'}
+            </p>
+            <div className="adm-table-wrap" style={{ boxShadow: 'none', maxHeight: 460, overflowY: 'auto' }}>
               <table className="adm-table adm-table-compact" style={{ minWidth: 420 }}>
                 <thead>
                   <tr>

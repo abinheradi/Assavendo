@@ -98,9 +98,11 @@ export function ProductPurchase({ product, locale }: { product: CatalogCard; loc
      extension, sinon un `.store` saisi pendant qu'un `.com` est sélectionné part au prix du
      `.com` — et le registre refuse ou facture autre chose. */
   const isDomainProduct = product.customerInputKind === 'domain';
+  /* « assavendo.co.uk » → « .co.uk » : une extension peut avoir plusieurs étiquettes. */
   const tldOf = (value: string) => {
-    const match = String(value).trim().toLowerCase().match(/\.([a-z0-9-]{2,24})$/);
-    return match ? `.${match[1]}` : '';
+    const clean = String(value).trim().toLowerCase().replace(/^www\./, '');
+    const match = clean.match(/^[a-z0-9-]{2,63}(\.[a-z0-9-]{2,24}(\.[a-z0-9-]{2,24})?)$/);
+    return match ? match[1] : '';
   };
   const variantTld = (name: string) => `.${String(name).trim().toLowerCase().replace(/^\./, '')}`;
   const typedTld = tldOf(customerInput);

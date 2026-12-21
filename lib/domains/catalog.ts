@@ -1,13 +1,14 @@
 /**
  * Grille de vente des extensions.
  *
- * Un seul principe : **le prix vient de DomainNameAPI**, jamais d'une saisie manuelle. La
- * passerelle Render lit la liste de prix revendeur (`/v1/products/tlds`), on applique la marge
- * configurée, et le résultat est écrit sur la variante de l'extension. Une extension que DNA
- * ne tarife pas est retirée de la vente : on ne peut pas livrer ce qu'on ne sait pas facturer.
+ * Deux règles, et rien d'autre :
  *
- * Tant que la synchronisation n'a pas abouti, aucune extension n'a de prix et rien n'est
- * achetable. C'est volontaire : mieux vaut « tarifs indisponibles » qu'un prix inventé.
+ * 1. **Les extensions vendues sont celles du compte DNA**, pas une liste écrite à la main. La
+ *    synchronisation crée une variante par extension tarifée par le compte, met à jour les
+ *    prix, et retire celles qui ne sont plus proposées. Ajouter une extension ne demande donc
+ *    aucun code.
+ * 2. **Le prix vient de DNA** : tarif du groupe de prix du compte, plus la marge éventuelle.
+ *    Une extension non tarifée n'est jamais affichée à un prix inventé : elle disparaît.
  *
  * Le produit « nom de domaine » reste une ligne technique (il porte les variantes, donc les
  * prix, et le tunnel de commande existant), mais il n'est plus listé dans la boutique : le
@@ -18,12 +19,15 @@ import { fetchTldCatalogueDetailed, type TldPrice } from './dna';
 import { salePriceMinor } from './pricing';
 
 export const DOMAIN_SLUG = 'nom-de-domaine';
+/** DNA plafonne `bulk-search` à 30 noms : on ne met pas plus d'extensions en avant. */
+export const MAX_FEATURED = 30;
 
 /** Marge appliquée au tarif revendeur. 0 par défaut : le prix de vente suit le coût DNA. */
 const DEFAULT_MARGIN = 0;
 /* Une grille de prix ne bouge pas d'une minute à l'autre ; inutile d'interroger DNA à chaque
    recherche. La passerelle garde elle-même la liste une heure. */
 const SYNC_TTL_MS = 10 * 60 * 1000;
+const UPSERT_CHUNK = 120;
 
 export function marginPercent(): number {
   const raw = Number(process.env.DNA_MARGIN_PERCENT);
@@ -38,6 +42,7 @@ export interface DomainTier {
   renewalMinor: number | null;
   currency: string;
   needsDocuments: boolean;
+  featured: boolean;
 }
 
 export interface DomainOffer {
@@ -56,6 +61,7 @@ export interface SyncResult {
   priceGroup?: string | null;
   accountSuspended?: boolean;
   currency?: string;
+  created?: number;
   updated?: number;
   dropped?: number;
 }
@@ -65,6 +71,9 @@ function tldOfName(name: string | null | undefined, attributes: Record<string, u
   const raw = typeof attribute === 'string' && attribute ? attribute : name || '';
   return String(raw).replace(/^\./, '').toLowerCase().trim();
 }
+
+/** Une extension peut avoir plusieurs étiquettes (`co.uk`, `com.tr`). */
+const TLD_RE = /^[a-z0-9-]{2,24}(\.[a-z0-9-]{2,24})?$/;
 
 function costOf(catalogue: Map<string, TldPrice>, tld: string): TldPrice | null {
   const entry = catalogue.get(tld);
@@ -78,8 +87,8 @@ let inflight: Promise<SyncResult> | null = null;
 /**
  * Aligne les variantes du produit domaine sur la grille DNA.
  *
- * Idempotent et sûr en concurrence : deux appels simultanés partagent la même exécution, et
- * un échec ne modifie rien (on ne supprime pas un prix valide parce que DNA n'a pas répondu).
+ * Idempotent et sûr en concurrence : deux appels simultanés partagent la même exécution, et un
+ * échec ne modifie rien (on ne supprime pas un prix valide parce que DNA n'a pas répondu).
  */
 export async function syncDomainPrices(force = false): Promise<SyncResult> {
   /* Un succès se garde dix minutes ; un échec une minute seulement, pour ne pas laisser une
@@ -104,6 +113,7 @@ export async function syncDomainPrices(force = false): Promise<SyncResult> {
     } catch {
       return done({ ok: false, reason: 'not_configured' });
     }
+
     const { data: product } = await sb
       .from('products')
       .select('id, base_currency, metadata')
@@ -118,44 +128,63 @@ export async function syncDomainPrices(force = false): Promise<SyncResult> {
         ok: false,
         reason: 'gateway_unavailable',
         currency,
-        error: undefined,
         detail: fetched.error ?? 'unknown',
         status: fetched.status,
         priceGroup: fetched.priceGroup ?? null,
         accountSuspended: fetched.accountSuspended === true,
-      } as SyncResult);
+      });
     }
-    const catalogue = fetched.items;
 
     const byTld = new Map<string, TldPrice>();
-    for (const entry of catalogue) byTld.set(String(entry.name || '').replace(/^\./, '').toLowerCase(), entry);
+    for (const entry of fetched.items) {
+      const tld = String(entry.name || '').replace(/^\./, '').toLowerCase();
+      if (TLD_RE.test(tld)) byTld.set(tld, entry);
+    }
 
     const { data: variants } = await sb
       .from('product_variants')
-      .select('id, name_en, name_fr, price_override_minor, active, attributes')
+      .select('id, name_en, name_fr, sku, price_override_minor, active, position, attributes')
       .eq('product_id', product.id);
+
+    type VariantRow = NonNullable<typeof variants>[number];
+    const existing = new Map<string, VariantRow>();
+    let maxPosition = 0;
+    for (const variant of variants ?? []) {
+      const attributes = (variant.attributes && typeof variant.attributes === 'object' ? variant.attributes : {}) as Record<string, unknown>;
+      const tld = tldOfName(variant.name_en || variant.name_fr, attributes);
+      if (tld) existing.set(tld, variant);
+      maxPosition = Math.max(maxPosition, Number(variant.position) || 0);
+    }
 
     const margin = marginPercent();
     const pricedAt = new Date().toISOString().slice(0, 10);
+    const now = new Date().toISOString();
+    const rows: Record<string, unknown>[] = [];
+    let created = 0;
     let updated = 0;
     let dropped = 0;
     let cheapest: number | null = null;
 
-    for (const variant of variants ?? []) {
-      const attributes = (variant.attributes && typeof variant.attributes === 'object' ? variant.attributes : {}) as Record<string, unknown>;
-      const tld = tldOfName(variant.name_en || variant.name_fr, attributes);
-      if (!tld) continue;
+    /* 1. Ce que DNA vend : on crée ou on met à jour. */
+    const catalogue = Array.from(byTld.values()).sort((a, b) => Number(a.registerPrice) - Number(b.registerPrice));
+    for (const entry of catalogue) {
+      const tld = String(entry.name).replace(/^\./, '').toLowerCase();
       const cost = costOf(byTld, tld);
-      if (!cost) {
-        /* DNA ne vend pas cette extension : on la retire plutôt que de garder un prix qui ne
-           correspond à rien. Le nom reste cherchable ailleurs, la ligne n'est simplement plus
-           proposée à l'achat. */
-        if (variant.active !== false) {
-          await sb.from('product_variants').update({ active: false }).eq('id', variant.id);
+      if (!cost) continue;
+      const previous = existing.get(tld);
+      const attributes = (previous?.attributes && typeof previous.attributes === 'object' ? previous.attributes : {}) as Record<string, unknown>;
+
+      /* Une extension qui n'accepte pas une inscription d'un an ne peut pas être vendue :
+         notre tunnel enregistre toujours un an. */
+      const periods = Array.isArray(cost.registrationPeriods) ? cost.registrationPeriods.map(Number) : [];
+      if (periods.length > 0 && !periods.includes(1)) {
+        if (previous && previous.active !== false) {
+          rows.push({ ...previous, active: false, attributes: { ...attributes, tld: `.${tld}` }, updated_at: now });
           dropped += 1;
         }
         continue;
       }
+
       /* Une extension à mandataire (trustee) coûte le prix d'enregistrement PLUS le mandataire :
          l'ignorer, c'est vendre à perte sur ces extensions. */
       const trustee = cost.isTrusteeRequired ? Number(cost.trusteePrice ?? 0) : 0;
@@ -167,31 +196,74 @@ export async function syncDomainPrices(force = false): Promise<SyncResult> {
         tld: `.${tld}`,
         renewal_minor: renewal,
         cost_register_minor: Math.round(costRegister * 100),
-        trustee_included: cost.isTrusteeRequired === true,
         cost_renew_minor: cost.renewPrice != null ? Math.round(Number(cost.renewPrice) * 100) : null,
+        trustee_included: cost.isTrusteeRequired === true,
+        is_require_document: cost.isRequireDocument === true,
         priced_at: pricedAt,
         priced_currency: currency,
         price_source: 'domainnameapi',
-        is_require_document: cost.isRequireDocument === true,
+        /* La sélection « en avant » est un réglage commercial : elle est conservée telle quelle. */
+        featured: previous ? attributes.featured === true : false,
       };
+
+      if (!previous) {
+        rows.push({
+          product_id: product.id,
+          name_en: `.${tld}`,
+          name_fr: `.${tld}`,
+          sku: `DOM-${tld.replace(/\./g, '-').toUpperCase()}`,
+          price_override_minor: price,
+          active: true,
+          position: (maxPosition += 1),
+          attributes: nextAttributes,
+          updated_at: now,
+        });
+        created += 1;
+        cheapest = cheapest === null || price < cheapest ? price : cheapest;
+        continue;
+      }
+
       const unchanged =
-        variant.active !== false
-        && Number(variant.price_override_minor) === price
-        && Number(attributes.renewal_minor ?? NaN) === Number(renewal ?? NaN);
+        previous.active !== false
+        && Number(previous.price_override_minor) === price
+        && Number(attributes.renewal_minor ?? NaN) === Number(renewal ?? NaN)
+        && attributes.is_require_document === nextAttributes.is_require_document;
       if (unchanged) {
         cheapest = cheapest === null || price < cheapest ? price : cheapest;
         continue;
       }
-      const { error } = await sb
-        .from('product_variants')
-        .update({ price_override_minor: price, active: true, attributes: nextAttributes })
-        .eq('id', variant.id);
-      if (error) {
-        console.error('Domain price update failed', tld, error.message);
-        continue;
-      }
+      rows.push({ ...previous, price_override_minor: price, active: true, attributes: nextAttributes, updated_at: now });
       updated += 1;
       cheapest = cheapest === null || price < cheapest ? price : cheapest;
+    }
+
+    /* 2. Ce que DNA ne vend plus : on désactive, on ne supprime pas (l'historique de commande
+       garde la ligne). */
+    for (const [tld, variant] of Array.from(existing.entries())) {
+      if (byTld.has(tld)) continue;
+      if (variant.active === false) continue;
+      const attributes = (variant.attributes && typeof variant.attributes === 'object' ? variant.attributes : {}) as Record<string, unknown>;
+      rows.push({ ...variant, active: false, attributes: { ...attributes, tld: `.${tld}` }, updated_at: now });
+      dropped += 1;
+    }
+
+    /* Écriture par paquets : une cinquantaine de variantes à la main tiendrait, plusieurs
+       centaines non. */
+    for (let index = 0; index < rows.length; index += UPSERT_CHUNK) {
+      const chunk = rows.slice(index, index + UPSERT_CHUNK);
+      const { error } = await sb.from('product_variants').upsert(chunk, { onConflict: 'id', defaultToNull: false });
+      if (error) {
+        console.error('Domain variant upsert failed', error.message);
+        return done({
+          ok: false,
+          reason: 'product_missing',
+          currency,
+          detail: `write_failed: ${error.message}`,
+          created,
+          updated,
+          dropped,
+        });
+      }
     }
 
     if (cheapest !== null) {
@@ -206,7 +278,7 @@ export async function syncDomainPrices(force = false): Promise<SyncResult> {
         .eq('id', product.id);
     }
 
-    return done({ ok: true, currency, updated, dropped, priceGroup: fetched.priceGroup ?? null });
+    return done({ ok: true, currency, created, updated, dropped, priceGroup: fetched.priceGroup ?? null });
   })().catch((error) => {
     console.error('Domain price sync failed', error instanceof Error ? error.message : 'unknown');
     inflight = null;
@@ -240,7 +312,7 @@ export async function loadDomainOffer(): Promise<DomainOffer> {
     .select('id, name_en, name_fr, price_override_minor, attributes, position')
     .eq('product_id', product.id)
     .eq('active', true)
-    .order('position');
+    .order('price_override_minor', { ascending: true });
 
   const currency = String(product.base_currency || 'USD').toUpperCase();
   const tiers: DomainTier[] = [];
@@ -249,7 +321,7 @@ export async function loadDomainOffer(): Promise<DomainOffer> {
   for (const variant of variants ?? []) {
     const attributes = (variant.attributes && typeof variant.attributes === 'object' ? variant.attributes : {}) as Record<string, unknown>;
     const tld = tldOfName(variant.name_en || variant.name_fr, attributes);
-    if (!/^[a-z0-9-]{2,24}$/.test(tld)) continue;
+    if (!TLD_RE.test(tld)) continue;
     const price = variant.price_override_minor === null || variant.price_override_minor === undefined
       ? null
       : Number(variant.price_override_minor);
@@ -267,9 +339,21 @@ export async function loadDomainOffer(): Promise<DomainOffer> {
       renewalMinor: Number.isFinite(renewal) && renewal > 0 ? renewal : null,
       currency,
       needsDocuments: attributes.is_require_document === true,
+      featured: attributes.featured === true,
     });
   }
 
   tiers.sort((a, b) => (a.priceMinor ?? 0) - (b.priceMinor ?? 0));
   return { productId: product.id, currency, pricedAt, tiers };
+}
+
+/**
+ * Extensions vérifiées en une recherche : celles mises en avant, plafonnées à 30 parce que DNA
+ * refuse un lot plus large. Si aucune n'est marquée, on prend les 30 moins chères — jamais une
+ * liste en dur.
+ */
+export function featuredTiers(tiers: DomainTier[]): DomainTier[] {
+  const featured = tiers.filter((tier) => tier.featured);
+  const pool = featured.length > 0 ? featured : tiers;
+  return pool.slice(0, MAX_FEATURED);
 }

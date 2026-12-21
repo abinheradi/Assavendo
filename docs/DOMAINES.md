@@ -47,7 +47,13 @@ déjà encaissé.
 
 ## Le parcours, de bout en bout
 
-0. **Pas de fiche produit.** Le nom de domaine n'est plus un article du catalogue : il n'a ni
+0. **Le catalogue vient du compte.** Les extensions vendues sont celles que DNA tarife pour
+   le compte (une variante par extension, créée automatiquement) ; aucune liste n'est écrite à
+   la main. La **recherche** interroge une sélection de 30 extensions au plus (DNA refuse les
+   lots plus grands) : cette sélection se règle dans l'admin (case « Recherche » de la grille
+   des extensions). Toutes les autres extensions restent en vente et se vérifient en tapant le
+   nom complet.
+0b. **Pas de fiche produit.** Le nom de domaine n'est plus un article du catalogue : il n'a ni
    page produit, ni sélecteur de « modèles ». `/{locale}/product/nom-de-domaine` redirige vers
    `/{locale}/domaines`, le produit est exclu de toutes les listes (accueil, boutique, sitemap,
    `/api/catalog`) et ne sert plus qu'à porter les variantes et les prix du tunnel de commande.
