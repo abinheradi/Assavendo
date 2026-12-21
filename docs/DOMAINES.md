@@ -193,3 +193,10 @@ Le passage **ne renouvelle rien** : il met à jour `expires_at`, `dna_status` et
 signale ce qui expire (≤ 7 jours, ≤ 45 jours, expiré, plus actif). Un renouvellement reste un
 débit chez le registraire et une facture pour le client ; il ne doit jamais partir d'une tâche de
 fond sans que le paiement soit acquis.
+
+## Visibilité côté boutique
+
+L'écran admin du produit domaine affiche, sous la grille des prix, **les domaines vendus par
+échéance** (`GET /api/admin/domains/prices` → `renewals`) : domaine, client, date d'expiration,
+jours restants (en rouge sous 30 jours), mode de renouvellement. Aucun appel au registraire :
+tout vient de `domain_registrations`, donc l'écran s'ouvre même si la passerelle dort.
