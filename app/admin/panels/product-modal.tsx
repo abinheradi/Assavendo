@@ -585,6 +585,17 @@ export function ProductModal({
                   {PRODUCT_STATUSES.map(([v, l]) => <option key={v} value={v}>{fr ? statusLabel(v, lang) : l}</option>)}
                 </select>
               </div>
+              {/* Un lot est vendu sans expédition : aucun panier ne demandera d'adresse. Le dire ici
+                  évite de créer un lot d'articles physiques qui partirait sans colis. */}
+              {form.product_type === 'bundle' && (
+                <div className="span-2">
+                  <Alert kind="warn">
+                    {fr
+                      ? 'Un lot est livré sans expédition : ne l’utilisez pas pour regrouper des articles physiques, le panier ne demanderait aucune adresse. Pour un lot physique, créez un produit « physique » unique.'
+                      : 'A bundle ships without delivery: do not use it to group physical items, the cart would not ask for an address. For a physical bundle, create a single “physical” product.'}
+                  </Alert>
+                </div>
+              )}
               {form.product_type === 'physical_dropship' && form.status === 'published' && !form.supplier_id && (
                 <div className="span-2">
                   <Alert kind="warn">

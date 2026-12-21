@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { analyzeHtml } from '../../../../lib/services/analyze';
 import { inspectTls, normalizeUrl, resolvePublicIps, safeFetch, ToolError } from '../../../../lib/services/http';
 import type { SiteReport } from '../../../../lib/services/types';
+import { limitRequest } from '../../../../lib/rate-limit';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 30;
@@ -43,6 +44,11 @@ async function fetchText(root: URL, path: string, timeoutMs = 5000): Promise<{ s
 }
 
 export async function GET(request: NextRequest) {
+  /* Chaque analyse sort sur Internet et peut consommer un quota facturé : on plafonne. */
+  const limited = limitRequest(request, 'site-check', { max: 10, windowMs: 10 * 60 * 1000 },
+    { fr: 'Trop d’analyses demandées. Réessayez dans quelques minutes.', en: 'Too many checks requested. Try again in a few minutes.' });
+  if (limited) return limited;
+
   const params = request.nextUrl.searchParams;
   const locale = params.get('locale') === 'en' ? 'en' : 'fr';
   const normalized = normalizeUrl(params.get('url') ?? '');

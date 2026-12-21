@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { ArrowRight, CheckCircle2, Clock, Download, Package, Truck } from 'lucide-react';
 import { useStore } from '../../../../components/shop/store-provider';
 import { formatMinor, formatDate } from '../../../../lib/format';
+import { fulfillmentStatusLabel, orderStatusLabel, paymentStatusLabel, publicEventLabel } from '../../../../lib/orders/labels';
 
 interface SessionOrder {
   order: {
@@ -25,36 +26,6 @@ interface SessionOrder {
   sessionStatus?: string | null;
 }
 
-const STATUS_LABELS: Record<string, { fr: string; en: string }> = {
-  pending: { fr: 'en attente', en: 'pending' },
-  paid: { fr: 'payé', en: 'paid' },
-  processing: { fr: 'en préparation', en: 'processing' },
-  shipped: { fr: 'expédiée', en: 'shipped' },
-  delivered: { fr: 'livrée', en: 'delivered' },
-  cancelled: { fr: 'annulée', en: 'cancelled' },
-  refunded: { fr: 'remboursée', en: 'refunded' },
-  partially_refunded: { fr: 'partiellement remboursée', en: 'partially refunded' },
-  failed: { fr: 'échoué', en: 'failed' },
-  unfulfilled: { fr: 'à préparer', en: 'unfulfilled' },
-  fulfilled: { fr: 'préparée', en: 'fulfilled' },
-};
-
-/* Le journal est traduit, jamais recopié : un client lit « Paiement confirmé », pas
-   « Payment confirmed by Stripe webhook » ni un message du registraire. */
-const EVENT_COPY: Record<string, { fr: string; en: string }> = {
-  created: { fr: 'Commande créée, en attente du paiement.', en: 'Order created, awaiting payment.' },
-  checkout_consent: { fr: 'Conditions de vente acceptées.', en: 'Terms of sale accepted.' },
-  paid: { fr: 'Paiement confirmé.', en: 'Payment confirmed.' },
-  payment_received: { fr: 'Paiement reçu.', en: 'Payment received.' },
-  email_sent: { fr: 'Confirmation envoyée par e-mail.', en: 'Confirmation e-mail sent.' },
-  email_skipped: { fr: 'Confirmation par e-mail non envoyée : service e-mail non configuré.', en: 'Confirmation e-mail not sent: e-mail service not configured.' },
-  domain_registered: { fr: 'Nom de domaine enregistré à votre nom.', en: 'Domain name registered in your name.' },
-  domain_registration_pending: { fr: 'Enregistrement du domaine en cours.', en: 'Domain registration in progress.' },
-  domain_registration_failed: { fr: 'Vérification technique en cours sur votre commande.', en: 'A technical check is running on your order.' },
-  customer_resolution_requested: { fr: 'Votre demande a été transmise à notre équipe.', en: 'Your request reached our team.' },
-  refunded: { fr: 'Remboursement effectué.', en: 'Refund issued.' },
-  cancelled: { fr: 'Commande annulée.', en: 'Order cancelled.' },
-};
 
 export default function OrderPage() {
   const store = useStore();
@@ -132,14 +103,13 @@ export default function OrderPage() {
 
   const paid = data.order.paymentStatus === 'paid';
   const locale_ = locale as 'fr' | 'en';
-  const label = (value: string) => STATUS_LABELS[value]?.[locale_] ?? value;
   const hasDigital = data.items.some((item) => String(item.type ?? '').startsWith('digital'));
   /* Livraison : uniquement s'il y a vraiment quelque chose à livrer. Un domaine ou un fichier
      n'a pas de colis — afficher « nous préparons votre colis » sur une commande de domaine était
      une promesse fausse. */
   const hasPhysical = data.items.some((item) => String(item.type ?? '') === 'physical');
   const showDelivery = hasPhysical && data.shipments.length === 0;
-  const eventCopy = (type: string) => EVENT_COPY[type]?.[locale_] ?? null;
+  const eventCopy = (type: string) => publicEventLabel(type, locale_);
   const issue = data.issue && data.issue.resolvable && !resolved ? data.issue : null;
 
   const requestResolution = async () => {
@@ -271,9 +241,9 @@ export default function OrderPage() {
           <section className="panel">
             <h2>Statut</h2>
             <dl className="kv">
-              <dt>{locale_ === 'fr' ? 'Commande' : 'Order'}</dt><dd>{label(data.order.status)}</dd>
-              <dt>{locale_ === 'fr' ? 'Paiement' : 'Payment'}</dt><dd>{label(data.order.paymentStatus)}</dd>
-              {hasPhysical && (<><dt>{locale_ === 'fr' ? 'Préparation' : 'Fulfilment'}</dt><dd>{label(data.order.fulfillmentStatus)}</dd></>)}
+              <dt>{locale_ === 'fr' ? 'Commande' : 'Order'}</dt><dd>{orderStatusLabel(data.order.status, locale_)}</dd>
+              <dt>{locale_ === 'fr' ? 'Paiement' : 'Payment'}</dt><dd>{paymentStatusLabel(data.order.paymentStatus, locale_)}</dd>
+              {hasPhysical && (<><dt>{locale_ === 'fr' ? 'Préparation' : 'Fulfilment'}</dt><dd>{fulfillmentStatusLabel(data.order.fulfillmentStatus, locale_)}</dd></>)}
               <dt>Date</dt><dd>{formatDate(data.order.createdAt, locale, true)}</dd>
             </dl>
           </section>

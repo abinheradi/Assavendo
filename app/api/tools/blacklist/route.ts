@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { normalizeDomain, resolvePublicIps } from '../../../../lib/services/http';
 import { dohAnswers, dohQuery } from '../../../../lib/services/doh';
 import type { BlacklistListing, BlacklistReport, CheckItem } from '../../../../lib/services/types';
+import { limitRequest } from '../../../../lib/rate-limit';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 30;
@@ -26,6 +27,12 @@ function isListedAnswer(data: string): boolean {
 }
 
 export async function GET(request: NextRequest) {
+  /* Outil gratuit côté visiteur, mais chaque appel sort sur Internet depuis nos serveurs :
+     on plafonne par adresse pour qu'il ne devienne pas un relais. */
+  const limited = limitRequest(request, 'blacklist-check', { max: 20, windowMs: 10 * 60 * 1000 },
+    { fr: 'Trop d’analyses demandées. Réessayez dans quelques minutes.', en: 'Too many checks requested. Try again in a few minutes.' });
+  if (limited) return limited;
+
   const locale = request.nextUrl.searchParams.get('locale') === 'en' ? 'en' : 'fr';
   const fr = locale === 'fr';
   const domain = normalizeDomain(request.nextUrl.searchParams.get('domain') ?? '');

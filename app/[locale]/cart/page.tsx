@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { ArrowRight, Download, Loader2, Minus, Package, Plus, ShoppingBag, Trash2, Truck, Wrench } from 'lucide-react';
 import { useStore, type CartLineClient } from '../../../components/shop/store-provider';
-import { countLabel, createTranslator, issueMessage, PRODUCT_TYPE_LABELS, unitLabel } from '../../../lib/i18n';
+import { countLabel, createTranslator, issueMessage, PRODUCT_TYPE_LABELS, unitLabel, isNeutralUnit } from '../../../lib/i18n';
 import { formatMinor, formatQuantity } from '../../../lib/format';
 import { useDestinationCountries } from '../../../components/shop/use-destinations';
 import { CountryPicker } from '../../../components/shop/country-picker';
@@ -122,7 +122,9 @@ export default function CartPage({ params }: { params: Promise<{ locale: string 
                   )}
                   <span className="cart-line-meta">
                     {money(line.effectiveUnitPriceMinor, line.currency)}
-                    {line.type === 'digital_download' || line.type === 'digital_license' || line.type === 'digital_subscription'
+                    {/* Sans unité renseignée (ou unité neutre), « / unité » n'apporte rien : on
+                        n'écrit rien plutôt que d'inventer une unité. */}
+                    {line.type === 'digital_download' || line.type === 'digital_license' || line.type === 'digital_subscription' || isNeutralUnit(line.unitLabel)
                       ? ''
                       : ` / ${unitLabel(locale, line.unitLabel)}`}
                     {line.savedMinor > 0 && (

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { normalizeUrl } from '../../../../lib/services/http';
 import type { PagespeedReport } from '../../../../lib/services/types';
+import { limitRequest } from '../../../../lib/rate-limit';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -42,6 +43,11 @@ function errorMessage(locale: 'fr' | 'en', code: string): string {
 }
 
 export async function GET(request: NextRequest) {
+  /* Chaque analyse sort sur Internet et peut consommer un quota facturé : on plafonne. */
+  const limited = limitRequest(request, 'pagespeed', { max: 8, windowMs: 10 * 60 * 1000 },
+    { fr: 'Trop d’analyses demandées. Réessayez dans quelques minutes.', en: 'Too many checks requested. Try again in a few minutes.' });
+  if (limited) return limited;
+
   const params = request.nextUrl.searchParams;
   const locale = params.get('locale') === 'en' ? 'en' : 'fr';
   const strategy = params.get('strategy') === 'desktop' ? 'desktop' : 'mobile';

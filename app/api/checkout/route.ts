@@ -19,6 +19,7 @@ import { isUuid } from '../../../lib/commerce/store';
 import { LEGAL_VERSION } from '../../../lib/legal/meta';
 import { logCheckoutEvent } from '../../../lib/commerce/checkout-log';
 import { ensureBillingAccount } from '../../../lib/commerce/billing';
+import { limitRequest } from '../../../lib/rate-limit';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -75,6 +76,11 @@ export async function POST(request: NextRequest) {
 }
 
 async function handleCheckout(request: NextRequest) {
+  /* Créer une session Stripe à chaque clic coûte des appels API : on borne par adresse. */
+  const limited = limitRequest(request, 'checkout', { max: 20, windowMs: 10 * 60 * 1000 },
+    { fr: 'Trop de tentatives de paiement. Patientez un instant puis réessayez.', en: 'Too many payment attempts. Wait a moment and try again.' });
+  if (limited) return limited;
+
   const { token, fresh } = tokenFromRequest(request);
   const fail = (body: Record<string, unknown>, status: number) =>
     attachCartCookie(NextResponse.json(body, { status }), token, fresh);

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createPublicClient } from '../../../../lib/supabase/admin';
+import { limitRequest } from '../../../../lib/rate-limit';
 
 export const dynamic = 'force-dynamic';
 
@@ -7,6 +8,12 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
 /** Order tracking by order number + email (both required). Returns a narrow public projection. */
 export async function POST(request: NextRequest) {
+  /* Numéro de commande + e-mail : deux secrets devinables. Sans plafond, un script peut
+     balayer les numéros d'une journée. */
+  const limited = limitRequest(request, 'order-lookup', { max: 10, windowMs: 10 * 60 * 1000 },
+    { fr: 'Trop de recherches. Réessayez dans quelques minutes.', en: 'Too many lookups. Try again in a few minutes.' });
+  if (limited) return limited;
+
   let body: Record<string, unknown>;
   try {
     body = (await request.json()) as Record<string, unknown>;

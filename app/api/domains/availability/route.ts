@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { bulkCheckDomains, dnaGatewayConfigured } from '../../../../lib/domains/dna';
 import { featuredTiers, loadDomainOffer, syncDomainPrices, type DomainTier } from '../../../../lib/domains/catalog';
+import { limitRequest } from '../../../../lib/rate-limit';
 
 export const dynamic = 'force-dynamic';
 /* La passerelle gratuite s'endort : on laisse à la fonction le temps de la réveiller. */
@@ -15,23 +16,6 @@ const PER_IP_MAX = 10;
 const MAX_NAMES = 30;
 
 const cache = new Map<string, { at: number; payload: unknown }>();
-const calls = new Map<string, { count: number; resetAt: number }>();
-
-function clientIp(request: NextRequest): string {
-  const forwarded = request.headers.get('x-forwarded-for') || '';
-  return forwarded.split(',')[0].trim() || request.headers.get('x-real-ip') || 'unknown';
-}
-
-function throttled(ip: string): boolean {
-  const now = Date.now();
-  const entry = calls.get(ip);
-  if (!entry || entry.resetAt < now) {
-    calls.set(ip, { count: 1, resetAt: now + PER_IP_WINDOW_MS });
-    return false;
-  }
-  entry.count += 1;
-  return entry.count > PER_IP_MAX;
-}
 
 /** Le client tape « assavendo » ou « assavendo.com » : on garde le label, et l'extension s'il y en a une. */
 function parseTerm(raw: unknown): { label: string; tld: string } {
@@ -97,9 +81,9 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(hit.payload, { headers: { 'Cache-Control': 'no-store' } });
   }
 
-  if (throttled(clientIp(request))) {
-    return NextResponse.json({ error: 'rate_limited', code: 'rate_limited' }, { status: 429, headers: { 'Cache-Control': 'no-store', 'Retry-After': '60' } });
-  }
+  const limited = limitRequest(request, 'domain-availability', { max: PER_IP_MAX, windowMs: PER_IP_WINDOW_MS },
+    { fr: 'Trop de recherches de disponibilité. Patientez une minute.', en: 'Too many availability checks. Wait a minute.' });
+  if (limited) return limited;
 
   const unknownRows = () => tiers.map((tier) => ({ ...tier, domain: `${label}${tier.tld}`, status: 'unknown' as const, premium: false, needsDocuments: false }));
 

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createPublicClient, isSupabaseConfigured } from '../../../lib/supabase/admin';
+import { limitRequest } from '../../../lib/rate-limit';
 
 export const dynamic = 'force-dynamic';
 
@@ -22,6 +23,10 @@ function clean(value: unknown, max: number): string {
  * Body: { name, email, message, phone?, website?, locale?, source?, problemSlug?, problemTitle?, testTool?, testTarget?, company? (honeypot) }
  */
 export async function POST(request: NextRequest) {
+  /* Un formulaire de contact public est une porte ouverte au remplissage automatique. */
+  const limited = limitRequest(request, 'contact', { max: 5, windowMs: 10 * 60 * 1000 },
+    { fr: 'Trop de messages envoyés. Réessayez dans quelques minutes.', en: 'Too many messages sent. Try again in a few minutes.' });
+  if (limited) return limited;
   let body: Record<string, unknown> = {};
   try {
     body = (await request.json()) as Record<string, unknown>;
