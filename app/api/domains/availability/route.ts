@@ -104,8 +104,10 @@ export async function POST(request: NextRequest) {
       name: variant.name_en || variant.name_fr || `.${tld}`,
     };
   })
-    /* Sans prix, pas de vente : une extension non tarifée par DNA n'apparaît pas. */
-    .filter((tier) => /^\.[a-z0-9-]{2,24}$/.test(tier.tld) && tier.priceMinor !== null && tier.priceMinor > 0);
+    /* Une extension sans prix reste visible : le client voit qu'elle existe et qu'elle est
+       disponible, mais il ne peut pas l'acheter tant que le tarif n'est pas chargé. Masquer la
+       ligne laissait croire que nous ne proposons pas l'extension. */
+    .filter((tier) => /^\.[a-z0-9-]{2,24}$/.test(tier.tld));
 
   if (!tiers.length) {
     /* Grille vide = aucun prix DNA disponible. On le dit, on n'invente rien. */
