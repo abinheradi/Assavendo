@@ -55,7 +55,7 @@ export interface DnsProvider {
   /** Crée la zone si elle n'existe pas et renvoie ses serveurs de noms. */
   ensureZone(domainName: string): Promise<DnsResult<DnsZone>>;
   /** Vérifie le jeton et renvoie le nombre de zones visibles (0 si aucune). */
-  verify(): Promise<DnsResult<{ zones: number }>>;
+  verify(): Promise<DnsResult<{ zones: number; account: boolean }>>;
   /** Zone existante, ou null si elle n'a jamais été créée. */
   findZone(domainName: string): Promise<DnsResult<DnsZone | null>>;
   listRecords(zoneId: string, domainName: string): Promise<DnsResult<DnsRecordState[]>>;

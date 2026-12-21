@@ -93,7 +93,19 @@ Ensuite, dans l'admin : **Réglages › Domaines › Gestion DNS**, choisissez l
 (« Cloudflare ») et cliquez sur **Tester la connexion**. Le bouton affiche soit le nombre de zones
 visibles, soit l'erreur exacte (jeton absent, droits insuffisants, identifiant faux).
 
-### Étape 5 — vérifier côté domaine
+### Étape 5 — amorcer les domaines déjà vendus
+
+Dans l'admin, *Réglages › Gestion DNS* liste maintenant **chaque domaine enregistré** avec son état :
+« sans zone » ou « zone DNS ». Pour un domaine déjà vendu :
+
+1. **Créer la zone** — un clic crée la zone chez le fournisseur et affiche ses serveurs de noms ;
+2. **Déléguer les serveurs de noms** — un clic les pose chez le registraire (propagation de quelques
+   minutes à 24 h).
+
+Les domaines vendus **après** le branchement n'ont rien à faire : leur zone est créée au moment de
+l'enregistrement, et ils naissent directement sur nos serveurs de noms.
+
+### Étape 6 — vérifier côté domaine
 
 1. Le client ouvre **Mon compte › Domaines › Gérer les DNS**.
 2. Il clique sur **Activer la gestion DNS** : la zone est créée chez Cloudflare, et les serveurs de
@@ -160,5 +172,5 @@ demande qu'un adaptateur : l'écran client et les routes ne bougent pas.
 4. Dans Vercel : ajouter `DNS_PROVIDER_TOKEN` et `DNS_ACCOUNT_ID`, puis redéployer.
 5. Dans l'admin : Réglages › Domaines › Gestion DNS → fournisseur « Cloudflare » → **Tester la
    connexion**.
-6. Me dire « c'est fait » : je vérifie de bout en bout avec un vrai domaine et je pose les
-   serveurs de noms du domaine déjà vendu.
+6. Dans l'admin : *Réglages › Gestion DNS* → **Créer la zone** du domaine concerné, puis
+   **Déléguer les serveurs de noms**.

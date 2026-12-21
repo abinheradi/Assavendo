@@ -12,6 +12,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { buildDnaContacts, registrantFromMetadata, type RegistrantInput } from './contacts';
 import { applyDomainSetting, fetchDomainInfo, registerDomain } from './dna';
 import { loadDomainDefaults } from './settings';
+import { loadDnsConfig, reportDnsFailure } from '../dns';
 import { alertAdmin } from '../notify/alerts';
 
 const DOMAIN_RE = /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}$/;
@@ -153,7 +154,35 @@ export async function registerOrderDomain(
   const defaults = await loadDomainDefaults(supabase);
   const requested = Number(params.period ?? defaults.period);
   const period = Number.isInteger(requested) && requested >= 1 && requested <= 10 ? requested : defaults.period;
-  const servers = defaults.nameservers.length >= 2 ? defaults.nameservers : nameServers();
+  /* Si un fournisseur DNS est branché, le domaine naît sur **sa** zone : le client peut créer ses
+     enregistrements dès la première connexion, sans clic d'activation. Sans fournisseur, on garde
+     les serveurs de noms configurés — l'activation reste possible plus tard depuis le compte. */
+  let servers = defaults.nameservers.length >= 2 ? defaults.nameservers : nameServers();
+  const dns = await loadDnsConfig();
+  if (dns.client) {
+    const zone = await dns.client.ensureZone(domainName);
+    if (zone.ok && zone.value.nameservers.length >= 2) {
+      servers = zone.value.nameservers.map((ns) => ns.toLowerCase());
+      const { error: zoneError } = await supabase.from('domain_dns_zones').upsert({
+        domain_name: domainName,
+        provider: dns.client.name,
+        provider_zone_id: zone.value.id,
+        nameservers: servers,
+        status: 'pending',
+        updated_at: new Date().toISOString(),
+      }, { onConflict: 'domain_name' });
+      if (zoneError) await reportDnsFailure(domainName, 'zone-store', 'db_error', zoneError.message);
+    } else {
+      /* La vente ne doit pas échouer pour un incident DNS : on garde les serveurs de noms de repli
+         et l'exploitant reçoit le détail réel. */
+      await reportDnsFailure(
+        domainName,
+        'zone-on-registration',
+        zone.ok ? 'no_nameservers' : zone.code,
+        zone.ok ? 'La zone créée ne renvoie aucun serveur de noms.' : zone.detail,
+      );
+    }
+  }
 
   /* La ligne de suivi est écrite *avant* l'appel au registraire : elle porte l'état, le titulaire
      et les serveurs de noms. Son échec était ignoré, sans contrainte d'unicité, PostgreSQL
