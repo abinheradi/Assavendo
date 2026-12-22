@@ -31,9 +31,17 @@ export async function createPaidInvoice(
     metadata?: Record<string, string>;
     /** Ligne supplémentaire (TVA) ajoutée sur la même facture. */
     extraLine?: { amountMinor: number; description: string } | null;
+    /**
+     * Clé d'idempotence stable (commande, renouvellement). Le webhook et la page de
+     * confirmation livrent la même commande en parallèle : sans elle, deux factures étaient
+     * créées pour un seul paiement, et la seconde échouait sur « Invoice is already paid ».
+     */
+    idempotencyKey?: string | null;
   },
 ): Promise<RenewalInvoice | null> {
   if (input.amountMinor <= 0) return null;
+  const key = (input.idempotencyKey ?? '').trim().replace(/[^a-zA-Z0-9_.-]/g, '').slice(0, 120);
+  const idem = (suffix: string) => (key ? { idempotencyKey: `invoice_${key}_${suffix}` } : undefined);
   try {
     await stripe.invoiceItems.create({
       customer: input.customerId,
@@ -41,7 +49,7 @@ export async function createPaidInvoice(
       currency: input.currency.toLowerCase(),
       description: input.description,
       metadata: input.metadata ?? {},
-    });
+    }, idem('item'));
     if (input.extraLine && input.extraLine.amountMinor > 0) {
       await stripe.invoiceItems.create({
         customer: input.customerId,
@@ -49,7 +57,7 @@ export async function createPaidInvoice(
         currency: input.currency.toLowerCase(),
         description: input.extraLine.description,
         metadata: input.metadata ?? {},
-      });
+      }, idem('tax'));
     }
 
     const draft = await stripe.invoices.create({
@@ -58,12 +66,32 @@ export async function createPaidInvoice(
       collection_method: 'charge_automatically',
       description: input.description,
       metadata: input.metadata ?? {},
-    });
+    }, idem('draft'));
 
-    const finalized = await stripe.invoices.finalizeInvoice(draft.id, { auto_advance: false });
+    if (draft.status === 'paid') {
+      return {
+        invoiceId: draft.id,
+        pdfUrl: draft.invoice_pdf ?? null,
+        hostedUrl: draft.hosted_invoice_url ?? null,
+        number: draft.number ?? null,
+      };
+    }
+
+    const finalized = draft.status === 'draft'
+      ? await stripe.invoices.finalizeInvoice(draft.id, { auto_advance: false }, idem('finalize'))
+      : draft;
+
+    if (finalized.status === 'paid') {
+      return {
+        invoiceId: finalized.id,
+        pdfUrl: finalized.invoice_pdf ?? null,
+        hostedUrl: finalized.hosted_invoice_url ?? null,
+        number: finalized.number ?? null,
+      };
+    }
 
     /* Le débit a déjà eu lieu : on ne redemande rien à la carte, on enregistre le paiement. */
-    const paid = await stripe.invoices.pay(finalized.id, { paid_out_of_band: true });
+    const paid = await stripe.invoices.pay(finalized.id, { paid_out_of_band: true }, idem('pay'));
 
     return {
       invoiceId: paid.id,
@@ -72,7 +100,28 @@ export async function createPaidInvoice(
       number: paid.number ?? null,
     };
   } catch (error) {
-    console.error('Invoice creation failed', input.description, error instanceof Error ? error.message : 'unknown');
+    const message = error instanceof Error ? error.message : 'unknown';
+    /* Une facture déjà payée n'est pas un échec : on relit la facture et on renvoie ses liens. */
+    if (/already paid/i.test(message)) {
+      const candidate = (error as { raw?: { param?: string }; param?: string }).raw?.param
+        ?? (error as { param?: string }).param
+        ?? (message.match(/\bin_[A-Za-z0-9]+/)?.[0] ?? '');
+      try {
+        if (!candidate.startsWith('in_')) throw new Error('no invoice id');
+        const existing = await stripe.invoices.retrieve(candidate);
+        if (existing?.id) {
+          return {
+            invoiceId: existing.id,
+            pdfUrl: existing.invoice_pdf ?? null,
+            hostedUrl: existing.hosted_invoice_url ?? null,
+            number: existing.number ?? null,
+          };
+        }
+      } catch {
+        /* on retombe sur le journal ci-dessous */
+      }
+    }
+    console.error('Invoice creation failed', input.description, message);
     return null;
   }
 }
@@ -114,5 +163,6 @@ export async function createRenewalInvoice(
       term_end: input.termEnd,
       payment_intent: input.paymentIntentId,
     },
+    idempotencyKey: `renewal_${input.paymentIntentId}`,
   });
 }

@@ -3,6 +3,7 @@ import Stripe from 'stripe';
 import { createAdminClient } from '../../../../lib/supabase/admin';
 import {
   cancelPendingOrder,
+  recordPaymentAttemptFailure,
   markOrderPaid,
   recordRefund,
   type OrderAddress,
@@ -136,11 +137,19 @@ export async function POST(request: NextRequest) {
       case 'payment_intent.payment_failed': {
         const intent = event.data.object as Stripe.PaymentIntent;
         const orderId = typeof intent.metadata?.order_id === 'string' ? intent.metadata.order_id : null;
+        /* Un refus de tentative n'est pas une fin : le client peut réessayer dans la même
+           session. On garde la trace, on ne libère pas le stock, on n'annule pas. L'annulation
+           n'arrive qu'avec `checkout.session.expired` / `async_payment_failed`. */
         if (orderId) {
-          await cancelPendingOrder(orderId, 'payment failed');
+          const outcome = await recordPaymentAttemptFailure(orderId, {
+            code: intent.last_payment_error?.code ?? null,
+            message: intent.last_payment_error?.message ?? null,
+            paymentIntentId: intent.id,
+          });
           await linkEvent(orderId);
+          return NextResponse.json({ received: true, recorded: outcome.recorded, alreadyPaid: outcome.alreadyPaid });
         }
-        return NextResponse.json({ received: true });
+        return NextResponse.json({ received: true, recorded: false });
       }
       case 'charge.refunded': {
         const charge = event.data.object as Stripe.Charge;

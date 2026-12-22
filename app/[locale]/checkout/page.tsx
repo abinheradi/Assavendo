@@ -402,7 +402,9 @@ export default function CheckoutPage() {
       }
       if (outcome.kind === 'error') {
         setPayError(outcome.message);
-        if (outcome.code === 'quote_expired' || outcome.code === 'country_mismatch') setQuote(null);
+        /* Un devis non signé ou un pays modifié se règle en recalculant : on efface le devis pour
+           que le panier en redemande un, et le client peut payer sans quitter la page. */
+        if (outcome.code === 'quote_expired' || outcome.code === 'country_mismatch' || outcome.code === 'quote_untrusted') setQuote(null);
         setPayBusy(false);
         return;
       }

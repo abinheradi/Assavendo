@@ -64,7 +64,7 @@ export async function checkDomainDetailed(domain: string): Promise<CheckOutcome>
       /* Sur l'instance Render gratuite, le service s'endort après 15 minutes sans trafic et
          met jusqu'à une minute à se réveiller : un délai court transformerait ce réveil en
          panne. La route qui l'appelle est elle aussi autorisée à durer (maxDuration). */
-      signal: AbortSignal.timeout(50_000),
+      signal: AbortSignal.timeout(20_000),
     });
     const payload = (await response.json().catch(() => ({}))) as Record<string, unknown>;
     if (!response.ok) {

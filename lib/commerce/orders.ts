@@ -327,6 +327,40 @@ export async function cancelPendingOrder(orderId: string, reason: string, locale
   });
 }
 
+/**
+ * Enregistre une **tentative** de paiement refusée, sans toucher à la commande ni au stock.
+ *
+ * `payment_intent.payment_failed` décrit un essai, pas la fin du parcours : le client peut
+ * réessayer avec une autre carte dans la même session Checkout. Annuler la commande et libérer
+ * le stock à cet instant laissait la porte ouverte à une réussite ultérieure sur une commande
+ * déjà annulée — et à une vente sans stock. Seuls les événements terminaux (`checkout.session.
+ * expired`, `async_payment_failed`) annulent.
+ */
+export async function recordPaymentAttemptFailure(
+  orderId: string,
+  details: { code?: string | null; message?: string | null; paymentIntentId?: string | null },
+): Promise<{ recorded: boolean; alreadyPaid: boolean }> {
+  const sb = createAdminClient();
+  const { data: order } = await sb
+    .from('orders')
+    .select('id, status, payment_status')
+    .eq('id', orderId)
+    .maybeSingle();
+  if (!order) return { recorded: false, alreadyPaid: false };
+  if (order.payment_status === 'paid') return { recorded: false, alreadyPaid: true };
+
+  await sb.from('order_events').insert({
+    order_id: orderId,
+    type: 'payment_attempt_failed',
+    message: `Tentative de paiement refusée : ${details.code ?? 'sans code'}${details.message ? ` — ${details.message.slice(0, 200)}` : ''}`,
+    metadata: {
+      code: details.code ?? null,
+      payment_intent_id: details.paymentIntentId ?? null,
+    },
+  });
+  return { recorded: true, alreadyPaid: false };
+}
+
 export interface PaidSessionDetails {
   sessionId: string;
   paymentIntentId: string | null;

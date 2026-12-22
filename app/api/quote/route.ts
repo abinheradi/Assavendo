@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { cartMutation, getCartWithPricing, isUuid, type ShippingOverride } from '../../../lib/commerce/store';
 import { attachCartCookie, tokenFromRequest } from '../../../lib/commerce/cookies';
-import { createPublicClient } from '../../../lib/supabase/admin';
+import { createAdminClient } from '../../../lib/supabase/admin';
+import { signQuotePayload } from '../../../lib/commerce/quote-integrity';
 import { quoteShipments, type ShipmentOptions } from '../../../lib/shipping/options';
 import { expressRateMinor, normalizeStepGrams, shippedWeightGrams } from '../../../lib/shipping/rates';
 import { expressZonesForCountry } from '../../../lib/shipping/express';
@@ -205,7 +206,11 @@ export async function POST(request: NextRequest) {
       : null,
   };
 
-  const sb = createPublicClient();
+  /* Création de devis : rôle serveur uniquement. La RPC n'est plus exécutable par un visiteur,
+     sinon n'importe qui pouvait fabriquer un devis aux montants de son choix (l'audit du
+     22 décembre 2026 l'a démontré). Le payload est de plus signé : le checkout refuse un devis
+     qui ne vient pas d'ici, même écrit autrement. */
+  const sb = createAdminClient();
   const { data, error } = await sb.rpc('av_create_quote', {
     p_token: token,
     p_quote: {
@@ -229,7 +234,7 @@ export async function POST(request: NextRequest) {
       display_tax_minor: pricing.display.taxMinor,
       display_total_minor: pricing.display.totalMinor,
       coupon_code: pricing.appliedCoupon?.code ?? null,
-      payload,
+      payload: signQuotePayload(payload as unknown as Record<string, unknown>),
     },
   });
   if (error || !data) {
@@ -275,7 +280,7 @@ export async function GET(request: NextRequest) {
   const id = request.nextUrl.searchParams.get('id');
   if (!isUuid(id)) return NextResponse.json({ error: 'Invalid quote.' }, { status: 400 });
   const { token } = tokenFromRequest(request);
-  const sb = createPublicClient();
+  const sb = createAdminClient();
   const { data, error } = await sb.rpc('av_get_quote', { p_id: id, p_token: token });
   if (error || !data) return NextResponse.json({ error: 'Quote not found.' }, { status: 404 });
   return NextResponse.json({ quote: data });

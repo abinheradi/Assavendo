@@ -29,6 +29,7 @@ const STAGE_FR: Record<string, string> = {
   order_create: 'Échec création commande',
   quote_missing: 'Devis introuvable',
   quote_expired: 'Devis expiré',
+  quote_untrusted: 'Devis non signé refusé',
   stripe_config: 'Configuration Stripe',
   unhandled: 'Erreur inattendue',
 };

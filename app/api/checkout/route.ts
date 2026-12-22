@@ -3,7 +3,7 @@ import Stripe from 'stripe';
 import { attachCartCookie, tokenFromRequest } from '../../../lib/commerce/cookies';
 import { buildDnaContacts } from '../../../lib/domains/contacts';
 import { checkDomainAvailability } from '../../../lib/domains/dna';
-import { createPublicClient } from '../../../lib/supabase/admin';
+import { createAdminClient, createPublicClient } from '../../../lib/supabase/admin';
 import {
   attachStripeSession,
   cancelPendingOrder,
@@ -19,6 +19,7 @@ import { isUuid } from '../../../lib/commerce/store';
 import { LEGAL_VERSION } from '../../../lib/legal/meta';
 import { logCheckoutEvent } from '../../../lib/commerce/checkout-log';
 import { ensureBillingAccount } from '../../../lib/commerce/billing';
+import { verifyQuotePayload } from '../../../lib/commerce/quote-integrity';
 import { limitRequest } from '../../../lib/rate-limit';
 import { alertAdmin } from '../../../lib/notify/alerts';
 
@@ -135,9 +136,10 @@ async function handleCheckout(request: NextRequest) {
     return fail({ error: locale === 'fr' ? 'Veuillez accepter les conditions de vente.' : 'Please accept the terms of sale.', code: 'terms_required' }, 400);
   }
 
-  // The quote must belong to this cart session or signed-in account (RLS-safe RPC).
-  const publicSb = createPublicClient();
-  const { data: quoteData, error: quoteError } = await publicSb.rpc('av_get_quote', { p_id: quoteId, p_token: token });
+  // The quote must belong to this cart session or signed-in account. La RPC n'est exécutable
+  // que par le rôle serveur : un visiteur ne peut pas fabriquer de devis, ni lire celui d'un autre.
+  const quoteSb = createAdminClient();
+  const { data: quoteData, error: quoteError } = await quoteSb.rpc('av_get_quote', { p_id: quoteId, p_token: token });
   if (quoteError || !quoteData) return fail({ error: locale === 'fr' ? 'Devis introuvable.' : 'Quote not found.', code: 'quote_not_found' }, 404);
   const quoteMeta = quoteData as { status: string; expires_at: string };
   if (quoteMeta.status === 'converted') {
@@ -169,6 +171,41 @@ async function handleCheckout(request: NextRequest) {
     return fail({ error: locale === 'fr' ? 'Devis introuvable.' : 'Quote not found.' }, 404);
   }
   const payload = stored.payload;
+
+  /* Le devis doit prouver qu'il vient de la boutique. Sans cette vérification, un devis écrit
+     directement en base (RPC, erreur de droit, console) fixerait le montant débité. */
+  const integrity = verifyQuotePayload(stored.payload);
+  if (!integrity.ok && integrity.reason !== 'unkeyed') {
+    await logCheckoutEvent({
+      stage: 'quote_untrusted',
+      ok: false,
+      quoteId,
+      locale,
+      message: integrity.reason,
+    });
+    /* Signature présente mais fausse : c'est une tentative, l'exploitant doit le savoir.
+       Une simple absence (devis antérieur au déploiement) demande juste de recalculer. */
+    if (integrity.reason === 'invalid') {
+      await alertAdmin({
+        subject: 'Devis falsifié refusé au checkout',
+        summary: 'Un devis dont la signature ne correspond pas a été présenté au paiement. Rien n’a été débité : le client a été invité à recalculer son panier.',
+        fields: [['Devis', quoteId], ['Adresse', request.headers.get('x-forwarded-for') ?? 'inconnue']],
+        action: 'Vérifier les traces checkout_events (stage quote_untrusted) et l’accès direct aux RPC de devis.',
+        kind: 'checkout_integrity',
+        severity: 'error',
+        orderId: null,
+      }).catch(() => undefined);
+    }
+    return fail(
+      {
+        error: locale === 'fr'
+          ? 'Le prix n’a pas pu être confirmé. Recalculez le panier : rien n’a été débité.'
+          : 'The price could not be confirmed. Recalculate the cart: nothing was charged.',
+        code: 'quote_untrusted',
+      },
+      409,
+    );
+  }
 
   // Shipping destination must be supplied and match the quoted country.
   const hasPhysical = payload.lines.some((l) => l.physical);

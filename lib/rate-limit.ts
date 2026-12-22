@@ -12,8 +12,11 @@
  *      `UPSTASH_REDIS_REST_TOKEN` sont présents, le compteur vit dans Redis. La limite est alors
  *      globale, identique sur toutes les instances Vercel. Aucune dépendance npm : l'API REST
  *      d'Upstash s'appelle en `fetch`.
- *   2. **Local** — sinon le compteur vit en mémoire de l'instance. Suffisant contre un script
- *      naïf, insuffisant contre un script distribué, et remis à zéro à chaque démarrage.
+ *   2. **Partagé en base** — sans Redis, le compteur vit dans la table `rate_limit_counters`
+ *      (RPC `av_rate_limit_hit`, atomique). La limite est globale et survit aux démarrages à
+ *      froid : c'est le mode de production actuel.
+ *   3. **Local** — sinon, et en repli de panne, le compteur vit en mémoire de l'instance.
+ *      Suffisant contre un script naïf, insuffisant contre un script distribué.
  *
  * En cas de panne ou de lenteur du stockage partagé (800 ms), on retombe sur le compteur local :
  * une limite approximative vaut mieux qu'une boutique qui refuse de répondre. La décision est
@@ -32,6 +35,7 @@ const MAX_KEYS = 5000;
 const REMOTE_TIMEOUT_MS = 800;
 
 let warnedRemote = false;
+let warnedDatabase = false;
 
 export interface RateLimitOptions {
   /** Nombre d'appels autorisés par fenêtre. */
@@ -131,6 +135,47 @@ async function remoteRateLimit(
 }
 
 /**
+ * Compteur partagé en base : un seul aller-retour SQL atomique, borné à 800 ms. Il couvre le cas
+ * où Upstash n'est pas configuré — c'était le cas en production, donc chaque instance comptait
+ * séparément et un script distribué passait la limite sans effort.
+ */
+async function databaseRateLimit(key: string, options: RateLimitOptions): Promise<RateLimitResult | null> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REMOTE_TIMEOUT_MS);
+  try {
+    /* Import paresseux : ce module reste chargeable sans base configurée (tests, build). */
+    const { createAdminClient } = await import('./supabase/admin');
+    const sb = createAdminClient();
+    const { data, error } = await sb
+      .rpc('av_rate_limit_hit', {
+        p_key: key,
+        p_window_ms: options.windowMs,
+        p_max: options.max,
+      })
+      .abortSignal(controller.signal);
+    if (error) throw new Error(error.message);
+    const row = (Array.isArray(data) ? data[0] : data) as
+      | { allowed?: boolean; hits?: number; retry_after_seconds?: number }
+      | undefined;
+    if (!row || typeof row.allowed !== 'boolean') throw new Error('rate-limit payload');
+    const hits = Number(row.hits ?? 0);
+    return {
+      ok: row.allowed,
+      remaining: Math.max(0, options.max - hits),
+      retryAfterSeconds: Math.max(1, Number(row.retry_after_seconds ?? Math.ceil(options.windowMs / 1000))),
+    };
+  } catch {
+    if (!warnedDatabase) {
+      warnedDatabase = true;
+      console.warn('Rate limit partagé en base indisponible : repli sur le compteur local de l’instance.');
+    }
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
  * Applique la limite par adresse et par route. Renvoie une réponse 429 prête à servir si la
  * limite est dépassée, `null` sinon. Le message est destiné au visiteur, pas aux journaux.
  *
@@ -151,6 +196,13 @@ export async function limitRequest(
   const local = rateLimit(key, options);
   if (remote) {
     const shared = await remoteRateLimit(remote, key, options);
+    if (shared && !shared.ok) return tooMany(shared, message, locale);
+    if (shared) return null;
+  }
+  /* Sans Redis, la base fait le comptage partagé. Si elle ne répond pas, le compteur local
+     reste la seule protection : on ne refuse jamais un visiteur pour une panne de comptage. */
+  if (!remote) {
+    const shared = await databaseRateLimit(key, options);
     if (shared && !shared.ok) return tooMany(shared, message, locale);
     if (shared) return null;
   }

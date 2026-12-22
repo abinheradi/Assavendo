@@ -1,0 +1,44 @@
+# Contrôle avant fusion.
+#
+# Jusqu'ici, seul l'auteur de la modification vérifiait sur sa machine : une régression de type
+# ou un test cassé pouvait atteindre `main` sans que personne ne le voie. Ce fichier rend la
+# vérification obligatoire et reproductible — `npm run verify` est exactement ce qui tourne ici.
+name: Vérifications
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: verify-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Dépendances
+        run: npm ci --no-audit --no-fund
+
+      - name: Types
+        run: npm run lint
+
+      - name: Tests unitaires
+        run: npm test
+
+      - name: Build de production
+        run: npm run build
+        env:
+          # Valeurs de forme uniquement : le build ne contacte ni Stripe, ni Supabase, ni DNA.
+          NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ci-placeholder-anon-key
+          NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: pk_test_ci_placeholder
