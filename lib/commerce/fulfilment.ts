@@ -167,7 +167,34 @@ export async function fulfilPaidOrder(
     });
   }
 
-  /* 6. Marque la fin de la livraison. Un champ resté vide sur une commande payée est ce qui
+  /* 6. Une commande dont l'achat fournisseur a échoué (ou dont la tâche est encore tenue par un
+        autre exécutant) ne doit **pas** être marquée livrée : `fulfilment_completed_at` sert de
+        liste de reprise au cron quotidien. La marquer terminerait le suivi alors que rien n'a été
+        commandé — c'était le cas avant, et l'échec était en plus invisible. */
+  const supplier = summary.supplier;
+  const deferred =
+    supplier?.status === 'failed'
+    || (supplier?.status === 'skipped' && ['already_pending', 'claim_unavailable'].includes(String(supplier.reason ?? '')));
+  if (deferred) {
+    await sb.from('order_events').insert({
+      order_id: orderId,
+      type: 'fulfilment_deferred',
+      message: `Livraison non terminée : achat fournisseur à reprendre (${supplier?.reason ?? supplier?.status ?? 'inconnu'}).`,
+      metadata: { supplier_status: supplier?.status ?? null, reason: supplier?.reason ?? null },
+    });
+    await alertAdmin({
+      subject: `Achat fournisseur à reprendre, ${order.order_number}`,
+      summary: 'La commande est payée mais l’achat chez le fournisseur n’a pas abouti. Elle reste dans la liste de reprise et sera retentée.',
+      fields: [['Commande', order.order_number], ['Motif', String(supplier?.reason ?? supplier?.status ?? 'inconnu')]],
+      action: 'Surveiller la reprise quotidienne ; passer la commande à la main si elle échoue encore.',
+      kind: 'supplier',
+      severity: 'warning',
+      orderId,
+    }).catch(() => undefined);
+    return summary;
+  }
+
+  /* 7. Marque la fin de la livraison. Un champ resté vide sur une commande payée est ce qui
         permet de la reprendre (cron quotidien, page de confirmation). */
   const completedAt = new Date().toISOString();
   const { error: completeError } = await sb

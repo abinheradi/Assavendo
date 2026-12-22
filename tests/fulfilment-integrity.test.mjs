@@ -108,6 +108,23 @@ test('la création de panier est plafonnée, la lecture ne l’est pas', () => {
   assert.ok(definition.includes('rate_limited'), 'le quota par jeton doit rester actif');
 });
 
+test('une livraison dont l’achat fournisseur échoue n’est pas marquée terminée', () => {
+  const fulfilment = read('lib/commerce/fulfilment.ts');
+  const defer = fulfilment.indexOf('const deferred');
+  assert.ok(defer > 0, 'la décision de différer doit exister');
+  const block = fulfilment.slice(defer, defer + 400);
+  assert.ok(block.includes("status === 'failed'"), 'un échec fournisseur doit différer la clôture');
+  assert.ok(fulfilment.includes('fulfilment_deferred'), 'le report doit laisser une trace');
+  /* La clôture vient après la décision : on ne peut pas marquer livré puis se raviser. */
+  assert.ok(fulfilment.indexOf('fulfilment_completed_at: completedAt') > defer);
+  assert.ok(fulfilment.includes('return summary'), 'le report doit sortir avant la clôture');
+});
+
+test('les tentatives fournisseur sont bornées', () => {
+  assert.ok(autoOrder.includes('attempts_exhausted'), 'un plafond de tentatives doit exister');
+  assert.ok(/attempt_count[\s\S]{0,80}>=\s*5/.test(autoOrder), 'le plafond doit être lisible dans le code');
+});
+
 test('la consommation du stock ne peut plus échouer en silence', () => {
   const call = orders.indexOf("rpc('av_commit_order_stock'");
   assert.ok(call > 0, 'av_commit_order_stock doit être appelée');

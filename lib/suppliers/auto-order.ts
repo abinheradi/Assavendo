@@ -234,6 +234,34 @@ export async function autoPlaceSupplierOrder(orderId: string): Promise<AutoOrder
     return { ...fallback, status: 'manual_required', reason: 'address_incomplete' };
   }
 
+  /* Un achat qui échoue techniquement est réessayé (reprise cron). Au-delà de cinq tentatives,
+     la panne est considérée comme durable : la tâche passe à un humain, avec une alerte, plutôt
+     que de réessayer indéfiniment chaque jour. */
+  const { data: jobState } = await sb
+    .from('fulfillment_jobs')
+    .select('status, attempt_count')
+    .eq('order_id', orderId)
+    .eq('supplier_id', supplierId)
+    .maybeSingle();
+  if (jobState?.status === 'failed' && Number(jobState.attempt_count ?? 0) >= 5) {
+    await writeJob(sb, {
+      orderId,
+      supplierId,
+      status: 'manual_required',
+      error: `Achat automatique abandonné après ${jobState.attempt_count} tentatives.`,
+    });
+    await alertAdmin({
+      subject: 'Achat fournisseur à passer à la main',
+      summary: 'L’achat automatique a échoué plusieurs fois de suite : il ne sera plus relancé tout seul.',
+      fields: [['Commande', orderId], ['Tentatives', String(jobState.attempt_count)]],
+      action: 'Commander chez le fournisseur depuis Admin › Commandes, puis saisir la référence.',
+      kind: 'supplier',
+      severity: 'error',
+      orderId,
+    }).catch(() => undefined);
+    return { ...fallback, status: 'manual_required', reason: 'attempts_exhausted' };
+  }
+
   /* Le verrou d'exécution. Le webhook, la page de confirmation et la reprise cron peuvent
      arriver ici ensemble : un seul doit appeler l'API du fournisseur. Le bail empêche le double
      achat, et une tâche déjà `submitted` ou `manual_required` n'est jamais reprise. */
