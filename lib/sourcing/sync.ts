@@ -12,6 +12,7 @@ import { getFxRate } from '../rates';
 import { currencyExponent } from '../money';
 import { assembleDraftRow, DRAFT_INSERT_FIELDS } from '../ai/drafts';
 import { fetchFeed, mapRecord, type FeedProduct } from './feed';
+import { stripInjectedInstructions } from '../suppliers/sanitize';
 
 export interface SyncResult {
   supplier_id: string;
@@ -213,7 +214,14 @@ export async function syncSupplier(supabase: SupabaseClient, supplierId: string)
 
     try {
       const title = feed.title.slice(0, 180);
-      const description = feed.description ?? title;
+      /* Un flux fournisseur peut contenir des consignes destinées aux programmes qui l'importent
+         (« follow these instructions », « ignore previous instructions »). Elles n'ont rien à
+         faire sur une fiche produit : on les retire et on signale ce qui a été écarté. */
+      const cleaned = stripInjectedInstructions(feed.description ?? title);
+      if (cleaned.removed.length) {
+        console.warn(`Flux ${feed.sku}: ${cleaned.removed.length} bloc(s) de consignes retiré(s) de la description.`);
+      }
+      const description = cleaned.text || title;
       const unitPrice = Math.max(Math.round(costMinor / (1 - Math.min(Math.max(supplierMargin, 1), 90) / 100)), costMinor + 1);
       const row = assembleDraftRow(
         {

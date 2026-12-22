@@ -10,7 +10,7 @@ import {
 } from '../../../../../lib/suppliers';
 import { enrichSupplierMedia } from '../../../../../lib/suppliers/media';
 import { ensureCategory } from '../../../../../lib/commerce/category-tree';
-import { cleanSpecValue, stripSupplierIdentity } from '../../../../../lib/suppliers/sanitize';
+import { cleanSpecValue, stripInjectedInstructions, stripSupplierIdentity } from '../../../../../lib/suppliers/sanitize';
 import { looksLikeProductTitle } from '../../../../../lib/suppliers/variant-label';
 
 export const runtime = 'nodejs';
@@ -112,8 +112,15 @@ export async function POST(req: NextRequest) {
     if (Object.keys(specMap).length >= 30) break;
   }
 
-  const descriptionEn = stripSupplierIdentity(`${product.description}\n\n${specsToText(product, false)}`);
-  const descriptionFr = stripSupplierIdentity(`${product.description}\n\n${specsToText(product, true)}`);
+  /* Le texte du fournisseur passe par deux filtres : on retire d'abord les consignes adressées à
+     un agent (elle finissaient publiées telles quelles sur la fiche), puis l'identité du
+     fournisseur. Ce qui a été retiré est consigné dans `metadata`, pour ne pas effacer du contenu
+     sans laisser de trace. */
+  const en = stripInjectedInstructions(`${product.description}\n\n${specsToText(product, false)}`);
+  const fr = stripInjectedInstructions(`${product.description}\n\n${specsToText(product, true)}`);
+  const descriptionEn = stripSupplierIdentity(en.text);
+  const descriptionFr = stripSupplierIdentity(fr.text);
+  const removedContent = Array.from(new Set([...en.removed, ...fr.removed]));
 
   /* Refreshed on every import: the supplier is authoritative on its own content, price, media and
      measurements. Lifecycle (status, visibility, type, category, supplier link) is only set when
@@ -181,6 +188,8 @@ export async function POST(req: NextRequest) {
         shipping_origins: product.shippingOrigins ?? [],
       },
       supplier_category: { hints: product.categoryHints, matched: category.categoryId, created: category.created },
+      /* Texte de fournisseur écarté parce qu'il s'adressait à un programme, pas à un acheteur. */
+      supplier_content_removed: removedContent.length ? { at: new Date().toISOString(), blocks: removedContent } : null,
     },
     updated_at: new Date().toISOString(),
   };
