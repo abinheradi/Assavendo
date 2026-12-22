@@ -98,9 +98,11 @@ async function loadPublishedCatalog(): Promise<CatalogProduct[]> {
     const av = availability.get(p.id);
     let quantity: number | null = null;
     if (p.track_inventory) {
-      const stock = av?.inventory_count ?? p.inventory_count ?? 0;
-      const reserved = Number(av?.reserved_quantity ?? 0);
-      quantity = p.backorder_allowed ? null : Math.max(0, Math.floor(stock - reserved));
+      /* La fonction renvoie déjà la quantité disponible (stock − réservations). Si elle ne
+         répond pas pour ce produit, on retombe sur le stock connu du produit, sans réservations
+         (elles sont alors invisibles) : c'est le seul repli dont on dispose. */
+      const available = av ? Number(av.available_quantity ?? 0) : Number(p.inventory_count ?? 0);
+      quantity = p.backorder_allowed ? null : Math.max(0, Math.floor(available));
     }
     /* Photos and videos are capped separately: slicing the merged list at 20 used to drop
        every video as soon as a listing had twenty pictures. */

@@ -28,6 +28,14 @@ export interface PaidOrderOutcome {
   repaired: boolean;
   fulfilment: FulfilmentSummary | null;
   supplier: AutoOrderResult | null;
+  /**
+   * Résultat de la prise de bail :
+   *  - `done` : la livraison a été exécutée (ou était déjà terminée) ;
+   *  - `in_progress` : un autre exécutant la détient, on n'entre pas en concurrence ;
+   *  - `lease_unavailable` : la base a refusé le bail, rien n'a été exécuté ;
+   *  - `amount_mismatch` : le montant encaissé ne correspond pas à la commande, rien n'est livré.
+   */
+  delivery: 'done' | 'in_progress' | 'lease_unavailable' | 'already_complete' | 'amount_mismatch';
 }
 
 /**
@@ -51,23 +59,58 @@ export async function processPaidOrder(
 
   const paid = await markOrderPaid(orderId, details);
 
-  /* Le perdant de la réclamation reprend une livraison restée inachevée : sans cela, une
-     interruption entre « payé » et « livré » laissait la commande incomplète pour toujours. */
-  let repaired = false;
-  if (paid.alreadyPaid && !before.fulfilment_completed_at) {
-    repaired = true;
-    try {
-      await markOrderPaid(orderId, details, { repair: true });
-    } catch (repairError) {
-      console.error('Paid order repair failed', orderId, repairError instanceof Error ? repairError.message : 'unknown');
-    }
+  /* Paiement incohérent : l'incident est déjà journalisé et l'exploitant alerté. On ne prend ni
+     bail ni livraison — la commande reste non payée tant qu'un humain n'a pas tranché. */
+  if (paid.amountMismatch) {
+    return { alreadyPaid: false, repaired: false, fulfilment: null, supplier: null, delivery: 'amount_mismatch' };
   }
 
+  /* Une commande déjà livrée n'a rien à reprendre : on s'arrête là sans prendre de bail. */
+  if (before.fulfilment_completed_at) {
+    return { alreadyPaid: paid.alreadyPaid, repaired: false, fulfilment: null, supplier: null, delivery: 'already_complete' };
+  }
+
+  /* Le bail de livraison. `fulfilment_completed_at` dit « c'est fini », il ne dit pas « quelqu'un
+     travaille en ce moment » : sans bail, deux appels simultanés (webhook + page de confirmation,
+     ou deux événements Stripe) exécutaient la même suite d'effets externes — deux e-mails, deux
+     achats fournisseur. Le perdant du bail sort immédiatement, sans bruit. */
+  const { data: leaseRaw, error: leaseError } = await sb.rpc('av_claim_order_fulfilment', {
+    p_order: orderId,
+    p_lease_seconds: 600,
+  });
+  if (leaseError) {
+    console.error('Fulfilment lease failed', orderId, leaseError.message);
+    return { alreadyPaid: paid.alreadyPaid, repaired: false, fulfilment: null, supplier: null, delivery: 'lease_unavailable' };
+  }
+  const lease = (leaseRaw ?? {}) as { claimed?: boolean; owner?: string };
+  if (lease.claimed !== true || !lease.owner) {
+    return { alreadyPaid: paid.alreadyPaid, repaired: false, fulfilment: null, supplier: null, delivery: 'in_progress' };
+  }
+
+  let repaired = false;
   let fulfilment: FulfilmentSummary | null = null;
   try {
-    fulfilment = await fulfilPaidOrder(orderId, { stripe: options.stripe, session: options.session });
-  } catch (fulfilError) {
-    console.error('Paid order fulfilment failed', orderId, fulfilError instanceof Error ? fulfilError.message : 'unknown');
+    /* Le perdant de la réclamation du paiement répare les réservations restées en attente ; la
+       réparation se fait sous le bail, donc elle ne court-circuite jamais une livraison en cours. */
+    if (paid.alreadyPaid) {
+      repaired = true;
+      try {
+        await markOrderPaid(orderId, details, { repair: true });
+      } catch (repairError) {
+        console.error('Paid order repair failed', orderId, repairError instanceof Error ? repairError.message : 'unknown');
+      }
+    }
+
+    try {
+      fulfilment = await fulfilPaidOrder(orderId, { stripe: options.stripe, session: options.session });
+    } catch (fulfilError) {
+      console.error('Paid order fulfilment failed', orderId, fulfilError instanceof Error ? fulfilError.message : 'unknown');
+    }
+  } finally {
+    /* Toujours rendre le bail : une livraison interrompue doit pouvoir être reprise tout de
+       suite (page de confirmation, cron), pas après l'expiration du bail. */
+    const { error: releaseError } = await sb.rpc('av_release_order_fulfilment', { p_order: orderId, p_owner: lease.owner });
+    if (releaseError) console.error('Fulfilment lease release failed', orderId, releaseError.message);
   }
 
   return {
@@ -75,5 +118,6 @@ export async function processPaidOrder(
     repaired,
     fulfilment,
     supplier: fulfilment?.supplier ?? null,
+    delivery: 'done',
   };
 }

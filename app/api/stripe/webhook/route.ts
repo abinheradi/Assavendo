@@ -120,10 +120,16 @@ export async function POST(request: NextRequest) {
           stripeEventType: event.type,
         }, { stripe, session });
         await linkEvent(orderId);
+        /* `delivery` dit ce qui s'est réellement passé : exécuté, déjà terminé, en cours ailleurs,
+           bail indisponible, ou montant incohérent (incident alerté, rien n'est livré). */
+        if (outcome.delivery === 'lease_unavailable' || outcome.delivery === 'amount_mismatch') {
+          console.error('Paid order not delivered', orderId, outcome.delivery);
+        }
         return NextResponse.json({
           received: true,
           alreadyPaid: outcome.alreadyPaid,
           repaired: outcome.repaired,
+          delivery: outcome.delivery,
           fulfilment: outcome.fulfilment,
           supplier: outcome.supplier,
         });

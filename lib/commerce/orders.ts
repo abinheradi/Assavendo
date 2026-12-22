@@ -374,6 +374,85 @@ export interface PaidSessionDetails {
   stripeEventType?: string | null;
 }
 
+/**
+ * Compare le montant et la devise encaissés à ceux de la commande.
+ *
+ * Bloque si la devise diffère, ou si le montant diffère de plus de deux unités mineures (tolérance
+ * d'arrondi de conversion). Consigne l'incident et alerte l'exploitant : une commande payée d'un
+ * montant inattendu ne doit être ni livrée automatiquement, ni silencieusement.
+ */
+async function verifyPaidAmount(
+  sb: ReturnType<typeof createAdminClient>,
+  orderId: string,
+  details: PaidSessionDetails,
+): Promise<{ blocked: boolean }> {
+  const collected = details.amountTotalMinor;
+  if (collected === null || collected === undefined || collected <= 0) return { blocked: false };
+
+  const { data: order } = await sb
+    .from('orders')
+    .select('id, order_number, display_total_minor, total_minor, base_currency, display_currency')
+    .eq('id', orderId)
+    .maybeSingle();
+  if (!order) return { blocked: false };
+
+  const expected = Number(order.display_total_minor ?? order.total_minor ?? 0);
+  if (!Number.isFinite(expected) || expected <= 0) return { blocked: false };
+
+  const expectedCurrency = String(order.display_currency || order.base_currency || 'EUR').toUpperCase();
+  const collectedCurrency = String(details.currency || '').toUpperCase();
+  const taxedMinor = Math.max(0, Number(details.taxMinor ?? 0));
+  const difference = Math.abs(collected - expected);
+
+  const currencyMismatch = Boolean(collectedCurrency) && collectedCurrency !== expectedCurrency;
+  /* Soit la taxe n'est pas ajoutée (montant = total), soit Stripe l'ajoute par-dessus. */
+  const amountMismatch = difference > 2 && Math.abs(collected - (expected + taxedMinor)) > 2;
+
+  if (currencyMismatch || amountMismatch) {
+    await sb.from('order_events').insert({
+      order_id: orderId,
+      type: 'payment_amount_mismatch',
+      message: `Paiement incohérent avec la commande : encaissé ${collected} ${collectedCurrency || '—'}, attendu ${expected} ${expectedCurrency}.`,
+      metadata: {
+        collected_minor: collected,
+        collected_currency: collectedCurrency || null,
+        expected_minor: expected,
+        expected_currency: expectedCurrency,
+        tax_minor: taxedMinor,
+        session_id: details.sessionId ?? null,
+        event_id: details.stripeEventId ?? null,
+      },
+    });
+    const { alertAdmin } = await import('../notify/alerts');
+    await alertAdmin({
+      subject: `Montant encaissé incohérent, commande ${order.order_number ?? orderId}`,
+      summary: 'Le montant ou la devise encaissés ne correspondent pas à la commande. Rien n’a été livré automatiquement et la commande n’est pas marquée payée.',
+      fields: [
+        ['Commande', String(order.order_number ?? orderId)],
+        ['Encaissé', `${collected} ${collectedCurrency || '—'}`],
+        ['Attendu', `${expected} ${expectedCurrency}`],
+        ['Session Stripe', details.sessionId ?? '—'],
+      ],
+      action: 'Vérifier la session Stripe, puis décider d’un remboursement ou d’une validation manuelle depuis Admin › Commandes.',
+      kind: 'fulfilment',
+      severity: 'error',
+      orderId,
+    }).catch(() => undefined);
+    return { blocked: true };
+  }
+
+  if (difference > 0) {
+    await sb.from('order_events').insert({
+      order_id: orderId,
+      type: 'payment_amount_rounding',
+      message: `Écart de ${difference} unité(s) mineure(s) entre le montant encaissé et la commande (arrondi de conversion).`,
+      metadata: { collected_minor: collected, expected_minor: expected, tax_minor: taxedMinor },
+    });
+  }
+
+  return { blocked: false };
+}
+
 /** Un événement de ce type existe-t-il déjà pour la commande ? Sert à ne pas renvoyer un e-mail. */
 async function hasOrderEvent(
   sb: ReturnType<typeof createAdminClient>,
@@ -405,8 +484,18 @@ export async function markOrderPaid(
   orderId: string,
   details: PaidSessionDetails,
   options: { repair?: boolean } = {},
-): Promise<{ alreadyPaid: boolean }> {
+): Promise<{ alreadyPaid: boolean; amountMismatch?: boolean }> {
   const sb = createAdminClient();
+
+  /* Le montant encaissé doit correspondre à la commande **avant** de la déclarer payée.
+     Sans ce contrôle, une session Stripe créée sur un autre panier (ou un montant modifié côté
+     Stripe) livrait la commande pour un montant qui n'a rien à voir. La taxe automatique de
+     Stripe s'ajoute au total : les deux formes sont acceptées. Une différence de quelques
+     centimes (arrondi de conversion) n'est pas bloquante mais doit être journalisée. */
+  const amountCheck = await verifyPaidAmount(sb, orderId, details);
+  if (amountCheck.blocked) {
+    return { alreadyPaid: false, amountMismatch: true };
+  }
 
   if (!options.repair) {
     const { data: claim, error: claimError } = await sb.rpc('av_claim_order_payment', {
@@ -441,8 +530,32 @@ export async function markOrderPaid(
     taxDetails.tax_currency = details.currency ?? displayCurrency;
   }
 
-  // Commit stock reservations (no-op when nothing was tracked).
-  await sb.rpc('av_commit_order_stock', { p_order: orderId });
+  /* Consommation du stock. Cette RPC peut échouer (verrou, contrainte, base indisponible) et
+     supabase-js renvoie alors `error` sans lever : continuer revenait à marquer la commande
+     payée et à livrer sans savoir si les réservations avaient été consommées. On s'arrête ici,
+     on trace, on alerte — et la reprise (page de confirmation, webhook suivant, cron) reprendra,
+     puisque la livraison n'est pas marquée terminée. */
+  const { error: stockError } = await sb.rpc('av_commit_order_stock', { p_order: orderId });
+  if (stockError) {
+    console.error('Stock commit failed', orderId, stockError.message);
+    await sb.from('order_events').insert({
+      order_id: orderId,
+      type: 'stock_commit_failed',
+      message: `Consommation du stock refusée par la base : ${stockError.message}`,
+      metadata: { error: stockError.message },
+    });
+    const { alertAdmin } = await import('../notify/alerts');
+    await alertAdmin({
+      subject: 'Stock non consommé sur une commande payée',
+      summary: 'Le paiement est enregistré mais la consommation du stock a échoué. La livraison est suspendue et sera reprise ; rien n’est perdu.',
+      fields: [['Commande', orderId], ['Erreur', stockError.message]],
+      action: 'Vérifier les réservations de cette commande, puis Admin › Commandes (relancer la livraison).',
+      kind: 'fulfilment',
+      severity: 'error',
+      orderId,
+    }).catch(() => undefined);
+    throw new Error(`Stock commit failed: ${stockError.message}`);
+  }
 
   const { data: items } = await sb
     .from('order_items')

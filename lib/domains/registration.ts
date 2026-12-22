@@ -251,9 +251,8 @@ export async function registerOrderDomain(
   }
 
   /* La ligne de suivi est écrite *avant* l'appel au registraire : elle porte l'état, le titulaire
-     et les serveurs de noms. Son échec était ignoré, sans contrainte d'unicité, PostgreSQL
-     refusait l'ordre et rien n'était stocké : le domaine disparaissait du suivi client, des
-     relances de renouvellement et de la reprise opérateur. On refuse maintenant de continuer. */
+     et les serveurs de noms. Elle est créée une seule fois (le nom de domaine est unique) et son
+     état n'est pas réécrit ici : la prise de bail ci-dessous en est seule responsable. */
   const { error: trackError } = await supabase.from('domain_registrations').upsert(
     {
       order_id: orderId,
@@ -264,11 +263,9 @@ export async function registerOrderDomain(
       state: 'pending',
       registrant,
       nameservers: servers,
-      error_code: null,
-      error_message: null,
       updated_at: new Date().toISOString(),
     },
-    { onConflict: 'domain_name' },
+    { onConflict: 'domain_name', ignoreDuplicates: true },
   );
   if (trackError) {
     await alertAdmin({
@@ -292,6 +289,73 @@ export async function registerOrderDomain(
     };
   }
 
+  /* La prise de bail d'enregistrement. Deux exécutions simultanées (webhook Stripe, page de
+     confirmation, cron) lisaient la même ligne « pending » et appelaient toutes deux le
+     registraire : le solde revendeur était débité deux fois, une des deux réponses était perdue.
+     L'état `registering` est exclusif ; il expire au bout de 20 minutes pour qu'un processus tué
+     en plein appel ne bloque pas le domaine pour toujours. Un état `registering` plus récent que
+     ce délai signifie qu'un autre exécutant travaille : on le laisse finir. */
+  const staleBefore = new Date(Date.now() - 20 * 60 * 1000).toISOString();
+  const { data: claimed, error: claimError } = await supabase
+    .from('domain_registrations')
+    .update({
+      state: 'registering',
+      registrant,
+      nameservers: servers,
+      error_code: null,
+      error_message: null,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('domain_name', domainName)
+    .or(`state.in.(pending,failed),and(state.eq.registering,updated_at.lt."${staleBefore}")`)
+    .select('id, state, dna_status, dna_domain_id, expires_at');
+
+  if (claimError) {
+    await alertAdmin({
+      subject: `Enregistrement non tenté, ${domainName}`,
+      summary: `Le verrou d'enregistrement de ${domainName} n'a pas pu être posé : rien n'a été envoyé au registraire.`,
+      fields: [
+        ['Commande', order.order_number],
+        ['Domaine', domainName],
+        ['Erreur base', claimError.message],
+      ],
+      action: 'Vérifier domain_registrations, puis Admin › Commandes › « Enregistrer ».',
+      kind: 'domain_registration',
+      severity: 'error',
+      orderId,
+    });
+    return { ok: false, domainName, code: 'claim_failed', message: `Registration lock failed: ${claimError.message}` };
+  }
+
+  if (!claimed || !claimed.length) {
+    /* La ligne existe et n'est pas à nous. Soit le domaine est déjà enregistré, soit une autre
+       exécution est en cours : dans les deux cas, on n'appelle pas le registraire. */
+    const { data: current } = await supabase
+      .from('domain_registrations')
+      .select('id, state, dna_status, dna_domain_id, expires_at, error_code, error_message')
+      .eq('domain_name', domainName)
+      .maybeSingle();
+    if (current?.state === 'registered') {
+      return {
+        ok: true,
+        already: true,
+        domainName,
+        statusName: current.dna_status ?? null,
+        domainId: current.dna_domain_id ?? null,
+        expiresAt: current.expires_at ?? null,
+      };
+    }
+    if (current?.state === 'test') {
+      return { ok: true, testMode: true, domainName, message: 'Test-mode payment: no real registration was made.' };
+    }
+    return {
+      ok: false,
+      domainName,
+      code: 'registration_in_progress',
+      message: `Registration of ${domainName} is already in progress; this attempt made no registry call.`,
+    };
+  }
+
   const outcome = await registerDomain({ domainName, period, nameServers: servers, contacts: built.contacts });
   const now = new Date().toISOString();
 
@@ -305,7 +369,8 @@ export async function registerOrderDomain(
         correlation_id: outcome.correlationId ?? null,
         updated_at: now,
       })
-      .eq('domain_name', domainName);
+      .eq('domain_name', domainName)
+      .eq('state', 'registering');
     /* L'exploitant doit l'apprendre dans la seconde, avec le message réel du registraire —
        le client, lui, ne verra qu'un incident technique. */
     await alertAdmin({

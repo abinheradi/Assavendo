@@ -44,7 +44,7 @@ function errorMessage(locale: 'fr' | 'en', code: string): string {
 
 export async function GET(request: NextRequest) {
   /* Chaque analyse sort sur Internet et peut consommer un quota facturé : on plafonne. */
-  const limited = await limitRequest(request, 'pagespeed', { max: 8, windowMs: 10 * 60 * 1000 },
+  const limited = await limitRequest(request, 'pagespeed', { max: 8, windowMs: 10 * 60 * 1000, failClosed: true },
     { fr: 'Trop d’analyses demandées. Réessayez dans quelques minutes.', en: 'Too many checks requested. Try again in a few minutes.' });
   if (limited) return limited;
 

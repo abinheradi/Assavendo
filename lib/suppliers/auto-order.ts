@@ -1,3 +1,4 @@
+import { alertAdmin } from '../notify/alerts';
 import { createAdminClient } from '../supabase/admin';
 import {
   cjCreateOrder,
@@ -40,27 +41,91 @@ function asRecord(value: unknown): Record<string, unknown> | null {
   return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
 }
 
-async function recordJob(input: {
-  orderId: string;
-  supplierId: string | null;
-  status: string;
-  reference?: string | null;
-  error?: string | null;
-  snapshot?: unknown;
-}): Promise<void> {
+/**
+ * États d'une tâche fournisseur. Ce vocabulaire est celui de la contrainte SQL
+ * `fulfillment_jobs_status_check` : écrire autre chose échoue en base, silencieusement pour
+ * supabase-js si l'on ne lit pas `error`. C'est exactement ce qui se passait avant — les états
+ * `placed` et `manual_required` étaient refusés, donc la preuve « déjà traité » n'existait
+ * jamais, donc l'anti-doublon ne pouvait pas fonctionner.
+ */
+export type JobStatus = 'pending' | 'submitted' | 'manual_required' | 'failed';
+
+/**
+ * Écrit l'état d'une tâche fournisseur — **sur la ligne existante**, jamais en second exemplaire.
+ *
+ * `markOrderPaid` crée déjà la tâche (`pending`) sur la clé unique (order_id, supplier_id).
+ * Insérer à nouveau violait cette contrainte, l'erreur n'était pas lue, et l'état réel restait
+ * `pending` : une nouvelle exécution repassait donc la commande. Ici, on met à jour, et si
+ * l'écriture échoue on le dit (journal, événement de commande, alerte) au lieu de l'avaler.
+ */
+async function writeJob(
+  sb: ReturnType<typeof createAdminClient>,
+  input: { orderId: string; supplierId: string; status: JobStatus; reference?: string | null; error?: string | null; snapshot?: unknown },
+): Promise<{ ok: boolean; error?: string }> {
+  const patch = {
+    status: input.status,
+    supplier_order_ref: input.reference ?? null,
+    last_error: input.error ?? null,
+    items_snapshot: Array.isArray(input.snapshot) ? input.snapshot : input.snapshot ?? undefined,
+    attempt_owner: null,
+    attempt_expires_at: null,
+    updated_at: new Date().toISOString(),
+  };
+
+  const { data: updated, error: updateError } = await sb
+    .from('fulfillment_jobs')
+    .update(patch)
+    .eq('order_id', input.orderId)
+    .eq('supplier_id', input.supplierId)
+    .select('id');
+
+  if (updateError) return noteJobFailure(sb, input, updateError.message);
+  if ((updated ?? []).length) return { ok: true };
+
+  const { error: insertError } = await sb.from('fulfillment_jobs').insert({
+    order_id: input.orderId,
+    supplier_id: input.supplierId,
+    status: input.status,
+    supplier_order_ref: input.reference ?? null,
+    last_error: input.error ?? null,
+    items_snapshot: Array.isArray(input.snapshot) ? input.snapshot : [],
+  });
+  if (insertError) return noteJobFailure(sb, input, insertError.message);
+  return { ok: true };
+}
+
+/** Un échec d'écriture de tâche ne doit jamais être muet : il cache un risque de double achat. */
+async function noteJobFailure(
+  sb: ReturnType<typeof createAdminClient>,
+  input: { orderId: string; supplierId: string; status: JobStatus; reference?: string | null },
+  message: string,
+): Promise<{ ok: false; error: string }> {
+  console.error('Supplier job write failed', input.orderId, input.status, message);
   try {
-    const sb = createAdminClient();
-    await sb.from('fulfillment_jobs').insert({
+    await sb.from('order_events').insert({
       order_id: input.orderId,
-      supplier_id: input.supplierId,
-      status: input.status,
-      supplier_order_ref: input.reference ?? null,
-      last_error: input.error ?? null,
-      items_snapshot: input.snapshot ?? null,
+      type: 'supplier_job_write_failed',
+      message: `État fournisseur non enregistré (${input.status}) : ${message}`,
+      metadata: { supplier_id: input.supplierId, status: input.status, supplier_order_ref: input.reference ?? null },
     });
   } catch {
-    // the order event below is the durable trace; a job row is a convenience
+    // l'alerte ci-dessous reste
   }
+  await alertAdmin({
+    subject: 'Suivi de commande fournisseur incomplet',
+    summary: 'L’état d’une tâche fournisseur n’a pas pu être enregistré. Sans cette trace, une nouvelle exécution peut répéter l’achat : à vérifier avant toute relance.',
+    fields: [
+      ['Commande', input.orderId],
+      ['Fournisseur', input.supplierId],
+      ['État prévu', input.status],
+      ['Erreur base', message],
+    ],
+    action: 'Vérifier fulfillment_jobs, puis Admin › Commandes (commande fournisseur).',
+    kind: 'supplier',
+    severity: 'error',
+    orderId: input.orderId,
+  }).catch(() => undefined);
+  return { ok: false, error: message };
 }
 
 async function logEvent(orderId: string, message: string, metadata: Record<string, unknown>): Promise<void> {
@@ -95,18 +160,22 @@ export async function autoPlaceSupplierOrder(orderId: string): Promise<AutoOrder
 
   const missingEnv = cjOrderingMissingEnv();
   if (missingEnv.length) {
-    await recordJob({ orderId, supplierId: null, status: 'manual_required', error: `API CJ non configurée (${missingEnv.join(', ')}).` });
+    /* Pas encore de fournisseur identifié : pas de tâche à écrire (supplier_id est NOT NULL),
+       mais l'exploitant doit le savoir — une alerte vaut mieux qu'un échec muet. */
+    await logEvent(orderId, `Commande fournisseur non automatisée : API CJ non configurée (${missingEnv.join(', ')}).`, {
+      reason: 'supplier_api_not_configured',
+    });
+    await alertAdmin({
+      subject: 'Commande fournisseur à passer à la main',
+      summary: 'La commande est payée mais l’API du fournisseur n’est pas configurée : elle ne peut pas être achetée automatiquement.',
+      fields: [['Commande', orderId], ['Manquant', missingEnv.join(', ')]],
+      action: 'Renseigner CJ_API_EMAIL / CJ_API_KEY, puis Admin › Commandes.',
+      kind: 'supplier',
+      severity: 'warning',
+      orderId,
+    }).catch(() => undefined);
     return { ...fallback, status: 'manual_required', reason: 'supplier_api_not_configured' };
   }
-
-  /* Already handled (webhook retries are common): never buy twice. */
-  const { data: existing } = await sb
-    .from('fulfillment_jobs')
-    .select('id,status')
-    .eq('order_id', orderId)
-    .in('status', ['placed', 'created', 'paid', 'manual_required'])
-    .limit(1);
-  if (existing && existing.length) return { ...fallback, status: 'placed', reason: 'already_handled' };
 
   const { data: itemRows } = await sb
     .from('order_items')
@@ -124,19 +193,28 @@ export async function autoPlaceSupplierOrder(orderId: string): Promise<AutoOrder
     .map((row) => text(products.get(text(row.product_id))?.supplier_id))
     .find(Boolean) ?? null;
   if (!supplierId) {
-    await recordJob({ orderId, supplierId: null, status: 'manual_required', error: 'Aucun fournisseur sur ces articles.' });
+    await logEvent(orderId, 'Commande fournisseur impossible : aucun fournisseur sur ces articles.', { reason: 'no_supplier' });
+    await alertAdmin({
+      subject: 'Commande fournisseur à passer à la main',
+      summary: 'Aucun fournisseur n’est associé aux articles de cette commande payée.',
+      fields: [['Commande', orderId]],
+      action: 'Admin › Catalogue : associer un fournisseur aux articles, puis Admin › Commandes.',
+      kind: 'supplier',
+      severity: 'warning',
+      orderId,
+    }).catch(() => undefined);
     return { ...fallback, status: 'manual_required', reason: 'no_supplier' };
   }
   const { data: supplierRow } = await sb.from('suppliers').select('id,adapter,status,warehouse_country,auto_order_enabled').eq('id', supplierId).maybeSingle();
   const supplier = asRecord(supplierRow);
   if (!supplier || text(supplier.adapter) !== 'cj') {
-    await recordJob({ orderId, supplierId, status: 'manual_required', error: 'Ce fournisseur n’expose pas d’API de commande.' });
+    await writeJob(sb, { orderId, supplierId, status: 'manual_required', error: 'Ce fournisseur n’expose pas d’API de commande.' });
     return { ...fallback, status: 'manual_required', reason: 'supplier_not_automatable' };
   }
 
   /* The operator's switch wins over everything: off means the order is prepared by hand. */
   if (supplier.auto_order_enabled !== true) {
-    await recordJob({
+    await writeJob(sb, {
       orderId,
       supplierId,
       status: 'manual_required',
@@ -152,8 +230,36 @@ export async function autoPlaceSupplierOrder(orderId: string): Promise<AutoOrder
   const address = (asRecord(order.shipping_address) ?? {}) as Record<string, unknown>;
   const country = (text(address.country) || text(order.shipping_country)).toUpperCase();
   if (!/^[A-Z]{2}$/.test(country)) {
-    await recordJob({ orderId, supplierId, status: 'manual_required', error: 'Adresse de livraison incomplète (pays).' });
+    await writeJob(sb, { orderId, supplierId, status: 'manual_required', error: 'Adresse de livraison incomplète (pays).' });
     return { ...fallback, status: 'manual_required', reason: 'address_incomplete' };
+  }
+
+  /* Le verrou d'exécution. Le webhook, la page de confirmation et la reprise cron peuvent
+     arriver ici ensemble : un seul doit appeler l'API du fournisseur. Le bail empêche le double
+     achat, et une tâche déjà `submitted` ou `manual_required` n'est jamais reprise. */
+  const { data: claimData, error: claimError } = await sb.rpc('av_claim_supplier_job', {
+    p_order: orderId,
+    p_supplier: supplierId,
+    p_lease_seconds: 600,
+  });
+  if (claimError) {
+    /* Sans verrou, on ne commande pas : mieux vaut une tâche à traiter qu'un achat en double. */
+    console.error('Supplier job claim failed', orderId, claimError.message);
+    await alertAdmin({
+      subject: 'Achat fournisseur non tenté (verrou indisponible)',
+      summary: 'Le verrou de la tâche fournisseur n’a pas pu être posé : aucun achat automatique n’a été tenté.',
+      fields: [['Commande', orderId], ['Erreur', claimError.message]],
+      action: 'Vérifier la RPC av_claim_supplier_job, puis Admin › Commandes.',
+      kind: 'supplier',
+      severity: 'error',
+      orderId,
+    }).catch(() => undefined);
+    return { ...fallback, status: 'failed', reason: 'claim_unavailable' };
+  }
+  const claim = (claimData ?? {}) as { claimed?: boolean; reason?: string };
+  if (claim.claimed !== true) {
+    /* Déjà achetée, déjà en cours, ou un humain doit décider : on ne rachète pas. */
+    return { ...fallback, status: 'skipped', reason: claim.reason ? `already_${claim.reason}` : 'already_handled' };
   }
 
   /* Lines CJ can price: the vid recorded at import wins, the SKU is resolved otherwise. */
@@ -179,7 +285,7 @@ export async function autoPlaceSupplierOrder(orderId: string): Promise<AutoOrder
   try {
     token = await cjToken();
   } catch {
-    await recordJob({ orderId, supplierId, status: 'failed', error: 'Connexion à CJ impossible.' });
+    await writeJob(sb, { orderId, supplierId, status: 'failed', error: 'Connexion à CJ impossible.' });
     return { ...fallback, status: 'failed', reason: 'supplier_unreachable' };
   }
 
@@ -194,7 +300,7 @@ export async function autoPlaceSupplierOrder(orderId: string): Promise<AutoOrder
   }
   const unresolvable = lines.filter((line) => !line.vid && !line.sku);
   if (unresolvable.length || lines.some((line) => !line.vid && !line.sku)) {
-    await recordJob({ orderId, supplierId, status: 'manual_required', error: 'Certains articles n’ont aucune référence fournisseur.' });
+    await writeJob(sb, { orderId, supplierId, status: 'manual_required', error: 'Certains articles n’ont aucune référence fournisseur.' });
     return { ...fallback, status: 'manual_required', reason: 'missing_supplier_reference' };
   }
 
@@ -217,7 +323,7 @@ export async function autoPlaceSupplierOrder(orderId: string): Promise<AutoOrder
     freight = [];
   }
   if (!freight.length) {
-    await recordJob({ orderId, supplierId, status: 'manual_required', error: 'Aucun transporteur CJ disponible pour cette destination.' });
+    await writeJob(sb, { orderId, supplierId, status: 'manual_required', error: 'Aucun transporteur CJ disponible pour cette destination.' });
     return { ...fallback, status: 'manual_required', reason: 'no_carrier' };
   }
 
@@ -235,12 +341,12 @@ export async function autoPlaceSupplierOrder(orderId: string): Promise<AutoOrder
     balance = null;
   }
   if (balance === null) {
-    await recordJob({ orderId, supplierId, status: 'manual_required', error: 'Solde CJ illisible : commande fournisseur à passer à la main.' });
+    await writeJob(sb, { orderId, supplierId, status: 'manual_required', error: 'Solde CJ illisible : commande fournisseur à passer à la main.' });
     return { ...fallback, status: 'manual_required', reason: 'balance_unknown', freightUsd: option.price, balance };
   }
   if (balance < estimatedUsd) {
     const reason = `Crédit CJ insuffisant (${balance.toFixed(2)} $ pour ~${estimatedUsd.toFixed(2)} $) : commande fournisseur à passer à la main.`;
-    await recordJob({ orderId, supplierId, status: 'manual_required', error: reason });
+    await writeJob(sb, { orderId, supplierId, status: 'manual_required', error: reason });
     await logEvent(orderId, reason, { balance, estimated_usd: estimatedUsd, carrier: option.logisticName });
     return { ...fallback, status: 'manual_required', reason: 'insufficient_credit', freightUsd: option.price, balance };
   }
@@ -270,7 +376,26 @@ export async function autoPlaceSupplierOrder(orderId: string): Promise<AutoOrder
     } catch {
       // created but unpaid: the operator can settle it from the CJ account
     }
-    await recordJob({ orderId, supplierId, status: 'placed', reference: created.orderId, snapshot: { carrier: option.logisticName, freight_usd: option.price } });
+    /* `submitted` : la commande existe chez le fournisseur. C'est cette ligne qui empêchera
+       toute nouvelle tentative — elle doit donc être écrite, ou l'incident être signalé. */
+    const recorded = await writeJob(sb, {
+      orderId,
+      supplierId,
+      status: 'submitted',
+      reference: created.orderId,
+      snapshot: [{ carrier: option.logisticName, freight_usd: option.price }],
+    });
+    if (!recorded.ok) {
+      await alertAdmin({
+        subject: 'Commande fournisseur créée mais non enregistrée',
+        summary: 'La commande existe chez le fournisseur mais son état n’a pas pu être enregistré. Ne relancez pas l’achat : vérifiez d’abord le compte fournisseur.',
+        fields: [['Commande', orderId], ['Référence fournisseur', created.orderId]],
+        action: 'Vérifier la commande chez CJ, puis Admin › Commandes.',
+        kind: 'supplier',
+        severity: 'error',
+        orderId,
+      }).catch(() => undefined);
+    }
     await logEvent(orderId, `Commande fournisseur passée automatiquement (${option.logisticName}).`, {
       cj_order_id: created.orderId,
       carrier: option.logisticName,
@@ -280,7 +405,7 @@ export async function autoPlaceSupplierOrder(orderId: string): Promise<AutoOrder
     return { status: 'placed', reason: null, cjOrderId: created.orderId, freightUsd: option.price, balance };
   } catch (error) {
     const reason = error instanceof Error ? error.message : 'Commande fournisseur impossible.';
-    await recordJob({ orderId, supplierId, status: 'failed', error: reason });
+    await writeJob(sb, { orderId, supplierId, status: 'failed', error: reason });
     await logEvent(orderId, `Commande fournisseur en échec : ${reason}`, { carrier: option.logisticName });
     return { ...fallback, status: 'failed', reason: 'supplier_error', freightUsd: option.price, balance };
   }

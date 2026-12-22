@@ -24,7 +24,7 @@ function clean(value: unknown, max: number): string {
  */
 export async function POST(request: NextRequest) {
   /* Un formulaire de contact public est une porte ouverte au remplissage automatique. */
-  const limited = await limitRequest(request, 'contact', { max: 5, windowMs: 10 * 60 * 1000 },
+  const limited = await limitRequest(request, 'contact', { max: 5, windowMs: 10 * 60 * 1000, failClosed: true },
     { fr: 'Trop de messages envoyés. Réessayez dans quelques minutes.', en: 'Too many messages sent. Try again in a few minutes.' });
   if (limited) return limited;
   let body: Record<string, unknown> = {};

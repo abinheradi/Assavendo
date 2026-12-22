@@ -37,11 +37,23 @@ const REMOTE_TIMEOUT_MS = 800;
 let warnedRemote = false;
 let warnedDatabase = false;
 
+/** `RATE_LIMIT_STRICT=1` : les routes marquées `failClosed` refusent quand le comptage partagé tombe. */
+function strictMode(): boolean {
+  return process.env.RATE_LIMIT_STRICT === '1';
+}
+
 export interface RateLimitOptions {
   /** Nombre d'appels autorisés par fenêtre. */
   max: number;
   /** Durée de la fenêtre, en millisecondes. */
   windowMs: number;
+  /**
+   * Refuser la requête quand **aucun** compteur partagé ne répond, au lieu de se contenter du
+   * compteur local. Réservé aux routes qui coûtent de l'argent (registraire, PageSpeed), envoient
+   * un e-mail, ou créent un paiement. Sans effet sauf si `RATE_LIMIT_STRICT=1` : par défaut, la
+   * disponibilité de la boutique passe avant la protection, et le repli local s'applique.
+   */
+  failClosed?: boolean;
 }
 
 export interface RateLimitResult {
@@ -205,20 +217,51 @@ export async function limitRequest(
   /* Le compteur local tourne dans tous les cas : il sert de repli et protège même quand Redis
      répond, puisque les deux fenêtres sont identiques. */
   const local = rateLimit(key, options);
+  /* `degraded` : plus aucun compteur partagé n'a répondu, seule la mémoire de l'instance compte.
+     C'est un angle mort réel contre un script distribué — on le journalise avec la portée,
+     et les routes coûteuses peuvent exiger mieux quand `RATE_LIMIT_STRICT=1`. */
+  let degraded = false;
   if (remote) {
     const shared = await remoteRateLimit(remote, key, options);
     if (shared && !shared.ok) return tooMany(shared, message, locale);
     if (shared) return null;
+    degraded = true;
   }
-  /* Sans Redis, la base fait le comptage partagé. Si elle ne répond pas, le compteur local
-     reste la seule protection : on ne refuse jamais un visiteur pour une panne de comptage. */
+  /* Sans Redis, la base fait le comptage partagé. Si elle ne répond pas non plus, le compteur
+     local reste la seule protection : on ne refuse jamais un visiteur pour une panne de comptage
+     — sauf si la route est marquée `failClosed` et que le mode strict est activé. */
   if (!remote) {
     const shared = await databaseRateLimit(key, options);
     if (shared && !shared.ok) return tooMany(shared, message, locale);
     if (shared) return null;
+    degraded = true;
+  }
+  if (degraded) {
+    console.warn(`Rate limit dégradé sur « ${scope} » : compteur local seulement.`);
+    if (options.failClosed && strictMode()) return unavailable(locale);
   }
   if (local.ok) return null;
   return tooMany(local, message, locale);
+}
+
+/** Protection partagée indisponible et route critique : on refuse plutôt que de laisser passer. */
+function unavailable(locale: 'fr' | 'en'): Response {
+  return new Response(
+    JSON.stringify({
+      error: locale === 'fr'
+        ? 'Protection temporairement indisponible : réessayez dans un instant.'
+        : 'Protection temporarily unavailable: please retry in a moment.',
+      code: 'protection_unavailable',
+    }),
+    {
+      status: 503,
+      headers: {
+        'content-type': 'application/json',
+        'cache-control': 'no-store',
+        'retry-after': '30',
+      },
+    },
+  );
 }
 
 function tooMany(result: RateLimitResult, message: { fr: string; en: string }, locale: 'fr' | 'en'): Response {
