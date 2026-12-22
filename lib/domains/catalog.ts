@@ -96,6 +96,17 @@ function costOf(catalogue: Map<string, TldPrice>, tld: string): TldPrice | null 
 
 let lastSync: { at: number; result: SyncResult } = { at: 0, result: { ok: false } };
 let inflight: Promise<SyncResult> | null = null;
+/* Pannes consécutives : la passerelle DNA tombe parfois plusieurs minutes d'affilée (504,
+   « TLD catalogue unreachable »). Réessayer toutes les minutes depuis chaque page vue ne la
+   répare pas et sature la passerelle ; on espace les tentatives. */
+let consecutiveFailures = 0;
+const BACKOFF_MAX_MS = 15 * 60 * 1000;
+
+function failureBackoffMs(): number {
+  if (consecutiveFailures <= 0) return 0;
+  const step = 60_000 * 2 ** Math.min(consecutiveFailures - 1, 4);
+  return Math.min(step, BACKOFF_MAX_MS);
+}
 
 /**
  * Aligne les variantes du produit domaine sur la grille DNA.
@@ -106,13 +117,16 @@ let inflight: Promise<SyncResult> | null = null;
 export async function syncDomainPrices(force = false): Promise<SyncResult> {
   /* Un succès se garde dix minutes ; un échec une minute seulement, pour ne pas laisser une
      panne passagère bloquer les prix pendant dix minutes. */
-  const ttl = lastSync.result.ok ? SYNC_TTL_MS : 60_000;
+  const ttl = lastSync.result.ok ? SYNC_TTL_MS : Math.max(60_000, failureBackoffMs());
   if (!force && Date.now() - lastSync.at < ttl) return lastSync.result;
   if (inflight) return inflight;
 
   inflight = (async (): Promise<SyncResult> => {
     const done = (result: SyncResult): SyncResult => {
       lastSync = { at: Date.now(), result };
+      /* Une panne de la passerelle compte ; une erreur de configuration ou d'écriture aussi,
+         mais un simple `product_missing` ne mérite pas d'attendre quinze minutes. */
+      consecutiveFailures = result.ok ? 0 : consecutiveFailures + 1;
       inflight = null;
       return result;
     };
@@ -137,6 +151,7 @@ export async function syncDomainPrices(force = false): Promise<SyncResult> {
     const currency = String(product.base_currency || 'USD').toUpperCase();
     const fetched = await fetchTldCatalogueDetailed(currency);
     if (!fetched.ok || !fetched.items) {
+      console.warn('Domain price sync: DNA unavailable, prices kept', fetched.status ?? '', fetched.error ?? '');
       return done({
         ok: false,
         reason: 'gateway_unavailable',

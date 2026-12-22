@@ -108,6 +108,9 @@ export async function fulfilPaidOrder(
         currency,
         description: `Commande ${order.order_number}, nom de domaine`,
         metadata: { kind: 'domain_purchase', order_id: orderId, order_number: order.order_number },
+        /* Le webhook et la page de confirmation peuvent livrer la même commande : la clé
+           d'idempotence garantit une seule facture, même en cas de course. */
+        idempotencyKey: `order_${orderId}`,
       });
       if (invoice) {
         summary.invoice = invoice;
