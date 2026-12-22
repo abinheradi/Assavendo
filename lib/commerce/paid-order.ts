@@ -84,12 +84,39 @@ export async function processPaidOrder(
   }
   const lease = (leaseRaw ?? {}) as { claimed?: boolean; owner?: string };
   if (lease.claimed !== true || !lease.owner) {
+    /* La RPC peut refuser parce qu'une autre exécution vient de terminer entre la lecture
+       initiale et la réclamation. Relire l'état distingue « déjà terminé » de « bail occupé ». */
+    const { data: latest, error: latestError } = await sb
+      .from('orders')
+      .select('fulfilment_completed_at')
+      .eq('id', orderId)
+      .maybeSingle();
+    if (latestError) {
+      return { alreadyPaid: paid.alreadyPaid, repaired: false, fulfilment: null, supplier: null, delivery: 'lease_unavailable' };
+    }
+    if (latest?.fulfilment_completed_at) {
+      return { alreadyPaid: paid.alreadyPaid, repaired: false, fulfilment: null, supplier: null, delivery: 'already_complete' };
+    }
     return { alreadyPaid: paid.alreadyPaid, repaired: false, fulfilment: null, supplier: null, delivery: 'in_progress' };
   }
 
   let repaired = false;
   let fulfilment: FulfilmentSummary | null = null;
   try {
+    /* Relecture sous le bail : même si un état a changé entre la première lecture et la
+       réclamation, aucun effet externe ne repart après une clôture déjà enregistrée. */
+    const { data: afterClaim, error: afterClaimError } = await sb
+      .from('orders')
+      .select('fulfilment_completed_at')
+      .eq('id', orderId)
+      .maybeSingle();
+    if (afterClaimError || !afterClaim) {
+      return { alreadyPaid: paid.alreadyPaid, repaired: false, fulfilment: null, supplier: null, delivery: 'lease_unavailable' };
+    }
+    if (afterClaim.fulfilment_completed_at) {
+      return { alreadyPaid: paid.alreadyPaid, repaired: false, fulfilment: null, supplier: null, delivery: 'already_complete' };
+    }
+
     /* Le perdant de la réclamation du paiement répare les réservations restées en attente ; la
        réparation se fait sous le bail, donc elle ne court-circuite jamais une livraison en cours. */
     if (paid.alreadyPaid) {
