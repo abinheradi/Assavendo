@@ -79,7 +79,7 @@ export async function POST(request: NextRequest) {
 
 async function handleCheckout(request: NextRequest) {
   /* Créer une session Stripe à chaque clic coûte des appels API : on borne par adresse. */
-  const limited = await limitRequest(request, 'checkout', { max: 20, windowMs: 10 * 60 * 1000 },
+  const limited = await limitRequest(request, 'checkout', { max: 20, windowMs: 10 * 60 * 1000, failClosed: true },
     { fr: 'Trop de tentatives de paiement. Patientez un instant puis réessayez.', en: 'Too many payment attempts. Wait a moment and try again.' });
   if (limited) return limited;
 

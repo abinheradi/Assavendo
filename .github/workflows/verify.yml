@@ -44,3 +44,20 @@ jobs:
           NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
           NEXT_PUBLIC_SUPABASE_ANON_KEY: ci-placeholder-anon-key
           NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: pk_test_ci_placeholder
+
+      # La fumée de bout en bout existait mais n'était lancée par aucune automatisation : une
+      # régression de routage ou de CSP pouvait donc atteindre `main` sans être vue. Elle tourne
+      # ici sur le build réel, sans aucun secret (les pages publiques n'en ont pas besoin).
+      - name: Fumée de bout en bout
+        run: |
+          npm run start -- -p 3100 > /tmp/next-start.log 2>&1 &
+          for i in $(seq 1 40); do
+            if curl -sf -o /dev/null http://127.0.0.1:3100/fr; then break; fi
+            sleep 2
+          done
+          BASE_URL=http://127.0.0.1:3100 npm run test:e2e
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ci-placeholder-anon-key
+          NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: pk_test_ci_placeholder
+          RATE_LIMIT_STRICT: '0'

@@ -117,10 +117,17 @@ export interface TierRow {
   unit_price_minor: number | string;
 }
 
+/**
+ * Réponse de `av_product_availability`.
+ *
+ * La fonction ne renvoie plus que la quantité réellement disponible (stock moins réservations,
+ * plancher 0). Elle exposait `inventory_count` et `reserved_quantity` : le stock brut d'un
+ * produit, y compris ses réservations en cours, était donc lisible par n'importe quel visiteur
+ * via l'API publique — une information de gestion, pas une information de vitrine.
+ */
 export interface AvailabilityRow {
   product_id: string;
-  inventory_count: number | null;
-  reserved_quantity: number | string | null;
+  available_quantity: number | string | null;
 }
 
 export interface CartItemRow {
