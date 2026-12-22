@@ -4,12 +4,11 @@ import { createAdminClient } from '../../../../lib/supabase/admin';
 import {
   cancelPendingOrder,
   recordPaymentAttemptFailure,
-  markOrderPaid,
   recordRefund,
   type OrderAddress,
 } from '../../../../lib/commerce/orders';
-import { autoPlaceSupplierOrder } from '../../../../lib/suppliers/auto-order';
-import { fulfilPaidOrder } from '../../../../lib/commerce/fulfilment';
+import { processPaidOrder } from '../../../../lib/commerce/paid-order';
+import { parseWebhookSecrets } from '../../../../lib/commerce/stripe-webhook';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -43,10 +42,22 @@ export async function POST(request: NextRequest) {
   }
 
   const stripe = new Stripe(secret, { timeout: 20_000, maxNetworkRetries: 1 });
-  let event: Stripe.Event;
-  try {
-    event = stripe.webhooks.constructEvent(await request.text(), signature, webhookSecret);
-  } catch {
+  /* Un secret de signature est propre à un endpoint. Pendant le temps où deux endpoints live
+     coexistent (ancienne URL Vercel + domaine), `STRIPE_WEBHOOK_SECRET` peut en contenir
+     plusieurs, séparés par une virgule : chaque signature est essayée, une seule doit passer.
+     Sans cela, l'endpoint redondant répondait 400 en boucle et Stripe finissait par le désactiver. */
+  const secrets = parseWebhookSecrets(webhookSecret);
+  const rawBody = await request.text();
+  let event: Stripe.Event | null = null;
+  for (const candidate of secrets) {
+    try {
+      event = stripe.webhooks.constructEvent(rawBody, signature, candidate);
+      break;
+    } catch {
+      /* signature d'un autre endpoint : on essaie le secret suivant */
+    }
+  }
+  if (!event) {
     return NextResponse.json({ error: 'Invalid signature.' }, { status: 400 });
   }
 
@@ -94,7 +105,10 @@ export async function POST(request: NextRequest) {
         }
         const details = session.collected_information?.shipping_details;
         const customerDetails = session.customer_details;
-        const result = await markOrderPaid(orderId, {
+        /* Un seul orchestrateur, aussi utilisé par la page de confirmation : réclamation
+           atomique du paiement, reprise d'une livraison interrompue, domaine, carte, facture,
+           achat fournisseur. Le webhook n'a plus de suite propre. */
+        const outcome = await processPaidOrder(orderId, {
           sessionId: session.id,
           paymentIntentId: typeof session.payment_intent === 'string' ? session.payment_intent : session.payment_intent?.id ?? null,
           amountTotalMinor: session.amount_total ?? null,
@@ -104,24 +118,15 @@ export async function POST(request: NextRequest) {
           shippingAddress: toAddress(details?.address ?? customerDetails?.address, details?.name ?? customerDetails?.name),
           stripeEventId: event.id,
           stripeEventType: event.type,
-        });
-        /* Un domaine payé est enregistré ici, tout de suite : le client ne doit jamais attendre
-           qu'un opérateur clique. La même fonction sert à la page de confirmation, une seule
-           suite d'actions, quel que soit le chemin qui constate le paiement. */
-        const fulfilment = await fulfilPaidOrder(orderId, { stripe, session }).catch((error) => {
-          console.error('Paid order fulfilment failed', orderId, error instanceof Error ? error.message : 'unknown');
-          return null;
-        });
-        /* A supplier-shipped order is bought here, once the money is in. It never throws and
-           never blocks the answer: without credit it leaves a task for the operator instead. */
-        let supplier: Awaited<ReturnType<typeof autoPlaceSupplierOrder>> | null = null;
-        try {
-          supplier = await autoPlaceSupplierOrder(orderId);
-        } catch {
-          supplier = null;
-        }
+        }, { stripe, session });
         await linkEvent(orderId);
-        return NextResponse.json({ received: true, alreadyPaid: result.alreadyPaid, fulfilment, supplier });
+        return NextResponse.json({
+          received: true,
+          alreadyPaid: outcome.alreadyPaid,
+          repaired: outcome.repaired,
+          fulfilment: outcome.fulfilment,
+          supplier: outcome.supplier,
+        });
       }
       case 'checkout.session.expired':
       case 'checkout.session.async_payment_failed': {

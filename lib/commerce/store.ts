@@ -85,7 +85,9 @@ async function loadPublishedCatalog(): Promise<CatalogProduct[]> {
   const [variantsRes, tiersRes, availabilityRes] = await Promise.all([
     sb.from('product_variants').select('id,product_id,name_en,name_fr,sku,price_override_minor,active,position,attributes').in('product_id', ids).eq('active', true).order('position'),
     sb.from('product_price_tiers').select('id,product_id,variant_id,min_quantity,max_quantity,unit_price_minor').in('product_id', ids),
-    sb.from('product_availability').select('product_id,inventory_count,reserved_quantity').in('product_id', ids),
+    /* La disponibilité est calculée par une fonction : la vue `product_availability` ne pouvait
+       pas voir les réservations sous RLS et annonçait un stock plus élevé qu'il ne l'était. */
+    sb.rpc('av_product_availability', { p_ids: ids }),
   ]);
   const variants = (variantsRes.data ?? []) as VariantRow[];
   const tiers = (tiersRes.data ?? []) as TierRow[];

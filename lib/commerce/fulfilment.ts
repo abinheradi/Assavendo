@@ -14,12 +14,16 @@ import { autoRegisterOrderDomains, type AutoRegisterSummary } from '../domains/r
 import { savePaymentMethodFromSession, type BillingCard } from './billing';
 import { createPaidInvoice } from './renewal-invoice';
 import { sendInvoiceEmail } from '../notify/email';
+import { autoPlaceSupplierOrder, type AutoOrderResult } from '../suppliers/auto-order';
 
 export interface FulfilmentSummary {
   domains: AutoRegisterSummary | null;
   billing: { saved: boolean; card?: BillingCard; reason?: string } | null;
   invoice: { invoiceId: string; pdfUrl: string | null; hostedUrl: string | null; number: string | null } | null;
   emailed: boolean;
+  /** Achat chez le fournisseur. Il fait partie de la livraison, pas d'un chemin en particulier. */
+  supplier?: AutoOrderResult | null;
+  completedAt?: string | null;
   skipped?: string;
 }
 
@@ -43,7 +47,7 @@ export async function fulfilPaidOrder(
   orderId: string,
   options: { stripe?: Stripe | null; session?: Stripe.Checkout.Session | null } = {},
 ): Promise<FulfilmentSummary> {
-  const summary: FulfilmentSummary = { domains: null, billing: null, invoice: null, emailed: false };
+  const summary: FulfilmentSummary = { domains: null, billing: null, invoice: null, emailed: false, supplier: null };
 
   let sb;
   try {
@@ -143,6 +147,34 @@ export async function fulfilPaidOrder(
       }
     }
   }
+
+  /* 5. L'achat chez le fournisseur. Il était fait par le webhook seulement : une commande
+        constatée par la page de confirmation était payée, mise en file, mais jamais achetée.
+        `autoPlaceSupplierOrder` est idempotente par commande (elle relit l'état de la commande
+        et ses tâches) : l'appeler ici, depuis les deux chemins, ne double aucun achat. */
+  try {
+    summary.supplier = await autoPlaceSupplierOrder(orderId);
+  } catch (error) {
+    console.error('Supplier purchase failed', orderId, error instanceof Error ? error.message : 'unknown');
+    await alertAdmin({
+      subject: `Achat fournisseur à reprendre, ${order.order_number}`,
+      summary: 'La commande est payée mais l’achat automatique chez le fournisseur n’a pas abouti.',
+      fields: [['Commande', order.order_number], ['Erreur', error instanceof Error ? error.message : 'unknown']],
+      action: 'Admin › Commandes : passer la commande fournisseur à la main ou relancer.',
+      kind: 'fulfilment',
+      severity: 'error',
+      orderId,
+    });
+  }
+
+  /* 6. Marque la fin de la livraison. Un champ resté vide sur une commande payée est ce qui
+        permet de la reprendre (cron quotidien, page de confirmation). */
+  const completedAt = new Date().toISOString();
+  const { error: completeError } = await sb
+    .from('orders')
+    .update({ fulfilment_completed_at: completedAt, updated_at: completedAt })
+    .eq('id', orderId);
+  if (!completeError) summary.completedAt = completedAt;
 
   return summary;
 }

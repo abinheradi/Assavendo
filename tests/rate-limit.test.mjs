@@ -30,6 +30,26 @@ test('l’adresse cliente se lit derrière un proxy', () => {
   const request = new Request('https://www.assavendo.store/api/x', {
     headers: { 'x-forwarded-for': '203.0.113.9, 10.0.0.1' },
   });
-  assert.equal(clientIp(request), '203.0.113.9');
+  assert.equal(clientIp(request), '10.0.0.1');
   assert.equal(clientIp(new Request('https://www.assavendo.store/api/x')), 'unknown');
+});
+
+test('un en-tête forgé ne change pas l’adresse retenue', () => {
+  /* Le client écrit « 1.2.3.4 » ; la plateforme ajoute la vraie adresse derrière. */
+  const spoofed = new Request('https://www.assavendo.store/api/x', {
+    headers: { 'x-forwarded-for': '1.2.3.4, 198.51.100.7' },
+  });
+  assert.equal(clientIp(spoofed), '198.51.100.7');
+
+  /* L’en-tête de la plateforme fait foi, quel que soit ce que le client a envoyé. */
+  const platform = new Request('https://www.assavendo.store/api/x', {
+    headers: { 'x-forwarded-for': '1.2.3.4, 198.51.100.7', 'x-vercel-forwarded-for': '198.51.100.7' },
+  });
+  assert.equal(clientIp(platform), '198.51.100.7');
+
+  /* `x-real-ip` reste prioritaire sur un XFF forgé. */
+  const real = new Request('https://www.assavendo.store/api/x', {
+    headers: { 'x-forwarded-for': '1.2.3.4', 'x-real-ip': '198.51.100.9' },
+  });
+  assert.equal(clientIp(real), '198.51.100.9');
 });

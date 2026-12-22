@@ -374,18 +374,54 @@ export interface PaidSessionDetails {
   stripeEventType?: string | null;
 }
 
+/** Un événement de ce type existe-t-il déjà pour la commande ? Sert à ne pas renvoyer un e-mail. */
+async function hasOrderEvent(
+  sb: ReturnType<typeof createAdminClient>,
+  orderId: string,
+  types: string[],
+): Promise<boolean> {
+  const { count } = await sb
+    .from('order_events')
+    .select('id', { count: 'exact', head: true })
+    .eq('order_id', orderId)
+    .in('type', types);
+  return (count ?? 0) > 0;
+}
+
 /**
- * Idempotently marks an order paid after a verified Stripe webhook:
- * commits stock, creates digital download grants, queues physical fulfilment jobs,
- * records coupon redemption and payment rows, and writes an order event.
+ * Marque une commande payée, puis exécute ses effets secondaires (stock, liens de
+ * téléchargement, tâches fournisseur, coupon, paiement, e-mails).
+ *
+ * La transition elle-même est **réclamée atomiquement** en base (`av_claim_order_payment`) :
+ * le webhook et la page de confirmation peuvent constater le même paiement au même instant,
+ * un seul des deux obtient la commande. Un test `payment_status` en JavaScript suivi d'une
+ * écriture plus loin ne protégeait rien — les deux appels lisaient « non payé ».
+ *
+ * `repair` sert à reprendre une commande dont la livraison s'est interrompue : les effets
+ * secondaires sont tous idempotents (stock, liens, tâches, coupon, ligne de paiement, e-mails
+ * déjà journalisés), donc les rejouer est sans danger.
  */
-export async function markOrderPaid(orderId: string, details: PaidSessionDetails): Promise<{ alreadyPaid: boolean }> {
+export async function markOrderPaid(
+  orderId: string,
+  details: PaidSessionDetails,
+  options: { repair?: boolean } = {},
+): Promise<{ alreadyPaid: boolean }> {
   const sb = createAdminClient();
+
+  if (!options.repair) {
+    const { data: claim, error: claimError } = await sb.rpc('av_claim_order_payment', {
+      p_order: orderId,
+      p_session: details.sessionId ?? null,
+      p_payment_intent: details.paymentIntentId ?? null,
+    });
+    if (claimError) throw new Error(`Could not claim paid order: ${claimError.message}`);
+    if ((claim as { claimed?: boolean } | null)?.claimed !== true) {
+      return { alreadyPaid: true };
+    }
+  }
+
   const { data: order, error } = await sb.from('orders').select('*').eq('id', orderId).maybeSingle();
   if (error || !order) throw new Error('Order not found');
-  if (order.payment_status === 'paid') {
-    return { alreadyPaid: true };
-  }
 
   const now = new Date().toISOString();
   const metadata = (order.metadata ?? {}) as Record<string, unknown>;
@@ -554,7 +590,7 @@ export async function markOrderPaid(orderId: string, details: PaidSessionDetails
 
   /* Confirmation e-mail: best effort, and its real outcome is recorded so the
      storefront never claims an e-mail was sent when none was. */
-  if (order.customer_email) {
+  if (order.customer_email && !(await hasOrderEvent(sb, orderId, ['email_sent', 'email_skipped']))) {
     const { sendOrderPaidEmail } = await import('../notify/email');
     const { formatMinor } = await import('../format');
     const currency = String(order.display_currency || order.base_currency).toUpperCase();
@@ -597,7 +633,11 @@ export async function markOrderPaid(orderId: string, details: PaidSessionDetails
   /* The files, in their own message. A receipt is easy to skim past; a buyer who paid for a
      download should receive one e-mail whose only job is the button. Resent alone from the
      order screen when a link is lost or a file is attached after the sale. */
-  if (order.customer_email && downloadLinks.length) {
+  if (
+    order.customer_email
+    && downloadLinks.length
+    && !(await hasOrderEvent(sb, orderId, ['email_download_sent', 'email_download_skipped']))
+  ) {
     const { sendDownloadEmail } = await import('../notify/email');
     const mail = await sendDownloadEmail({
       to: order.customer_email,

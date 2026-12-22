@@ -21,9 +21,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Même version que Vercel (26.x) : une CI qui tourne sur une autre version ne prouve pas
+      # que le build de production fonctionne.
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: '26'
           cache: npm
 
       - name: Dépendances
