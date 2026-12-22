@@ -50,11 +50,22 @@ export interface RateLimitResult {
   retryAfterSeconds: number;
 }
 
-/** Adresse cliente, telle que la plateforme la transmet. */
+/**
+ * Adresse cliente, telle que la plateforme la transmet.
+ *
+ * `x-vercel-forwarded-for` est posé par la plateforme et ne peut pas être forgé. À défaut,
+ * `x-real-ip` puis le **dernier** maillon de `x-forwarded-for` : un client qui envoie son propre
+ * en-tête le place en tête de liste, la vraie adresse est ajoutée derrière. Prendre le premier
+ * maillon, comme avant, permettait de changer de compteur à chaque requête en forgeant l'en-tête.
+ */
 export function clientIp(request: Request): string {
+  const platform = request.headers.get('x-vercel-forwarded-for') || '';
+  if (platform.trim()) return platform.split(',')[0].trim();
+  const real = request.headers.get('x-real-ip');
+  if (real && real.trim()) return real.trim();
   const forwarded = request.headers.get('x-forwarded-for') || '';
-  const first = forwarded.split(',')[0].trim();
-  return first || request.headers.get('x-real-ip') || 'unknown';
+  const parts = forwarded.split(',').map((part) => part.trim()).filter(Boolean);
+  return parts.length ? parts[parts.length - 1] : 'unknown';
 }
 
 /** Compteur en mémoire de l'instance. */

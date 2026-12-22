@@ -41,12 +41,20 @@ export async function GET(request: NextRequest) {
        delayed; Stripe is the source of truth, so a paid session marks the order
        paid here too (markOrderPaid is idempotent). Without this the confirmation
        page could stay on "payment pending" forever even after a real payment. */
-    if (session.payment_status === 'paid' && order.payment_status !== 'paid') {
+    /* On reprend aussi une commande payée dont la livraison s'est arrêtée : c'est le seul
+       rattrapage disponible quand le webhook ne revient pas. */
+    if (
+      session.payment_status === 'paid'
+      && (order.payment_status !== 'paid' || !(order as { fulfilment_completed_at?: string | null }).fulfilment_completed_at)
+    ) {
       try {
-        const { markOrderPaid, recordStripeEvent } = await import('../../../../lib/commerce/orders');
+        const { recordStripeEvent } = await import('../../../../lib/commerce/orders');
+        const { processPaidOrder } = await import('../../../../lib/commerce/paid-order');
         const details = session.collected_information?.shipping_details;
         const customer = session.customer_details;
-        await markOrderPaid(order.id, {
+        /* Même orchestrateur que le webhook : domaine, carte, facture **et achat fournisseur**.
+           Ce chemin ne doit dépendre d'aucun webhook pour terminer la livraison. */
+        await processPaidOrder(order.id, {
           sessionId: session.id,
           paymentIntentId: typeof session.payment_intent === 'string' ? session.payment_intent : null,
           amountTotalMinor: session.amount_total ?? null,
@@ -60,19 +68,11 @@ export async function GET(request: NextRequest) {
             ? { full_name: customer.name ?? undefined, line1: customer.address.line1 ?? undefined, city: customer.address.city ?? undefined, country: customer.address.country ?? undefined, postal_code: customer.address.postal_code ?? null, phone: customer.phone ?? null }
             : null,
           stripeEventType: 'reconciled_from_success_page',
-        });
+        }, { stripe, session });
         /* Le registre `stripe_events` ne contenait que les événements reçus par le webhook : un
            paiement constaté ici n'y laissait aucune trace. On inscrit donc la réconciliation. */
         await recordStripeEvent(`reconcile:${session.id}`, 'checkout.session.reconciled', order.id);
 
-        /* Même suite que le webhook : enregistrement du domaine, carte du renouvellement,
-           facture. Sans ça, un paiement constaté ici restait payé « sans domaine ». */
-        try {
-          const { fulfilPaidOrder } = await import('../../../../lib/commerce/fulfilment');
-          await fulfilPaidOrder(order.id, { stripe, session });
-        } catch (fulfilError) {
-          console.error('Paid order fulfilment failed', order.id, fulfilError instanceof Error ? fulfilError.message : 'unknown');
-        }
         const { data: refreshed } = await sb.from('orders').select('*').eq('id', order.id).maybeSingle();
         if (refreshed) order = refreshed;
       } catch (reconcileError) {

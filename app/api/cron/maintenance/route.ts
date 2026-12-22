@@ -74,5 +74,49 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  return NextResponse.json({ ok: true, dryRun, retentionDays: RETENTION, deleted, at: new Date().toISOString() });
+  /* Reprise des livraisons interrompues.
+     Une commande payée dont la livraison s'est arrêtée (fonction coupée en plein milieu) porte
+     `fulfilment_completed_at = null`. Le webhook ne reviendra pas et la page de confirmation ne
+     sera peut-être jamais rouverte : ce passage quotidien termine le travail. Chaque étape est
+     idempotente, donc reprendre ne double rien. */
+  const repaired: Array<{ order: string; ok: boolean; detail?: string }> = [];
+  if (!dryRun) {
+    const { data: pending } = await sb
+      .from('orders')
+      .select('id, order_number, stripe_session_id, stripe_payment_intent_id, display_total_minor, total_minor, display_currency, base_currency, tax_minor')
+      .eq('payment_status', 'paid')
+      .is('fulfilment_completed_at', null)
+      .lt('updated_at', new Date(Date.now() - 10 * 60_000).toISOString())
+      .order('updated_at', { ascending: true })
+      .limit(10);
+    for (const order of pending ?? []) {
+      try {
+        const { processPaidOrder } = await import('../../../../lib/commerce/paid-order');
+        await processPaidOrder(order.id as string, {
+          sessionId: String(order.stripe_session_id ?? `repair:${order.id}`),
+          paymentIntentId: (order.stripe_payment_intent_id as string | null) ?? null,
+          amountTotalMinor: (order.display_total_minor as number | null) ?? (order.total_minor as number | null),
+          currency: (order.display_currency as string | null) ?? (order.base_currency as string | null),
+          taxMinor: (order.tax_minor as number | null) ?? null,
+          stripeEventType: 'cron_repair',
+        });
+        repaired.push({ order: String(order.order_number ?? order.id), ok: true });
+      } catch (error) {
+        repaired.push({
+          order: String(order.order_number ?? order.id),
+          ok: false,
+          detail: error instanceof Error ? error.message : 'unknown',
+        });
+      }
+    }
+  }
+
+  return NextResponse.json({
+    ok: true,
+    dryRun,
+    retentionDays: RETENTION,
+    deleted,
+    repaired,
+    at: new Date().toISOString(),
+  });
 }

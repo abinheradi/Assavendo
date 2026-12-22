@@ -377,6 +377,28 @@ export async function syncDomainPrices(force = false): Promise<SyncResult> {
   return inflight;
 }
 
+/**
+ * Âge de la grille réellement servie aux clients.
+ *
+ * Une synchronisation qui échoue ne casse rien (les prix restent ceux de la base), mais une
+ * grille qui vieillit finit par vendre à perte. Ce contrôle rend l'âge visible pour que le cron
+ * puisse alerter avant que le problème ne se voie en facture.
+ */
+export async function domainCatalogueHealth(): Promise<{ pricedAt: string | null; ageHours: number | null; stale: boolean }> {
+  if (!isSupabaseConfigured()) return { pricedAt: null, ageHours: null, stale: false };
+  try {
+    const sb = createPublicClient();
+    const { data } = await sb.from('products').select('metadata').eq('slug', DOMAIN_SLUG).maybeSingle();
+    const metadata = (data?.metadata && typeof data.metadata === 'object' ? data.metadata : {}) as Record<string, unknown>;
+    const pricedAt = typeof metadata.priced_at === 'string' ? metadata.priced_at : null;
+    if (!pricedAt) return { pricedAt: null, ageHours: null, stale: true };
+    const ageHours = Math.max(0, (Date.now() - new Date(pricedAt).getTime()) / 3_600_000);
+    return { pricedAt, ageHours, stale: ageHours > 72 };
+  } catch {
+    return { pricedAt: null, ageHours: null, stale: false };
+  }
+}
+
 /** Dernier résultat de synchronisation : sert au diagnostic admin, pas au rendu client. */
 export function lastSyncResult(): { at: number; result: SyncResult } {
   return lastSync;
