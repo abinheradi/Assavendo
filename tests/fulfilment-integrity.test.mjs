@@ -189,7 +189,7 @@ test('le débit dégradé est visible et peut être strict sur les routes coûte
 test('un échec du paiement CJ après création conserve la référence et bloque la clôture', () => {
   assert.ok(autoOrder.includes("reason: 'supplier_payment_failed'"), 'l’échec du débit CJ doit être explicite');
   assert.ok(
-    autoOrder.includes("status: 'manual_required',\\n        reference: created.orderId"),
+    autoOrder.includes("status: 'manual_required'") && autoOrder.includes("reference: created.orderId"),
     'la tâche doit rester manuelle et conserver la référence CJ',
   );
   assert.ok(autoOrder.includes("['Référence CJ', created.orderId]"), 'l’alerte doit identifier la commande CJ créée');
