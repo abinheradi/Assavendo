@@ -65,6 +65,15 @@ test('l’ordre des clés ne change pas la signature', () => {
   assert.equal(first, reordered);
 });
 
+test('la signature survit à un aller-retour JSON (ce que fait la base)', () => {
+  /* Le devis est écrit en JSONB puis relu : JSON.parse(JSON.stringify(...)) reproduit le même
+     aller-retour (clés réordonnées par Postgres, valeurs numériques identiques). Si la
+     signature ne survivait pas, chaque paiement serait refusé. */
+  const signed = signQuotePayload(sample({ notes: undefined }));
+  const roundTripped = JSON.parse(JSON.stringify(signed));
+  assert.deepEqual(verifyQuotePayload(roundTripped), { ok: true });
+});
+
 test('un secret différent produit une signature différente, donc un refus', () => {
   const signed = signQuotePayload(sample());
   process.env.QUOTE_SIGNING_SECRET = 'another-secret';
