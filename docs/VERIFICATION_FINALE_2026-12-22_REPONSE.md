@@ -61,7 +61,11 @@ Correction :
 - `av_claim_supplier_job(order, supplier, lease)` : insertion idempotente puis bail exclusif ;
   `submitted` et `manual_required` ne sont **jamais** repris ;
 - l'appel au fournisseur est refusé si le bail n'est pas obtenu, et un échec d'enregistrement
-  après création de la commande chez CJ déclenche une alerte explicite (« ne pas relancer »).
+  après création de la commande chez CJ déclenche une alerte explicite (« ne pas relancer ») ;
+- une commande dont l'achat fournisseur échoue n'est **plus** marquée livrée : elle reste dans
+  la liste de reprise du cron quotidien, avec un événement `fulfilment_deferred` et une alerte ;
+- après cinq tentatives infructueuses, la tâche passe à `manual_required` : la reprise
+  automatique s'arrête et un humain prend le relais.
 
 Vérifié en base (transaction annulée à la fin, aucune donnée laissée) :
 réclamation `true`, seconde réclamation `false`, bail expiré repris, `manual_required` non repris.
