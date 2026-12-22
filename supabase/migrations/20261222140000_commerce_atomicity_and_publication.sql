@@ -211,3 +211,12 @@ with (security_invoker = on) as
     from public.av_product_availability(null::uuid[]);
 
 grant select on public.product_availability to anon, authenticated, service_role;
+
+-- Les commandes payées avant l'existence de ce champ ont été livrées par l'ancien chemin : on
+-- les marque comme livrées plutôt que de les laisser apparaître comme « à reprendre ». Sans ce
+-- marquage, la reprise automatique aurait rouvert des commandes anciennes (et pu relancer un
+-- achat fournisseur) au premier passage du cron.
+update public.orders
+   set fulfilment_completed_at = coalesce(updated_at, created_at, now())
+ where payment_status = 'paid'
+   and fulfilment_completed_at is null;
