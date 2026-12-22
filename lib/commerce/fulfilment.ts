@@ -174,23 +174,44 @@ export async function fulfilPaidOrder(
   const supplier = summary.supplier;
   const deferred =
     supplier?.status === 'failed'
-    || (supplier?.status === 'skipped' && ['already_pending', 'claim_unavailable'].includes(String(supplier.reason ?? '')));
+    || supplier?.status === 'manual_required'
+    || (supplier?.status === 'skipped' && ['already_pending', 'claim_unavailable', 'already_manual_required'].includes(String(supplier.reason ?? '')));
   if (deferred) {
-    await sb.from('order_events').insert({
-      order_id: orderId,
-      type: 'fulfilment_deferred',
-      message: `Livraison non terminée : achat fournisseur à reprendre (${supplier?.reason ?? supplier?.status ?? 'inconnu'}).`,
-      metadata: { supplier_status: supplier?.status ?? null, reason: supplier?.reason ?? null },
-    });
-    await alertAdmin({
-      subject: `Achat fournisseur à reprendre, ${order.order_number}`,
-      summary: 'La commande est payée mais l’achat chez le fournisseur n’a pas abouti. Elle reste dans la liste de reprise et sera retentée.',
-      fields: [['Commande', order.order_number], ['Motif', String(supplier?.reason ?? supplier?.status ?? 'inconnu')]],
-      action: 'Surveiller la reprise quotidienne ; passer la commande à la main si elle échoue encore.',
-      kind: 'supplier',
-      severity: 'warning',
-      orderId,
-    }).catch(() => undefined);
+    const deferReason = String(supplier?.reason ?? supplier?.status ?? 'inconnu');
+    /* Le cron repasse quotidiennement : une commande déjà signalée ne doit pas générer un
+       nouvel e-mail à chaque passage. Une nouvelle tentative manuelle reste visible en base. */
+    const { data: priorNotice } = await sb
+      .from('order_events')
+      .select('id')
+      .eq('order_id', orderId)
+      .eq('type', 'fulfilment_deferred')
+      .limit(1)
+      .maybeSingle();
+    if (!priorNotice) {
+      await sb.from('order_events').insert({
+        order_id: orderId,
+        type: 'fulfilment_deferred',
+        message: `Livraison non terminée : achat fournisseur à reprendre (${deferReason}).`,
+        metadata: { supplier_status: supplier?.status ?? null, reason: deferReason },
+      });
+      /* L'échec de paiement CJ a déjà sa propre alerte détaillée et la référence fournisseur. */
+      if (deferReason !== 'supplier_payment_failed') {
+        const manualRequired = supplier?.status === 'manual_required' || deferReason === 'already_manual_required';
+        await alertAdmin({
+          subject: `Achat fournisseur à reprendre, ${order.order_number}`,
+          summary: manualRequired
+            ? 'La commande est payée mais l’achat fournisseur nécessite une intervention manuelle. La clôture reste bloquée.'
+            : 'La commande est payée mais l’achat chez le fournisseur n’a pas abouti. Elle reste dans la liste de reprise.',
+          fields: [['Commande', order.order_number], ['Motif', deferReason]],
+          action: manualRequired
+            ? 'Vérifier ou régler la commande fournisseur, puis mettre à jour sa tâche dans Admin › Commandes.'
+            : 'Surveiller la reprise quotidienne ; passer la commande à la main si elle échoue encore.',
+          kind: 'supplier',
+          severity: 'warning',
+          orderId,
+        }).catch(() => undefined);
+      }
+    }
     return summary;
   }
 

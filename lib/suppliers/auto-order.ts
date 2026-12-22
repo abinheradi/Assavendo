@@ -401,8 +401,47 @@ export async function autoPlaceSupplierOrder(orderId: string): Promise<AutoOrder
     });
     try {
       await cjPayOrder(token, created.orderId);
-    } catch {
-      // created but unpaid: the operator can settle it from the CJ account
+    } catch (error) {
+      /* La commande existe déjà chez CJ : ne jamais réessayer la création.
+         On conserve sa référence et on bloque la clôture jusqu'à vérification humaine. */
+      const paymentError = error instanceof Error ? error.message : 'Paiement CJ impossible.';
+      const paymentReason = `Commande créée chez CJ mais paiement impossible : ${paymentError}`;
+      await writeJob(sb, {
+        orderId,
+        supplierId,
+        status: 'manual_required',
+        reference: created.orderId,
+        error: paymentReason,
+        snapshot: [{ carrier: option.logisticName, freight_usd: option.price, payment_status: 'unpaid' }],
+      });
+      await logEvent(orderId, 'Commande CJ créée mais non payée : intervention manuelle nécessaire.', {
+        cj_order_id: created.orderId,
+        carrier: option.logisticName,
+        freight_usd: option.price,
+        reason: 'supplier_payment_failed',
+        payment_error: paymentError,
+      });
+      await alertAdmin({
+        subject: 'Commande CJ créée mais non payée',
+        summary: 'CJ a créé la commande fournisseur, mais le débit du solde a échoué. La livraison reste ouverte pour éviter de la considérer achetée ou de créer une seconde commande.',
+        fields: [
+          ['Commande Assavendo', orderId],
+          ['Référence CJ', created.orderId],
+          ['Erreur de paiement', paymentError],
+        ],
+        action: 'Vérifier la référence dans le compte CJ, régler cette commande ou corriger le solde, puis marquer la tâche fournisseur comme traitée dans Admin › Commandes.',
+        kind: 'supplier',
+        severity: 'error',
+        orderId,
+      }).catch(() => undefined);
+      return {
+        ...fallback,
+        status: 'failed',
+        reason: 'supplier_payment_failed',
+        cjOrderId: created.orderId,
+        freightUsd: option.price,
+        balance,
+      };
     }
     /* `submitted` : la commande existe chez le fournisseur. C'est cette ligne qui empêchera
        toute nouvelle tentative — elle doit donc être écrite, ou l'incident être signalé. */

@@ -184,3 +184,24 @@ test('le débit dégradé est visible et peut être strict sur les routes coûte
     assert.ok(read(route).includes('failClosed: true'), `${route} doit être marquée failClosed`);
   }
 });
+
+
+test('un échec du paiement CJ après création conserve la référence et bloque la clôture', () => {
+  assert.ok(autoOrder.includes("reason: 'supplier_payment_failed'"), 'l’échec du débit CJ doit être explicite');
+  assert.ok(
+    /status: 'manual_required',[\\s\\S]{0,240}reference: created\\.orderId/.test(autoOrder),
+    'la tâche doit rester manuelle et conserver la référence CJ',
+  );
+  assert.ok(autoOrder.includes("['Référence CJ', created.orderId]"), 'l’alerte doit identifier la commande CJ créée');
+
+  const fulfilment = read('lib/commerce/fulfilment.ts');
+  assert.ok(fulfilment.includes("supplier?.status === 'manual_required'"), 'une intervention manuelle ne doit pas clôturer la livraison');
+  assert.ok(fulfilment.includes('already_manual_required'), 'le cron doit continuer à respecter le blocage manuel');
+});
+
+test('la réclamation de livraison exclut une commande déjà terminée et relit après le bail', () => {
+  assert.ok(/and o\\.fulfilment_completed_at is null/.test(allSql), 'la RPC SQL doit refuser les commandes déjà clôturées');
+  assert.ok(paidOrder.includes('afterClaimError'), 'le code doit revérifier la commande sous le bail');
+  assert.ok(paidOrder.includes('latestError'), 'un refus de bail doit relire l’état final avant de conclure');
+  assert.ok(paidOrder.includes("delivery: 'already_complete'"), 'une commande terminée doit être identifiée comme telle');
+});
