@@ -4,15 +4,20 @@ import type { Metadata } from 'next';
 export const SITE_URL = (process.env.APP_URL || 'https://www.assavendo.store').replace(/\/+$/, '');
 export const SITE_NAME = 'Assavendo';
 
+/**
+ * Descriptions are written for the search result, not for the home page: they must state the two
+ * facts the old site got wrong — the store is bilingual (FR/EN) and its prices are in US dollars
+ * with international shipping. Kept under ~155 characters so Google shows them whole.
+ */
 export const SITE_DESCRIPTION = {
-  fr: 'Assavendo réunit dans une même boutique des produits numériques, des prestations web et des articles expédiés par des fournisseurs vérifiés.',
-  en: 'Assavendo brings digital products, web services and supplier-shipped items together in one verified store.',
+  fr: 'Boutique bilingue FR/EN : noms de domaine, fichiers à télécharger, prestations web et articles expédiés. Prix en dollars US, livraison internationale.',
+  en: 'Bilingual FR/EN store: domain names, downloadable files, web work and shipped items. US-dollar prices, worldwide shipping.',
 } as const;
 
 /** Short titles: search results cut around 60 characters, brand included. */
 export const HOME_TITLE = {
-  fr: 'Assavendo, Boutique numérique et articles expédiés',
-  en: 'Assavendo, Digital goods and shipped items',
+  fr: 'Assavendo, trois catalogues et un seul panier',
+  en: 'Assavendo, three catalogues and one cart',
 } as const;
 
 /**
