@@ -74,6 +74,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                 url: SITE_URL,
                 description: SITE_DESCRIPTION.fr,
                 logo: `${SITE_URL}/brand/logo.png`,
+                /* The shop ships outside France and bills in USD: say it in structured data too. */
+                areaServed: { '@type': 'Place', name: 'Worldwide' },
+                slogan: HOME_TITLE.fr,
               },
               {
                 '@type': 'WebSite',

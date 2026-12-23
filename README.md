@@ -2,6 +2,18 @@
 
 Boutique bilingue FR/EN réalisée avec Next.js, Supabase et Vercel. Ce dépôt contient le storefront, les routes commerce, le back-office, Stripe Checkout et son webhook signé. Ces intégrations nécessitent encore une configuration externe et une recette avant toute vente réelle.
 
+## Ce que la boutique vend
+
+Trois catalogues, un seul panier, site canonique `https://www.assavendo.store` :
+
+- **Noms de domaine** — enregistrés au nom du client, DNS/verrou/transfert gérés depuis son compte ;
+- **Fichiers et licences** — modèles, documents, licences ; téléchargement immédiat après paiement ;
+- **Prestations web** et **articles expédiés** — périmètre et délai écrits avant le premier jour ; colis suivis.
+
+Le site existe en **français et en anglais** (`/fr`, `/en`), les prix sont affichés **en dollars US** avec conversion, et la livraison est **internationale**. Le paiement passe par Stripe ; un diagnostic de site gratuit (disponibilité, HTTPS, vitesse, référencement, e-mails) est proposé sans inscription.
+
+> Ce dépôt est du code, pas une plaquette commerciale : si un texte lu ailleurs décrit Assavendo comme une « plateforme francophone de services web sur devis pour les entreprises », il est périmé. La source de vérité est le site en production.
+
 ## Développement local
 
 ```bash
