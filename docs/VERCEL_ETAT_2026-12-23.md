@@ -104,3 +104,26 @@ Dès que ces deux enregistrements existent, `assavendo.store` sert la boutique e
 `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`, `RESEND_API_KEY`, `EMAIL_FROM`, `EMAIL_REPLY_TO`, `ADMIN_ALERT_EMAIL`, `CRON_SECRET`, `TURNSTILE_SECRET_KEY`, `NEXT_PUBLIC_TURNSTILE_SITE_KEY`, `AI_MASTER_KEY`, `SUPPLIER_CREDENTIAL_KEY`, `IP_HASH_SALT`, `LEGAL_*`, `DNA_*`, `DNS_PROVIDER_TOKEN`, `DNS_ACCOUNT_ID`, `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`, `QUOTE_SIGNING_SECRET`, `PAGESPEED_API_KEY`, `UNSPLASH_ACCESS_KEY`, `RENEWALS_AUTOPILOT`, `STRIPE_TAX_ENABLED`.
 
 Sans elles : navigation et catalogue fonctionnent, mais **aucun paiement, aucun e-mail de commande, aucune vente de domaine, aucune tâche planifiée**.
+
+### 6. État final (23/12, après-midi) — hôte canonique = `www`
+
+L'apex `assavendo.store` est désormais correctement configuré côté DNS (A `216.198.79.65` / `64.29.17.65`,
+`misconfigured: false`) et redirige vers `www`. Le canonique applicatif a donc été replacé sur `www`, qui est
+l'hôte qui répond réellement.
+
+| Hôte | Comportement | Vérifié |
+| --- | --- | --- |
+| `https://www.assavendo.store` | **canonique**, sert la boutique | oui — 13 produits |
+| `https://assavendo.store` | 301 → `https://www.assavendo.store` | oui |
+| `https://assavendo.shop` | 301 → `https://www.assavendo.store` | oui |
+| `https://assavendo.vercel.app` | 301 → `https://www.assavendo.store` | oui |
+
+Variables : `APP_URL` et `NEXT_PUBLIC_SITE_URL` = `https://www.assavendo.store` (redéploiement
+`dpl_AEzkbWUSoM1EGW5YEKFCFag3EZkY`). Vérifié en production :
+
+- `https://www.assavendo.store/sitemap.xml` → 40 URL, **toutes en `www`** ;
+- `https://www.assavendo.store/robots.txt` → `Host: https://www.assavendo.store`, sitemap sur `www` ;
+- `og:image` et canoniques → `https://www.assavendo.store`.
+
+Adresse à soumettre en Search Console : `https://www.assavendo.store/sitemap.xml` (propriété « Domaine »
+`assavendo.store`, qui couvre l'apex et `www`).
